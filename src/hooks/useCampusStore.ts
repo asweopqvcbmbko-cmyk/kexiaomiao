@@ -21,11 +21,11 @@ import {
   INITIAL_LOGIN_RECORDS,
   INITIAL_REPORTS,
 } from '../data/mockData';
-import { forumApi } from '../services/forumApi';
+import { forumApi, setForumAdminToken } from '../services/forumApi';
 
 export const ACTIVE_SECTIONS: SectionType[] = ['study', 'job', 'market', 'official'];
 
-export const ADMIN_ACCESS_CODE = '042214';
+// 管理员口令只存在于服务器环境变量，前端不再内置任何默认口令
 
 const STORAGE_KEYS = {
   items: 'haust_hub_items_v10_empty_init',
@@ -459,7 +459,7 @@ export function useCampusStore() {
     }
   });
 
-  const [verifiedAdminCode, setVerifiedAdminCode] = useState<string>(() => {
+  const [adminToken, setAdminToken] = useState<string>(() => {
     try {
       if (typeof sessionStorage !== 'undefined') {
         return sessionStorage.getItem(ADMIN_SESSION_KEY) || '';
@@ -469,6 +469,11 @@ export function useCampusStore() {
       return '';
     }
   });
+
+  // 令牌变更即同步到接口层：后续所有管理请求自动携带 X-Admin-Token，口令不再重放
+  useEffect(() => {
+    setForumAdminToken(adminToken);
+  }, [adminToken]);
 
   const [savedAccounts, setSavedAccounts] = useState<SavedLoginProfile[]>(() => {
     try {
@@ -771,7 +776,7 @@ export function useCampusStore() {
       upsertSavedAccount(user, device, timeStr);
       const adminCodeToSend =
         user.role === 'admin'
-          ? explicitAdminCode || verifiedAdminCode || ADMIN_ACCESS_CODE
+          ? explicitAdminCode || adminToken
           : undefined;
       void forumApi.syncLoginRecord({
         userId: user.id,
@@ -783,7 +788,7 @@ export function useCampusStore() {
         ...(adminCodeToSend ? { adminCode: adminCodeToSend } : {}),
       });
     },
-    [upsertSavedAccount, verifiedAdminCode]
+    [upsertSavedAccount, adminToken]
   );
 
   useEffect(() => {
@@ -925,8 +930,7 @@ export function useCampusStore() {
 
   const refreshAdminSummary = useCallback(
     async (explicitCode?: string) => {
-      const fallbackCode = currentUser?.role === 'admin' ? ADMIN_ACCESS_CODE : '';
-      const codeToUse = (explicitCode ?? (verifiedAdminCode || fallbackCode)).trim();
+      const codeToUse = (explicitCode ?? adminToken).trim();
       if (!codeToUse) return;
       setIsLoadingSummary(true);
       try {
@@ -944,28 +948,33 @@ export function useCampusStore() {
         setIsLoadingSummary(false);
       }
     },
-    [currentUser?.role, verifiedAdminCode]
+    [adminToken]
   );
 
   useEffect(() => {
     if (currentUser?.role === 'admin') {
-      const codeToUse = verifiedAdminCode || ADMIN_ACCESS_CODE;
+      if (!adminToken) return undefined;
       const timer = window.setTimeout(() => {
-        void refreshAdminSummary(codeToUse);
+        void refreshAdminSummary(adminToken);
       }, 0);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [currentUser?.role, verifiedAdminCode, refreshAdminSummary]);
+  }, [currentUser?.role, adminToken, refreshAdminSummary]);
 
   const loginAdminWithCode = useCallback(
-    (code: string): boolean => {
+    async (code: string): Promise<{ ok: boolean; error?: string }> => {
       const trimmed = code.trim();
-      if (trimmed !== ADMIN_ACCESS_CODE) return false;
-      setVerifiedAdminCode(trimmed);
+      if (!trimmed) return { ok: false, error: '请输入站长口令' };
+      const result = await forumApi.adminLogin(trimmed);
+      if (!result.ok || !result.token) {
+        return { ok: false, error: result.error || '站长口令校验失败' };
+      }
+      const token = result.token;
+      setAdminToken(token);
       try {
         if (typeof sessionStorage !== 'undefined') {
-          sessionStorage.setItem(ADMIN_SESSION_KEY, trimmed);
+          sessionStorage.setItem(ADMIN_SESSION_KEY, token);
         }
       } catch {
         // 忽略 sessionStorage 限制
@@ -973,10 +982,10 @@ export function useCampusStore() {
       const admin = DEMO_USERS.find((u) => u.role === 'admin');
       if (admin) {
         setCurrentUser(admin);
-        recordLogin(admin, trimmed);
+        recordLogin(admin, token);
       }
-      void refreshAdminSummary(trimmed);
-      return true;
+      void refreshAdminSummary(token);
+      return { ok: true };
     },
     [recordLogin, refreshAdminSummary]
   );
@@ -1036,7 +1045,8 @@ export function useCampusStore() {
 
   const logout = useCallback(() => {
     setCurrentUser(null);
-    setVerifiedAdminCode('');
+    setAdminToken('');
+    setForumAdminToken('');
     setRemoteSummary(null);
     writeUserCookie(null);
     try {
@@ -1061,9 +1071,9 @@ export function useCampusStore() {
       }
       const trimmedTitle = title.trim() || '站主公告';
       const now = getBeijingTimeString();
-      const codeToUse = verifiedAdminCode || (currentUser?.role === 'admin' ? ADMIN_ACCESS_CODE : '');
+      const codeToUse = adminToken;
       if (!codeToUse) {
-        return { ok: false, error: '请重新验证管理员口令后再发布公告' };
+        return { ok: false, error: '管理员登录已失效，请重新验证口令' };
       }
 
       const nextLocal: SiteAnnouncement = {
@@ -1090,16 +1100,16 @@ export function useCampusStore() {
       setSiteAnnouncement(res.isRemote ? res.announcement || nextLocal : nextLocal);
       return { ok: true };
     },
-    [currentUser, siteAnnouncement, verifiedAdminCode]
+    [currentUser, siteAnnouncement, adminToken]
   );
 
   const withdrawAnnouncement = useCallback(async (): Promise<{
     ok: boolean;
     error?: string;
   }> => {
-    const codeToUse = verifiedAdminCode || (currentUser?.role === 'admin' ? ADMIN_ACCESS_CODE : '');
+    const codeToUse = adminToken;
     if (!codeToUse) {
-      return { ok: false, error: '请重新验证管理员口令后再撤回公告' };
+      return { ok: false, error: '管理员登录已失效，请重新验证口令' };
     }
     const res = await forumApi.setAnnouncement(codeToUse, null);
     if (res.isRemote && res.unauthorized) {
@@ -1107,11 +1117,9 @@ export function useCampusStore() {
     }
     setSiteAnnouncement(null);
     return { ok: true };
-  }, [currentUser, verifiedAdminCode]);
+  }, [adminToken]);
 
-  const resolveAdminCode = useCallback(() => {
-    return verifiedAdminCode || (currentUser?.role === 'admin' ? ADMIN_ACCESS_CODE : '');
-  }, [currentUser?.role, verifiedAdminCode]);
+  const resolveAdminCode = useCallback(() => adminToken, [adminToken]);
 
   const listSnapshots = useCallback(async () => {
     const codeToUse = resolveAdminCode();
@@ -1280,7 +1288,7 @@ export function useCampusStore() {
     (postId: string) => {
       setForumPosts((prev) => prev.filter((p) => p.id !== postId));
       const codeToUse =
-        verifiedAdminCode || (currentUser?.role === 'admin' ? ADMIN_ACCESS_CODE : undefined);
+        adminToken || undefined;
       forumApi
         .deletePost(postId, {
           authorId: currentUser?.id,
@@ -1288,19 +1296,19 @@ export function useCampusStore() {
         })
         .catch(() => {});
     },
-    [currentUser, verifiedAdminCode]
+    [currentUser, adminToken]
   );
 
   const deleteLoginRecord = useCallback(
     (id: string) => {
       setLoginRecords((prev) => prev.filter((r) => r.id !== id));
       const codeToUse =
-        verifiedAdminCode || (currentUser?.role === 'admin' ? ADMIN_ACCESS_CODE : '');
+        adminToken;
       if (codeToUse) {
         void forumApi.deleteLoginRecord(codeToUse, id);
       }
     },
-    [currentUser, verifiedAdminCode]
+    [adminToken]
   );
 
   const localSummary = useMemo<SiteUsageSummary>(() => {
@@ -1412,8 +1420,8 @@ export function useCampusStore() {
       // ignore
     }
     // 同步清空云端/服务器本地数据库
-    await forumApi.clearAllMockData(ADMIN_ACCESS_CODE);
-  }, []);
+    await forumApi.clearAllMockData(adminToken);
+  }, [adminToken]);
 
   const resetDemoData = useCallback(() => {
     setItems(INITIAL_CAMPUS_ITEMS);

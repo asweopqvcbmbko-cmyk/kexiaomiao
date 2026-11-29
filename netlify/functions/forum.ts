@@ -1,7 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import { FORUM_SEED_POSTS } from '../../src/data/forumSeed.ts';
+import {
+  acquireLock,
+  checkRate,
+  getClientIp,
+  isBanned,
+  registerViolation,
+  resetViolations,
+  sanitizeId,
+  sanitizeLine,
+  sanitizeText,
+  signAdminToken,
+  stripUnsafeKeys,
+  timingSafeEqualText,
+  verifyAdminToken,
+  withLock,
+} from './security.ts';
+import type { RateRule } from './security.ts';
 import type {
   CampusItem,
   ForumComment,
@@ -14,7 +32,89 @@ import type {
 const envProcess = (
   globalThis as { process?: { env?: Record<string, string | undefined> } }
 ).process;
-const ADMIN_ACCESS_CODE = envProcess?.env?.ADMIN_ACCESS_CODE || '042214';
+const readEnv = (key: string): string => {
+  const raw = envProcess?.env?.[key];
+  return typeof raw === 'string' ? raw.trim() : '';
+};
+
+/** 管理员口令只从环境变量读取，代码中不再保留任何默认口令（防止源码泄露即失守） */
+const ADMIN_ACCESS_CODE = readEnv('ADMIN_ACCESS_CODE');
+/** 令牌签名密钥；未配置时回退为进程内随机密钥（重启后旧令牌自动失效，属安全侧降级） */
+const ADMIN_TOKEN_SECRET =
+  readEnv('ADMIN_TOKEN_SECRET') ||
+  crypto.randomBytes(32).toString('hex') + `|${ADMIN_ACCESS_CODE ? 'configured' : 'unconfigured'}`;
+/** 口令最短长度，低于该长度直接视为未启用管理员功能 */
+const ADMIN_ENABLED = ADMIN_ACCESS_CODE.length >= 6;
+/** 仅用于平滑迁移的兼容开关，默认关闭：置 1 后才接受明文口令调用管理接口 */
+const ALLOW_LEGACY_ADMIN_CODE = readEnv('ALLOW_LEGACY_ADMIN_CODE') === '1';
+
+if (!ADMIN_ENABLED) {
+  console.warn('[security] 未配置 ADMIN_ACCESS_CODE，管理员功能已关闭（fail-closed）');
+}
+if (!readEnv('ADMIN_TOKEN_SECRET')) {
+  console.warn('[security] 未配置 ADMIN_TOKEN_SECRET，使用进程内随机密钥，重启后需重新登录');
+}
+
+/** 允许的跨域来源白名单，留空表示只允许同源访问 */
+const ALLOWED_ORIGINS = readEnv('ALLOWED_ORIGINS')
+  .split(',')
+  .map((v) => v.trim())
+  .filter(Boolean);
+
+const RATE_RULES: Record<string, RateRule> = {
+  visit: { limit: 12, windowMs: 60_000 },
+  login_record: { limit: 10, windowMs: 60_000 },
+  download: { limit: 30, windowMs: 60_000 },
+  create: { limit: 5, windowMs: 10 * 60_000 },
+  comment: { limit: 12, windowMs: 5 * 60_000 },
+  like: { limit: 40, windowMs: 60_000 },
+  view: { limit: 90, windowMs: 60_000 },
+  delete: { limit: 20, windowMs: 60_000 },
+  create_item: { limit: 6, windowMs: 10 * 60_000 },
+  delete_item: { limit: 20, windowMs: 60_000 },
+  admin_summary: { limit: 30, windowMs: 60_000 },
+  set_announcement: { limit: 20, windowMs: 60_000 },
+  delete_login_record: { limit: 20, windowMs: 60_000 },
+  snapshot_list: { limit: 20, windowMs: 60_000 },
+  snapshot_create: { limit: 3, windowMs: 10 * 60_000 },
+  snapshot_restore: { limit: 5, windowMs: 10 * 60_000 },
+};
+const DEFAULT_POST_RULE: RateRule = { limit: 60, windowMs: 60_000 };
+const GLOBAL_RULE: RateRule = { limit: 240, windowMs: 60_000 };
+const ADMIN_LOGIN_RULE: RateRule = { limit: 5, windowMs: 15 * 60_000 };
+const MAX_TEXT_LEN = 5000;
+const MAX_TITLE_LEN = 120;
+const MAX_TAGS = 8;
+const MAX_POSTS = 3000;
+const MAX_CAMPUS_ITEMS = 2000;
+const MAX_COMMENTS_PER_POST = 500;
+const VALID_SECTIONS = ['study', 'competition', 'job', 'market', 'official'] as const;
+const VALID_FORUM_CATEGORIES = ['学习交流', '校园生活', '组队打卡', '失物互助'] as const;
+const VALID_CAMPUS = ['开元校区', '西苑校区', '全部校区'] as const;
+
+/** 白名单式字段清洗：丢弃未声明的键，阻断参数注入与超长字段撑爆存储 */
+function sanitizeMeta(raw: unknown, fields: Record<string, number>): Record<string, unknown> {
+  const output: Record<string, unknown> = {};
+  if (!isPlainObject(raw)) return output;
+  for (const [key, maxLen] of Object.entries(fields)) {
+    const value = raw[key];
+    if (typeof value === 'string') {
+      const cleaned = sanitizeText(value, maxLen);
+      if (cleaned) output[key] = cleaned;
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      output[key] = Math.max(0, Math.min(value, 1e9));
+    } else if (typeof value === 'boolean') {
+      output[key] = value;
+    } else if (Array.isArray(value)) {
+      output[key] = value
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => sanitizeLine(v, 40))
+        .filter(Boolean)
+        .slice(0, 12);
+    }
+  }
+  return output;
+}
 
 interface PersistedDailyBucket {
   pv: number;
@@ -46,7 +146,80 @@ function isValidLoggedInUserId(value: unknown): value is string {
 }
 
 function isAdminAuthorized(code: unknown): boolean {
-  return typeof code === 'string' && code.trim() === ADMIN_ACCESS_CODE;
+  if (!ADMIN_ENABLED || !ALLOW_LEGACY_ADMIN_CODE) return false;
+  return typeof code === 'string' && timingSafeEqualText(code.trim(), ADMIN_ACCESS_CODE);
+}
+
+/** 从请求头或请求体解析管理员令牌；校验签名与有效期 */
+function hasValidAdminToken(req: Request, body: Record<string, unknown> | null): boolean {
+  const headerToken = req.headers.get('x-admin-token') || '';
+  const token = sanitizeLine(headerToken || body?.adminToken || '', 4096);
+  if (token && verifyAdminToken(token, ADMIN_TOKEN_SECRET)) return true;
+  return false;
+}
+
+/** 管理员鉴权总入口：令牌优先，明文口令仅在兼容开关开启时可用 */
+function isAdminRequest(req: Request, body: Record<string, unknown> | null): boolean {
+  if (hasValidAdminToken(req, body)) return true;
+  return isAdminAuthorized(body?.adminCode);
+}
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    Vary: 'Origin',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Token',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Max-Age': '600',
+  };
+  const origin = req.headers.get('origin') || '';
+  if (origin && (ALLOWED_ORIGINS.includes(origin) || ALLOWED_ORIGINS.includes('*'))) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
+
+function jsonBody(payload: unknown, status: number, headers: Record<string, string>): Response {
+  return new Response(JSON.stringify(payload), { status, headers });
+}
+
+function rateLimitedResponse(
+  headers: Record<string, string>,
+  retryAfter: number,
+  subject: string
+): Response {
+  registerViolation(subject);
+  return new Response(
+    JSON.stringify({
+      success: false,
+      error: '请求过于频繁，请稍后再试',
+      message: '请求过于频繁，请稍后再试',
+      retryAfter,
+    }),
+    { status: 429, headers: { ...headers, 'Retry-After': String(retryAfter) } }
+  );
+}
+
+/** 对指定动作做限流：IP 维度 + 账号维度双层 */
+function guardPostRate(
+  headers: Record<string, string>,
+  ip: string,
+  action: string,
+  actorId: string
+): Response | null {
+  const rule = RATE_RULES[action] || DEFAULT_POST_RULE;
+  const ipKey = `act:${action}:ip:${ip}`;
+  const ipResult = checkRate(ipKey, rule);
+  if (!ipResult.ok) return rateLimitedResponse(headers, ipResult.retryAfter, ipKey);
+  if (actorId) {
+    const actorKey = `act:${action}:uid:${actorId}`;
+    const actorResult = checkRate(actorKey, rule);
+    if (!actorResult.ok) return rateLimitedResponse(headers, actorResult.retryAfter, actorKey);
+  }
+  return null;
 }
 
 function isUnsafeObjectKey(key: string): boolean {
@@ -693,20 +866,30 @@ function buildUsageSummary(
 }
 
 export default async (req: Request) => {
-  const responseHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store, no-cache, must-revalidate',
-  };
+  const responseHeaders = buildCorsHeaders(req);
+  const clientIp = getClientIp(req);
 
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: responseHeaders });
   }
 
+  // 已封禁来源直接拒绝，避免继续消耗 CPU 与存储
+  if (isBanned(`ip:${clientIp}`)) {
+    return jsonBody({ success: false, error: '访问已被临时限制' }, 403, responseHeaders);
+  }
+
+  // 全局请求频率上限（防洪水攻击）
+  const globalRate = checkRate(`global:${clientIp}`, GLOBAL_RULE);
+  if (!globalRate.ok) {
+    return rateLimitedResponse(responseHeaders, globalRate.retryAfter, `global:${clientIp}`);
+  }
+
   try {
     if (req.method === 'GET') {
+      const readRate = checkRate(`get:${clientIp}`, { limit: 120, windowMs: 60_000 });
+      if (!readRate.ok) {
+        return rateLimitedResponse(responseHeaders, readRate.retryAfter, `get:${clientIp}`);
+      }
       const [{ posts, source }, { announcement }, { stats }, { items: campusItems }] = await Promise.all([
         getLivePosts(),
         getSiteAnnouncement(),
@@ -737,43 +920,50 @@ export default async (req: Request) => {
 
     if (req.method === 'DELETE') {
       const url = new URL(req.url);
-      let postId = (url.searchParams.get('postId') || '').trim();
-      let adminCode = (url.searchParams.get('adminCode') || '').trim();
-      let authorId = (url.searchParams.get('authorId') || '').trim();
       const rawDeleteBody = await req.json().catch(() => null);
-      if (isPlainObject(rawDeleteBody)) {
-        if (!postId && isNonEmptyString(rawDeleteBody.postId)) {
-          postId = rawDeleteBody.postId.trim();
-        }
-        if (!adminCode && isNonEmptyString(rawDeleteBody.adminCode)) {
-          adminCode = rawDeleteBody.adminCode.trim();
-        }
-        if (!authorId && isNonEmptyString(rawDeleteBody.authorId)) {
-          authorId = rawDeleteBody.authorId.trim();
-        }
-      }
+      const deleteBody = isPlainObject(rawDeleteBody) ? stripUnsafeKeys(rawDeleteBody) : null;
+      const postId = sanitizeId(url.searchParams.get('postId') || (deleteBody?.postId as string) || '');
+      const authorId = sanitizeId(url.searchParams.get('authorId') || (deleteBody?.authorId as string) || '');
       if (!postId) {
-        return new Response(
-          JSON.stringify({ success: false, error: '缺少 postId 参数', message: '缺少 postId 参数' }),
-          { status: 400, headers: responseHeaders }
+        return jsonBody(
+          { success: false, error: '缺少 postId 参数', message: '缺少 postId 参数' },
+          400,
+          responseHeaders
         );
       }
-      const { posts } = await getLivePosts();
-      const targetPost = posts.find((p) => p.id === postId);
-      const isAdmin = isAdminAuthorized(adminCode);
-      const isOwner =
-        isValidLoggedInUserId(authorId) && Boolean(targetPost && targetPost.authorId === authorId);
-      if (!isAdmin && !isOwner) {
-        return new Response(
-          JSON.stringify({ success: false, error: '无权删除该帖子', message: '无权删除该帖子' }),
-          { status: 403, headers: responseHeaders }
+      const deleteGuard = guardPostRate(responseHeaders, clientIp, 'delete', authorId);
+      if (deleteGuard) return deleteGuard;
+
+      const isAdmin = isAdminRequest(req, deleteBody);
+      const outcome = await withLock('campus-write', async () => {
+        const { posts } = await getLivePosts();
+        const targetPost = posts.find((p) => p.id === postId);
+        const isOwner =
+          isValidLoggedInUserId(authorId) && Boolean(targetPost && targetPost.authorId === authorId);
+        if (!isAdmin && !isOwner) {
+          return { forbidden: true as const, posts };
+        }
+        const filtered = posts.filter((p) => p.id !== postId);
+        const source = await saveLivePosts(filtered);
+        return { forbidden: false as const, posts: filtered, source };
+      });
+      if (outcome.forbidden) {
+        registerViolation(`ip:${clientIp}`);
+        return jsonBody(
+          { success: false, error: '无权删除该帖子', message: '无权删除该帖子' },
+          403,
+          responseHeaders
         );
       }
-      const filtered = posts.filter((p) => p.id !== postId);
-      const source = await saveLivePosts(filtered);
-      return new Response(
-        JSON.stringify({ success: true, count: filtered.length, posts: filtered, source }),
-        { status: 200, headers: responseHeaders }
+      return jsonBody(
+        {
+          success: true,
+          count: outcome.posts.length,
+          posts: outcome.posts,
+          source: 'source' in outcome ? outcome.source : undefined,
+        },
+        200,
+        responseHeaders
       );
     }
 
@@ -794,24 +984,68 @@ export default async (req: Request) => {
         );
       }
 
-      const body = rawBody;
+      const body = stripUnsafeKeys(rawBody);
       const action = typeof body.action === 'string' ? body.action.trim() : '';
 
+      const rawActorId =
+        (isPlainObject(body.post) && body.post.authorId) ||
+        (isPlainObject(body.comment) && body.comment.authorId) ||
+        (isPlainObject(body.item) && body.item.authorId) ||
+        body.authorId ||
+        body.userId;
+      const actorId = sanitizeId(rawActorId, 80);
+
+      const postRate = guardPostRate(responseHeaders, clientIp, action, actorId);
+      if (postRate) return postRate;
+
+      // 管理员登录：口令换签名令牌，口令不在前端常驻
+      if (action === 'admin_login') {
+        if (!ADMIN_ENABLED) {
+          return jsonBody(
+            { success: false, error: '管理员功能未启用', message: '管理员功能未启用' },
+            503,
+            responseHeaders
+          );
+        }
+        const loginKey = `adminlogin:${clientIp}`;
+        const loginRate = checkRate(loginKey, ADMIN_LOGIN_RULE);
+        if (!loginRate.ok) {
+          return rateLimitedResponse(responseHeaders, loginRate.retryAfter, `ip:${clientIp}`);
+        }
+        const inputCode = sanitizeLine(body.code, 128);
+        if (!timingSafeEqualText(inputCode, ADMIN_ACCESS_CODE)) {
+          registerViolation(loginKey);
+          registerViolation(`ip:${clientIp}`);
+          return jsonBody(
+            { success: false, error: '管理员口令错误', message: '管理员口令错误' },
+            401,
+            responseHeaders
+          );
+        }
+        resetViolations(loginKey);
+        const { token, expiresAt } = signAdminToken(ADMIN_TOKEN_SECRET);
+        return jsonBody({ success: true, token, expiresAt }, 200, responseHeaders);
+      }
+
+      // 写操作串行化：消除并发读-改-写覆盖
+      const release = await acquireLock('campus-write');
+      try {
+
       if (action === 'visit') {
-        if (!isNonEmptyString(body.visitorId)) {
+        const visitorId = sanitizeId(body.visitorId, 64);
+        if (!visitorId) {
           return new Response(
             JSON.stringify({ success: false, error: '缺少 visitorId 参数' }),
             { status: 400, headers: responseHeaders }
           );
         }
-        const visitorId = body.visitorId.trim();
-        const device = isNonEmptyString(body.device) ? body.device.trim() : 'Web 浏览器';
+        const device = sanitizeLine(body.device, 30) || 'Web 浏览器';
         const today = formatBeijingDate();
         const { stats } = await getSiteStats();
 
         stats.totalVisits += 1;
         const isNewVisitor = !stats.uniqueVisitorIds.includes(visitorId);
-        if (isNewVisitor) {
+        if (isNewVisitor && stats.uniqueVisitorIds.length < 200000) {
           stats.uniqueVisitorIds.push(visitorId);
           incrementSafeCount(stats.deviceCounts, device);
         } else if (Object.keys(stats.deviceCounts).length === 0) {
@@ -856,19 +1090,20 @@ export default async (req: Request) => {
             { status: 400, headers: responseHeaders }
           );
         }
-        const name = body.name.trim();
-        const college = body.college.trim();
+        const name = sanitizeLine(body.name, 40);
+        const college = sanitizeLine(body.college, 60);
+        if (!name || !college) {
+          return jsonBody({ success: false, error: '登录档案参数不完整' }, 400, responseHeaders);
+        }
         const role = body.role === 'admin' ? 'admin' : 'student';
-        if (role === 'admin' && !isAdminAuthorized(body.adminCode)) {
+        if (role === 'admin' && !isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权同步管理员登录记录' }),
             { status: 403, headers: responseHeaders }
           );
         }
-        const device = isNonEmptyString(body.device) ? body.device.trim() : 'Web 浏览器';
-        const avatarText = isNonEmptyString(body.avatarText)
-          ? body.avatarText.trim()
-          : name.slice(0, 1) || '同';
+        const device = sanitizeLine(body.device, 30) || 'Web 浏览器';
+        const avatarText = sanitizeLine(body.avatarText, 4) || name.slice(0, 1) || '同';
 
         const { records } = await getLoginRecords();
         const record: LoginRecord = {
@@ -888,7 +1123,7 @@ export default async (req: Request) => {
               (r.name === name && r.college === college && r.role === role)
             )
         );
-        const updated = [record, ...filtered];
+        const updated = [record, ...filtered].slice(0, 5000);
         const source = await saveLoginRecords(updated);
         return new Response(
           JSON.stringify({ success: true, record, totalRecords: updated.length, source }),
@@ -931,7 +1166,7 @@ export default async (req: Request) => {
       }
 
       if (action === 'admin_summary') {
-        if (!isAdminAuthorized(body.adminCode)) {
+        if (!isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权查看网站汇总数据' }),
             { status: 403, headers: responseHeaders }
@@ -961,7 +1196,7 @@ export default async (req: Request) => {
       }
 
       if (action === 'set_announcement') {
-        if (!isAdminAuthorized(body.adminCode)) {
+        if (!isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权管理站主公告' }),
             { status: 403, headers: responseHeaders }
@@ -1009,7 +1244,7 @@ export default async (req: Request) => {
       }
 
       if (action === 'delete_login_record') {
-        if (!isAdminAuthorized(body.adminCode)) {
+        if (!isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权删除登录记录' }),
             { status: 403, headers: responseHeaders }
@@ -1032,7 +1267,7 @@ export default async (req: Request) => {
       }
 
       if (action === 'snapshot_list') {
-        if (!isAdminAuthorized(body.adminCode)) {
+        if (!isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权查看数据快照' }),
             { status: 403, headers: responseHeaders }
@@ -1053,7 +1288,7 @@ export default async (req: Request) => {
       }
 
       if (action === 'snapshot_create') {
-        if (!isAdminAuthorized(body.adminCode)) {
+        if (!isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权创建数据快照' }),
             { status: 403, headers: responseHeaders }
@@ -1076,7 +1311,7 @@ export default async (req: Request) => {
       }
 
       if (action === 'snapshot_restore') {
-        if (!isAdminAuthorized(body.adminCode)) {
+        if (!isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权回档数据' }),
             { status: 403, headers: responseHeaders }
@@ -1166,32 +1401,51 @@ export default async (req: Request) => {
           );
         }
 
-        const category = isNonEmptyString(postInput.category)
-          ? (postInput.category.trim() as ForumPost['category'])
+        const categoryInput = sanitizeLine(postInput.category, 20);
+        const category = (VALID_FORUM_CATEGORIES as readonly string[]).includes(categoryInput)
+          ? (categoryInput as ForumPost['category'])
           : '校园生活';
-        const campus = isNonEmptyString(postInput.campus)
-          ? (postInput.campus.trim() as ForumPost['campus'])
+        const campusInput = sanitizeLine(postInput.campus, 20);
+        const campus = (VALID_CAMPUS as readonly string[]).includes(campusInput)
+          ? (campusInput as ForumPost['campus'])
           : '全部校区';
-        const authorId = postInput.authorId.trim();
-        const authorName = isNonEmptyString(postInput.authorName)
-          ? postInput.authorName.trim()
-          : '实名同学';
-        const college = isNonEmptyString(postInput.college)
-          ? postInput.college.trim()
-          : '校内同学';
-        const avatarText = isNonEmptyString(postInput.avatarText)
-          ? postInput.avatarText.trim()
-          : authorName.slice(0, 1) || '友';
+        const authorId = sanitizeId(postInput.authorId, 80);
+        const authorName = sanitizeLine(postInput.authorName, 40) || '实名同学';
+        const college = sanitizeLine(postInput.college, 60) || '校内同学';
+        const avatarText = sanitizeLine(postInput.avatarText, 4) || authorName.slice(0, 1) || '友';
+        const title = sanitizeLine(postInput.title, MAX_TITLE_LEN);
+        const content = sanitizeText(postInput.content, MAX_TEXT_LEN);
+        if (!title || !content) {
+          return jsonBody(
+            { success: false, error: '标题与正文不能为空', message: '标题与正文不能为空' },
+            400,
+            responseHeaders
+          );
+        }
         const tags = Array.isArray(postInput.tags)
           ? postInput.tags
-              .filter((t): t is string => isNonEmptyString(t))
-              .map((t) => t.trim())
+              .filter((t): t is string => typeof t === 'string')
+              .map((t) => sanitizeLine(t, 24))
+              .filter(Boolean)
+              .slice(0, MAX_TAGS)
           : [];
+
+        // 同账号同标题 5 分钟内重复提交视为刷屏
+        const duplicateKey = `post-dup:${authorId}:${title.slice(0, 50)}`;
+        const duplicateCheck = checkRate(duplicateKey, { limit: 1, windowMs: 5 * 60_000 });
+        if (!duplicateCheck.ok) {
+          registerViolation(`dup:${authorId}`);
+          return jsonBody(
+            { success: false, error: '内容重复提交过快，请稍后再试', message: '内容重复提交过快，请稍后再试' },
+            429,
+            { ...responseHeaders, 'Retry-After': String(duplicateCheck.retryAfter) }
+          );
+        }
 
         const newPost: ForumPost = {
           id: `post-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          title: postInput.title.trim(),
-          content: postInput.content.trim(),
+          title,
+          content,
           category,
           campus,
           authorId,
@@ -1205,7 +1459,7 @@ export default async (req: Request) => {
           likes: 0,
           comments: [],
         };
-        const updated = [newPost, ...posts];
+        const updated = [newPost, ...posts].slice(0, MAX_POSTS);
         const source = await saveLivePosts(updated);
         return new Response(
           JSON.stringify({
@@ -1268,26 +1522,34 @@ export default async (req: Request) => {
           );
         }
 
-        const authorName = isNonEmptyString(commentInput.authorName)
-          ? commentInput.authorName.trim()
-          : '实名同学';
+        const authorName = sanitizeLine(commentInput.authorName, 40) || '实名同学';
+        const commentContent = sanitizeText(commentInput.content, 1000);
+        if (!commentContent) {
+          return jsonBody(
+            { success: false, error: '评论内容不能为空', message: '评论内容不能为空' },
+            400,
+            responseHeaders
+          );
+        }
         const newComment: ForumComment = {
           id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          authorId: commentInput.authorId.trim(),
+          authorId: sanitizeId(commentInput.authorId, 80),
           authorName,
-          college: isNonEmptyString(commentInput.college)
-            ? commentInput.college.trim()
-            : undefined,
-          avatarText: isNonEmptyString(commentInput.avatarText)
-            ? commentInput.avatarText.trim()
-            : authorName.slice(0, 1) || '同',
-          content: commentInput.content.trim(),
+          college: sanitizeLine(commentInput.college, 60) || undefined,
+          avatarText: sanitizeLine(commentInput.avatarText, 4) || authorName.slice(0, 1) || '同',
+          content: commentContent,
           createdAt: formatBeijingTime(),
           likes: 0,
         };
-        target.comments = Array.isArray(target.comments)
-          ? [...target.comments, newComment]
-          : [newComment];
+        const existingComments = Array.isArray(target.comments) ? target.comments : [];
+        if (existingComments.length >= MAX_COMMENTS_PER_POST) {
+          return jsonBody(
+            { success: false, error: '该主题评论数已达上限', message: '该主题评论数已达上限' },
+            429,
+            responseHeaders
+          );
+        }
+        target.comments = [...existingComments, newComment];
         const source = await saveLivePosts(posts);
         return new Response(
           JSON.stringify({
@@ -1371,7 +1633,7 @@ export default async (req: Request) => {
         }
         const postId = rawPostId.trim();
         const targetPost = posts.find((p) => p.id === postId);
-        const isAdmin = isAdminAuthorized(body.adminCode);
+        const isAdmin = isAdminRequest(req, body);
         const isOwner =
           isValidLoggedInUserId(body.authorId) &&
           Boolean(targetPost && targetPost.authorId === body.authorId.trim());
@@ -1391,55 +1653,117 @@ export default async (req: Request) => {
 
       if (action === 'create_item') {
         const rawItem = isPlainObject(body.item) ? body.item : null;
-        if (!rawItem || !isNonEmptyString(rawItem.title) || !isNonEmptyString(rawItem.content)) {
-          return new Response(
-            JSON.stringify({ success: false, error: '请填写完整的信息标题和详细描述', message: '请填写完整的信息标题和详细描述' }),
-            { status: 400, headers: responseHeaders }
+        const title = sanitizeLine(rawItem?.title, MAX_TITLE_LEN);
+        const content = sanitizeText(rawItem?.content, MAX_TEXT_LEN);
+        const authorId = sanitizeId(rawItem?.authorId, 80);
+        if (!title || !content) {
+          return jsonBody(
+            {
+              success: false,
+              error: '请填写完整的信息标题和详细描述',
+              message: '请填写完整的信息标题和详细描述',
+            },
+            400,
+            responseHeaders
           );
         }
-        if (!isValidLoggedInUserId(rawItem.authorId)) {
-          return new Response(
-            JSON.stringify({ success: false, error: '请先登录后再发布信息', message: '请先登录后再发布信息' }),
-            { status: 401, headers: responseHeaders }
+        if (!isValidLoggedInUserId(authorId)) {
+          return jsonBody(
+            { success: false, error: '请先登录后再发布信息', message: '请先登录后再发布信息' },
+            401,
+            responseHeaders
           );
+        }
+        const section = (VALID_SECTIONS as readonly string[]).includes(String(rawItem?.section))
+          ? (rawItem?.section as CampusItem['section'])
+          : 'study';
+        const tags = Array.isArray(rawItem?.tags)
+          ? rawItem.tags
+              .filter((t): t is string => typeof t === 'string')
+              .map((t) => sanitizeLine(t, 24))
+              .filter(Boolean)
+              .slice(0, MAX_TAGS)
+          : [];
+        const metaFields: Record<string, number> = {
+          college: 60,
+          major: 60,
+          course: 80,
+          year: 20,
+          materialType: 20,
+          fileFormat: 20,
+          fileSize: 20,
+          downloadUrl: 500,
+          level: 20,
+          organizer: 80,
+          regStart: 20,
+          regDeadline: 20,
+          requirements: 1000,
+          officialUrl: 500,
+          experienceGuide: 2000,
+          teamNeeded: 500,
+          jobType: 20,
+          workContent: 1000,
+          location: 100,
+          salary: 60,
+          contact: 120,
+          tradeType: 10,
+          category: 20,
+          condition: 20,
+          campus: 20,
+          coverColor: 20,
+          department: 40,
+          docNumber: 60,
+        };
+        const meta = sanitizeMeta(isPlainObject(rawItem) ? rawItem[section] : undefined, metaFields);
+        const newItem = {
+          id: `campus-item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          section,
+          title,
+          summary: sanitizeText(rawItem?.summary, 300),
+          content,
+          authorId,
+          authorName: sanitizeLine(rawItem?.authorName, 40) || '实名同学',
+          source: sanitizeLine(rawItem?.source, 40) || '学生投稿',
+          publishedAt: formatBeijingDate(),
+          expiresAt: sanitizeLine(rawItem?.expiresAt, 10),
+          // 学生投稿一律进入待审核队列，管理员核验后才对全站展示
+          status: 'pending',
+          views: 1,
+          tags,
+        } as CampusItem;
+        if (Object.keys(meta).length > 0) {
+          (newItem as Record<string, unknown>)[section] = meta;
         }
         const existingRes = await getCampusItems();
-        const newItem: CampusItem = {
-          ...(rawItem as unknown as CampusItem),
-          id: isNonEmptyString(rawItem.id) ? rawItem.id.trim() : `campus-item-${Date.now()}`,
-          publishedAt: formatBeijingDate(),
-          views: 1,
-          status: 'verified',
-        };
-        const updated = [newItem, ...existingRes.items];
+        const updated = [newItem, ...existingRes.items].slice(0, MAX_CAMPUS_ITEMS);
         const source = await saveCampusItems(updated);
-        return new Response(
-          JSON.stringify({ success: true, item: newItem, campusItems: updated, source }),
-          { status: 201, headers: responseHeaders }
+        return jsonBody(
+          { success: true, item: newItem, campusItems: updated, source },
+          201,
+          responseHeaders
         );
       }
 
       if (action === 'delete_item') {
-        const rawItemId = body.itemId;
-        if (!isNonEmptyString(rawItemId)) {
+        const itemId = sanitizeId(body.itemId, 80);
+        const authorId = sanitizeId(body.authorId, 80);
+        if (!itemId) {
           return new Response(
             JSON.stringify({ success: false, error: '缺少 itemId 参数', message: '缺少 itemId 参数' }),
             { status: 400, headers: responseHeaders }
           );
         }
         const existingRes = await getCampusItems();
-        const target = existingRes.items.find((i) => i.id === rawItemId.trim());
-        const isAdmin = isAdminAuthorized(body.adminCode);
-        const isOwner =
-          isValidLoggedInUserId(body.authorId) &&
-          Boolean(target && target.authorId === body.authorId.trim());
+        const target = existingRes.items.find((i) => i.id === itemId);
+        const isAdmin = isAdminRequest(req, body);
+        const isOwner = isValidLoggedInUserId(authorId) && Boolean(target && target.authorId === authorId);
         if (!isAdmin && !isOwner) {
           return new Response(
             JSON.stringify({ success: false, error: '无权删除该条信息', message: '无权删除该条信息' }),
             { status: 403, headers: responseHeaders }
           );
         }
-        const filtered = existingRes.items.filter((i) => i.id !== rawItemId.trim());
+        const filtered = existingRes.items.filter((i) => i.id !== itemId);
         const source = await saveCampusItems(filtered);
         return new Response(
           JSON.stringify({ success: true, campusItems: filtered, source }),
@@ -1448,7 +1772,7 @@ export default async (req: Request) => {
       }
 
       if (action === 'clear_all_mock_data') {
-        if (!isAdminAuthorized(body.adminCode)) {
+        if (!isAdminRequest(req, body)) {
           return new Response(
             JSON.stringify({ success: false, error: '管理员口令错误，无权清理全站数据' }),
             { status: 403, headers: responseHeaders }
@@ -1475,6 +1799,9 @@ export default async (req: Request) => {
         JSON.stringify({ success: false, error: '未知操作指令', message: '未知操作指令' }),
         { status: 400, headers: responseHeaders }
       );
+      } finally {
+        release();
+      }
     }
 
     return new Response(
@@ -1482,8 +1809,9 @@ export default async (req: Request) => {
       { status: 405, headers: responseHeaders }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : '服务器内部异常';
-    return new Response(JSON.stringify({ success: false, error: message }), {
+    // 不向前端回显内部异常细节，避免泄露文件路径与实现信息
+    console.error('[forum] 请求处理异常:', error);
+    return new Response(JSON.stringify({ success: false, error: '服务器内部异常' }), {
       status: 500,
       headers: responseHeaders,
     });

@@ -5,14 +5,40 @@ echo "=========================================="
 echo "  河科汇校园共享平台 · 阿里云一键部署脚本"
 echo "=========================================="
 
-# 1. 检查 Node.js 版本（要求 >= 22.18 或 24+ 以原生支持 server.mjs 运行 .ts）
+# 0. 加载服务器环境变量（口令与令牌密钥不入库、不写进代码）
+if [ -f .env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . ./.env
+  set +a
+  echo "[环境] 已加载 .env"
+fi
+
+if [ -z "${ADMIN_ACCESS_CODE:-}" ] || [ ${#ADMIN_ACCESS_CODE} -lt 6 ]; then
+  echo "[错误] 未配置 ADMIN_ACCESS_CODE（至少 6 位），管理员功能会被 fail-closed 关闭。"
+  echo "        请在项目根目录创建 .env（参考 .env.example）后重试。"
+  exit 1
+fi
+
+if [ -z "${ADMIN_TOKEN_SECRET:-}" ] || [ ${#ADMIN_TOKEN_SECRET} -lt 16 ]; then
+  echo "[错误] 未配置 ADMIN_TOKEN_SECRET（建议 openssl rand -hex 32 生成）。"
+  exit 1
+fi
+
+# 1. 检查 Node.js 版本（要求 >= 22.18，直接运行 .ts 依赖原生类型剥离）
 if ! command -v node >/dev/null 2>&1; then
   echo "[错误] 未检测到 Node.js，请先安装 Node.js 24 LTS！"
   exit 1
 fi
 
 NODE_VER=$(node -v)
+NODE_MAJOR=$(echo "$NODE_VER" | sed 's/^v//' | cut -d. -f1)
+NODE_MINOR=$(echo "$NODE_VER" | sed 's/^v//' | cut -d. -f2)
 echo "[环境] 检测到 Node.js 版本: $NODE_VER"
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 18 ]; }; then
+  echo "[错误] Node.js 版本过低，需 >= 22.18（原生运行 server.mjs 中的 .ts 处理器）。"
+  exit 1
+fi
 
 # 2. 创建持久化数据与日志目录
 mkdir -p data logs backups

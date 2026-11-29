@@ -24,3 +24,8 @@ logs/
 *.njsproj
 *.sln
 *.sw?
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example

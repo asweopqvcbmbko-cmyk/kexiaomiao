@@ -31,7 +31,9 @@
 - **站长进入方式**：
   - **专属直达链接**：在访问地址后追加 `?admin` 参数（如 `https://dynamic-sunburst-79ebcd.netlify.app/?admin`）。
   - **口令验证入口**：在右上方个人中心（陈同学）底部，点击「站长登录」文本，输入站长口令。
-  - **默认站长口令**：`042214`（在 `src/hooks/useCampusStore.ts` 与 `netlify/functions/forum.ts` 中集中校验）。
+  - **站长口令**：不再硬编码在代码中，只存放于服务器环境变量 `ADMIN_ACCESS_CODE`（本地开发放 `.env`，参考 `.env.example`）。
+    - 口令校验通过后由服务端签发 HMAC 签名令牌（默认 8 小时有效），前端只持有令牌，不再重放口令。
+    - 未配置 `ADMIN_ACCESS_CODE` 时管理功能自动关闭（fail-closed），不会回退到任何默认口令。
 - **后台管理功能**：
   - 审核全校同学投稿的资料与组队信息（一键通过/驳回）。
   - 增删改查通知公告、发布置顶校园快讯。
@@ -72,3 +74,42 @@ haust-campus-hub/
 本项目已接入 **GitHub + Netlify 自动化部署**：
 - 只要修改代码并推送至 `main` 分支，Netlify 会自动在云端执行 `npm run build` 并秒级发布到生产环境。
 - 无需手动拖拽打包文件夹，无需配置服务器。
+
+---
+
+## 🛡️ 攻击防护与安全加固
+
+| 攻击面 | 处置方式 |
+|---|---|
+| 口令泄露 / 源码审计 | 口令移出代码，仅读环境变量；未配置即关闭管理功能（fail-closed） |
+| 口令爆破 / 撞库 | 恒定时间比较 + 每 IP 15 分钟 5 次上限 + 违规累计自动封禁 1 小时 |
+| 会话重放 | 口令只传输一次，之后全部使用 HMAC-SHA256 签名令牌（8 小时过期、防篡改） |
+| 越权操作 | 管理接口强制令牌校验；删帖/删条目仅限作者或管理员；投稿字段走白名单 |
+| 刷帖 / 灌水 / 刷量 | 「IP + 账号 + 动作」三层限流；同账号同标题 5 分钟去重；帖/评论/条目数量上限 |
+| 存储型 XSS | 服务端统一清洗：NFKC 归一化、剥离控制字符与零宽字符、剥离全部 HTML 标签与 `javascript:`/`on*=` |
+| 原型污染 | 请求体过滤 `__proto__` / `constructor` / `prototype` |
+| 请求体膨胀 / DoS | 应用层 256KB 上限（超限断连）、上传 30MB 上限且校验 `%PDF` 魔数、Nginx 2MB |
+| 慢速攻击 | `headersTimeout` / `requestTimeout` / `keepAliveTimeout` + `maxHeadersCount` |
+| 路径穿越 / 文件探测 | 拒绝空字节、`..`、非法编码；缺失静态文件返回 404 而非 `index.html` |
+| 跨站读取 | CORS 由 `*` 改为来源白名单（`ALLOWED_ORIGINS`），默认仅同源 |
+| 数据竞争丢数据 | 所有写操作串行化（进程内命名锁），消除 JSON 读-改-写覆盖 |
+| 信息泄露 | 500 不回显内部异常；`server_tokens off`；隐藏 `X-Powered-By` |
+| 点击劫持 / 嗅探 | `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy`、`Permissions-Policy`、CSP |
+
+### 环境变量
+
+```bash
+cp .env.example .env
+# ADMIN_ACCESS_CODE=<强口令，>=6 位，建议 12 位以上>
+# ADMIN_TOKEN_SECRET=$(openssl rand -hex 32)
+# ALLOWED_ORIGINS=https://your-domain.com   # 留空则仅同源
+```
+
+### 回归验证
+
+```bash
+npm run build          # 类型检查 + 前端构建 + 后端 esbuild 打包
+npm run security:test  # 19 项攻击用例（需先启动服务：ADMIN_ACCESS_CODE=... PORT=3000 npm start）
+```
+
+> ⚠️ 剩余边界：站点采用「姓名 + 学院」的轻量登录，没有可信身份体系，`authorId` 仍由客户端声明；防护目标是阻断批量滥用与内容攻击，而非身份伪造。彻底解决需接入统一身份认证或短信验证码。

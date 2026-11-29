@@ -23,9 +23,10 @@
 1. **绝对禁止公开管理后台入口**：
    - `src/components/Header.tsx` 中的普通用户导航栏内**不得**添加“管理后台”按钮。
    - 普通用户页面必须保持清爽、纯粹。
-2. **站长口令位置**：
-   - 站长口令定义在 `src/hooks/useCampusStore.ts` 与 `netlify/functions/forum.ts` 中的 `ADMIN_ACCESS_CODE = '042214'`（支持环境变量 `ADMIN_ACCESS_CODE` 覆盖）。
-   - 若站长要求修改口令，只允许在此处进行安全变更。
+2. **站长口令位置（已加固，务必遵守）**：
+   - 口令**不再出现在任何源码或前端产物中**，只从服务器环境变量 `ADMIN_ACCESS_CODE` 读取（本地放 `.env`，参考 `.env.example`）。
+   - 校验通过后由 `netlify/functions/forum.ts` 签发 HMAC 签名令牌，前端仅持有令牌；禁止把口令写回前端、日志或文档。
+   - 未配置口令时管理功能自动关闭（fail-closed）。**禁止**写死默认口令，也禁止恢复 `ALLOW_LEGACY_ADMIN_CODE=1`。
 3. **后台访问方式**：
    - 携带 URL 查询参数 `?admin`。
    - 或个人中心底部点击「站长登录」输入口令。
@@ -102,3 +103,13 @@
    ```
 3. **生效时间**：
    推送后 Netlify 会自动捕获并云端打包，约 30~60 秒内线上正式站点自动更新生效。
+
+---
+
+## 五、安全加固约束（改代码前必读）
+
+1. **不得削弱防护**：`netlify/functions/security.ts` 中的限流阈值、令牌有效期、清洗规则属安全基线，调整需站长确认。
+2. **新增写接口必须**：走 `guardPostRate()` 限流、用 `sanitizeLine/sanitizeText/sanitizeId` 清洗入参、在 `acquireLock('campus-write')` 内完成读-改-写。
+3. **管理类接口必须**：用 `isAdminRequest(req, body)` 判定，禁止读取明文 `adminCode`。
+4. **CORS 不得改回 `*`**：白名单走 `ALLOWED_ORIGINS`。
+5. **验证方式**：`npm run build` 通过后启动服务，执行 `npm run security:test`，必须 19/19 通过再提交。

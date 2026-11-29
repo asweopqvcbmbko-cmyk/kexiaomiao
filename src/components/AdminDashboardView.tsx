@@ -71,7 +71,7 @@ interface AdminDashboardViewProps {
   ) => Promise<{ ok: boolean; error?: string }> | void;
   onWithdrawAnnouncement: () => Promise<{ ok: boolean; error?: string }> | void;
   onDeleteLoginRecord?: (id: string) => void;
-  onLoginAdminWithCode: (code: string) => boolean;
+  onLoginAdminWithCode: (code: string) => Promise<{ ok: boolean; error?: string }>;
   onUpdateStatus: (id: string, status: VerifyStatus) => void;
   onUpdateExpiry: (id: string, expiresAt: string) => void;
   onDeleteItem: (id: string) => void;
@@ -132,7 +132,8 @@ export function AdminDashboardView({
   const [newCatValue, setNewCatValue] = useState('');
   const [activeCatKey, setActiveCatKey] = useState<keyof CategoryConfig>('studyColleges');
   const [adminCode, setAdminCode] = useState('');
-  const [authError, setAuthError] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authPending, setAuthPending] = useState(false);
   const [userQuery, setUserQuery] = useState('');
   const [userCollegeFilter, setUserCollegeFilter] = useState('全部学院');
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'student' | 'admin'>('all');
@@ -239,14 +240,20 @@ export function AdminDashboardView({
     });
   }, [loginRecords, userRoleFilter, userCollegeFilter, userQuery]);
 
-  const handleAdminAuth = (e: React.FormEvent) => {
+  const handleAdminAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = onLoginAdminWithCode(adminCode);
-    if (!ok) {
-      setAuthError(true);
-    } else {
-      setAuthError(false);
-      setAdminCode('');
+    if (authPending) return;
+    setAuthPending(true);
+    try {
+      const result = await onLoginAdminWithCode(adminCode);
+      if (!result.ok) {
+        setAuthError(result.error || '口令错误，拒绝访问管理后台');
+      } else {
+        setAuthError(null);
+        setAdminCode('');
+      }
+    } finally {
+      setAuthPending(false);
     }
   };
 
@@ -270,21 +277,20 @@ export function AdminDashboardView({
             value={adminCode}
             onChange={(e) => {
               setAdminCode(e.target.value);
-              setAuthError(false);
+              setAuthError(null);
             }}
             placeholder="请输入站长管理口令"
             className="mt-4 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-blue-500"
           />
           {authError && (
-            <p className="mt-2 text-xs font-medium text-rose-600">
-              口令错误，拒绝访问管理后台
-            </p>
+            <p className="mt-2 text-xs font-medium text-rose-600">{authError}</p>
           )}
           <button
             type="submit"
-            className="mt-4 w-full rounded-xl bg-zinc-950 py-2.5 text-sm font-semibold text-white hover:bg-blue-600"
+            disabled={authPending}
+            className="mt-4 w-full rounded-xl bg-zinc-950 py-2.5 text-sm font-semibold text-white hover:bg-blue-600 disabled:opacity-60"
           >
-            验证并进入管理后台
+            {authPending ? '验证中…' : '验证并进入管理后台'}
           </button>
         </form>
       </div>

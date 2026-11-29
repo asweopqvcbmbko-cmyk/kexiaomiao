@@ -9,6 +9,7 @@
     "build:api": "esbuild netlify/functions/forum.ts --bundle --platform=node --format=esm --target=node20 --outfile=netlify/functions/dist/forum.js",
     "start": "node server.mjs",
     "lint": "oxlint",
+    "security:test": "node scripts/security-smoke-test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

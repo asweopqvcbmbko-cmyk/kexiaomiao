@@ -9,6 +9,22 @@ import type {
 
 const API_BASE = '/api/forum';
 
+/**
+ * 管理员令牌只保存在内存中：口令仅用于换取令牌，之后所有请求自动附带
+ * X-Admin-Token 头，避免明文口令在每次请求中重复传输。
+ */
+let adminTokenCache = '';
+
+export function setForumAdminToken(token: string): void {
+  adminTokenCache = token || '';
+}
+
+function forumFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (adminTokenCache) headers.set('X-Admin-Token', adminTokenCache);
+  return fetch(input, { ...init, headers });
+}
+
 function formatBeijingTime(date: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai',
@@ -57,11 +73,37 @@ export interface ForumBundleResult {
 
 export const forumApi = {
   /**
+   * 用站长口令换取短期签名令牌（口令只传输一次，不在前端常驻）
+   */
+  async adminLogin(code: string): Promise<{ ok: boolean; token?: string; error?: string }> {
+    try {
+      const res = await forumFetch(API_BASE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'admin_login', code }),
+      });
+      const json = hasJsonPayload(res) ? await res.json() : null;
+      if (res.ok && json?.success && typeof json.token === 'string') {
+        return { ok: true, token: json.token };
+      }
+      const error =
+        res.status === 429
+          ? '尝试次数过多，请稍后再试'
+          : typeof json?.error === 'string'
+            ? json.error
+            : '口令校验失败';
+      return { ok: false, error };
+    } catch {
+      return { ok: false, error: '网络异常，请稍后重试' };
+    }
+  },
+
+  /**
    * 从后端拉取最新全局真实帖子、站主公告及公开下载统计；不可达或非 JSON 响应时返回 isRemote: false
    */
   async getPosts(): Promise<ForumBundleResult> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'GET',
         headers: { Accept: 'application/json' },
         cache: 'no-store',
@@ -120,7 +162,7 @@ export const forumApi = {
     post: Omit<ForumPost, 'id' | 'createdAt' | 'views' | 'likes' | 'comments'>
   ): Promise<{ post: ForumPost | null; isRemote: boolean; error?: string }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'create', post }),
@@ -160,7 +202,7 @@ export const forumApi = {
     comment: Omit<ForumComment, 'id' | 'createdAt' | 'likes'>
   ): Promise<{ comment: ForumComment | null; isRemote: boolean; error?: string }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'comment', postId, comment }),
@@ -197,7 +239,7 @@ export const forumApi = {
    */
   async likePost(postId: string): Promise<boolean> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'like', postId }),
@@ -215,7 +257,7 @@ export const forumApi = {
    */
   async incrementView(postId: string): Promise<boolean> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'view', postId }),
@@ -236,7 +278,7 @@ export const forumApi = {
     auth?: { authorId?: string; adminCode?: string }
   ): Promise<boolean> {
     try {
-      const res = await fetch(`${API_BASE}?postId=${encodeURIComponent(postId)}`, {
+      const res = await forumFetch(`${API_BASE}?postId=${encodeURIComponent(postId)}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
@@ -258,7 +300,7 @@ export const forumApi = {
    */
   async reportVisit(visitorId: string, device: string): Promise<boolean> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'visit', visitorId, device }),
@@ -284,7 +326,7 @@ export const forumApi = {
     adminCode?: string;
   }): Promise<boolean> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'login_record', ...record }),
@@ -306,7 +348,7 @@ export const forumApi = {
     userName: string
   ): Promise<{ isRemote: boolean; authorized: boolean }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'download', itemId, userId, userName }),
@@ -332,7 +374,7 @@ export const forumApi = {
     announcement: SiteAnnouncement | null;
   }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'admin_summary', adminCode }),
@@ -382,7 +424,7 @@ export const forumApi = {
     announcement: SiteAnnouncement | null;
   }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'set_announcement', adminCode, announcement }),
@@ -410,7 +452,7 @@ export const forumApi = {
    */
   async deleteLoginRecord(adminCode: string, id: string): Promise<boolean> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'delete_login_record', adminCode, id }),
@@ -430,7 +472,7 @@ export const forumApi = {
     item: CampusItem
   ): Promise<{ item: CampusItem | null; isRemote: boolean; error?: string }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'create_item', item }),
@@ -466,7 +508,7 @@ export const forumApi = {
     error?: string;
   }> {
     try {
-      const res = await fetch('/api/upload', {
+      const res = await forumFetch('/api/upload', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/pdf',
@@ -506,7 +548,7 @@ export const forumApi = {
     adminCode: string
   ): Promise<{ ok: boolean; error?: string }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'clear_all_mock_data', adminCode }),
@@ -538,7 +580,7 @@ export const forumApi = {
     error?: string;
   }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'snapshot_list', adminCode }),
@@ -584,7 +626,7 @@ export const forumApi = {
     adminCode: string
   ): Promise<{ ok: boolean; snapshot?: SnapshotMeta; error?: string }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'snapshot_create', adminCode }),
@@ -610,7 +652,7 @@ export const forumApi = {
     snapshotId: string
   ): Promise<{ ok: boolean; posts?: number; campusItems?: number; error?: string }> {
     try {
-      const res = await fetch(API_BASE, {
+      const res = await forumFetch(API_BASE, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ action: 'snapshot_restore', adminCode, snapshotId }),
