@@ -315,7 +315,9 @@ export function App() {
             onListSnapshots={store.listSnapshots}
             onCreateSnapshot={store.createDataSnapshot}
             onRestoreSnapshot={store.restoreDataSnapshot}
-            onAfterRestore={() => void store.refreshForumPosts()}
+            onAfterRestore={() => {
+              window.setTimeout(() => window.location.reload(), 800);
+            }}
           />
         )}
       </main>
