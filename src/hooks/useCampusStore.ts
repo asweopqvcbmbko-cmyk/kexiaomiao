@@ -1109,6 +1109,44 @@ export function useCampusStore() {
     return { ok: true };
   }, [currentUser, verifiedAdminCode]);
 
+  const resolveAdminCode = useCallback(() => {
+    return verifiedAdminCode || (currentUser?.role === 'admin' ? ADMIN_ACCESS_CODE : '');
+  }, [currentUser?.role, verifiedAdminCode]);
+
+  const listSnapshots = useCallback(async () => {
+    const codeToUse = resolveAdminCode();
+    if (!codeToUse) {
+      return {
+        snapshots: [],
+        total: 0,
+        keep: 0,
+        autoIntervalMinutes: 0,
+        storage: 'unknown',
+        error: '请先验证管理员口令',
+      };
+    }
+    return forumApi.listSnapshots(codeToUse);
+  }, [resolveAdminCode]);
+
+  const createDataSnapshot = useCallback(async () => {
+    const codeToUse = resolveAdminCode();
+    if (!codeToUse) {
+      return { ok: false, error: '请先验证管理员口令' };
+    }
+    return forumApi.createSnapshot(codeToUse);
+  }, [resolveAdminCode]);
+
+  const restoreDataSnapshot = useCallback(
+    async (snapshotId: string) => {
+      const codeToUse = resolveAdminCode();
+      if (!codeToUse) {
+        return { ok: false, error: '请先验证管理员口令' };
+      }
+      return forumApi.restoreSnapshot(codeToUse, snapshotId);
+    },
+    [resolveAdminCode]
+  );
+
   const addForumPost = useCallback(
     async (
       postData: Omit<ForumPost, 'id' | 'createdAt' | 'views' | 'likes' | 'comments'>
@@ -1404,6 +1442,9 @@ export function useCampusStore() {
     refreshAdminSummary,
     publishAnnouncement,
     withdrawAnnouncement,
+    listSnapshots,
+    createDataSnapshot,
+    restoreDataSnapshot,
     toggleFavorite,
     incrementView,
     incrementDownload,

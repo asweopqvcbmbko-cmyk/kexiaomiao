@@ -523,4 +523,122 @@ export const forumApi = {
     }
     return { ok: false, error: '请求未送达' };
   },
+
+  /**
+   * 读取后台数据快照列表（用于回档）
+   */
+  async listSnapshots(
+    adminCode: string
+  ): Promise<{
+    snapshots: SnapshotMeta[];
+    total: number;
+    keep: number;
+    autoIntervalMinutes: number;
+    storage: string;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(API_BASE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'snapshot_list', adminCode }),
+      });
+      if (hasJsonPayload(res)) {
+        const json = await res.json();
+        if (res.ok && json.success) {
+          return {
+            snapshots: Array.isArray(json.snapshots) ? (json.snapshots as SnapshotMeta[]) : [],
+            total: typeof json.total === 'number' ? json.total : 0,
+            keep: typeof json.keep === 'number' ? json.keep : 0,
+            autoIntervalMinutes:
+              typeof json.autoIntervalMinutes === 'number' ? json.autoIntervalMinutes : 0,
+            storage: typeof json.storage === 'string' ? json.storage : 'unknown',
+          };
+        }
+        return {
+          snapshots: [],
+          total: 0,
+          keep: 0,
+          autoIntervalMinutes: 0,
+          storage: 'unknown',
+          error: typeof json.error === 'string' ? json.error : '读取快照失败',
+        };
+      }
+      return { snapshots: [], total: 0, keep: 0, autoIntervalMinutes: 0, storage: 'unknown', error: '服务器未返回 JSON' };
+    } catch (e) {
+      return {
+        snapshots: [],
+        total: 0,
+        keep: 0,
+        autoIntervalMinutes: 0,
+        storage: 'unknown',
+        error: e instanceof Error ? e.message : '网络异常',
+      };
+    }
+  },
+
+  /**
+   * 手动创建一份数据快照
+   */
+  async createSnapshot(
+    adminCode: string
+  ): Promise<{ ok: boolean; snapshot?: SnapshotMeta; error?: string }> {
+    try {
+      const res = await fetch(API_BASE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'snapshot_create', adminCode }),
+      });
+      if (hasJsonPayload(res)) {
+        const json = await res.json();
+        if (res.ok && json.success && json.snapshot) {
+          return { ok: true, snapshot: json.snapshot as SnapshotMeta };
+        }
+        return { ok: false, error: typeof json.error === 'string' ? json.error : '创建快照失败' };
+      }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : '网络异常' };
+    }
+    return { ok: false, error: '请求未送达' };
+  },
+
+  /**
+   * 回档到指定快照
+   */
+  async restoreSnapshot(
+    adminCode: string,
+    snapshotId: string
+  ): Promise<{ ok: boolean; posts?: number; campusItems?: number; error?: string }> {
+    try {
+      const res = await fetch(API_BASE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'snapshot_restore', adminCode, snapshotId }),
+      });
+      if (hasJsonPayload(res)) {
+        const json = await res.json();
+        if (res.ok && json.success) {
+          return {
+            ok: true,
+            posts: typeof json.posts === 'number' ? json.posts : undefined,
+            campusItems: typeof json.campusItems === 'number' ? json.campusItems : undefined,
+          };
+        }
+        return { ok: false, error: typeof json.error === 'string' ? json.error : '回档失败' };
+      }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : '网络异常' };
+    }
+    return { ok: false, error: '请求未送达' };
+  },
 };
+
+export interface SnapshotMeta {
+  id: string;
+  createdAt: string;
+  reason: string;
+  sizeBytes: number;
+  posts: number;
+  items: number;
+  downloads: number;
+}

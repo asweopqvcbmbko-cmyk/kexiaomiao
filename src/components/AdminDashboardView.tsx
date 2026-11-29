@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   ShieldCheck,
   BarChart3,
@@ -31,6 +31,7 @@ import type {
   VerifyStatus,
 } from '../types/campus';
 import { SECTION_META } from '../hooks/useCampusStore';
+import type { SnapshotMeta } from '../services/forumApi';
 import { StatusBadge } from './StatusBadge';
 
 function countPublishedByUser(items: CampusItem[], user: LoginRecord): number {
@@ -83,6 +84,19 @@ interface AdminDashboardViewProps {
   onRemoveCategory: (key: keyof CategoryConfig, value: string) => void;
   onClearAllMock?: () => void;
   onSelectItem: (item: CampusItem) => void;
+  onListSnapshots?: () => Promise<{
+    snapshots: SnapshotMeta[];
+    total: number;
+    keep: number;
+    autoIntervalMinutes: number;
+    storage: string;
+    error?: string;
+  }>;
+  onCreateSnapshot?: () => Promise<{ ok: boolean; snapshot?: SnapshotMeta; error?: string }>;
+  onRestoreSnapshot?: (
+    snapshotId: string
+  ) => Promise<{ ok: boolean; posts?: number; campusItems?: number; error?: string }>;
+  onAfterRestore?: () => void;
 }
 
 export function AdminDashboardView({
@@ -107,9 +121,13 @@ export function AdminDashboardView({
   onRemoveCategory,
   onClearAllMock,
   onSelectItem,
+  onListSnapshots,
+  onCreateSnapshot,
+  onRestoreSnapshot,
+  onAfterRestore,
 }: AdminDashboardViewProps) {
   const [adminTab, setAdminTab] = useState<
-    'review' | 'all' | 'reports' | 'categories' | 'users' | 'announcement'
+    'review' | 'all' | 'reports' | 'categories' | 'users' | 'announcement' | 'backup'
   >('review');
   const [newCatValue, setNewCatValue] = useState('');
   const [activeCatKey, setActiveCatKey] = useState<keyof CategoryConfig>('studyColleges');
@@ -122,6 +140,82 @@ export function AdminDashboardView({
   const [annContentDraft, setAnnContentDraft] = useState<string | null>(null);
   const [annSaving, setAnnSaving] = useState(false);
   const [annFeedback, setAnnFeedback] = useState<string | null>(null);
+  const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
+  const [snapshotInfo, setSnapshotInfo] = useState<{
+    total: number;
+    keep: number;
+    autoIntervalMinutes: number;
+    storage: string;
+  } | null>(null);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
+  const [snapshotBusyId, setSnapshotBusyId] = useState<string | null>(null);
+  const [snapshotFeedback, setSnapshotFeedback] = useState<string | null>(null);
+
+  const loadSnapshots = async () => {
+    if (!onListSnapshots) return;
+    setSnapshotLoading(true);
+    try {
+      const res = await onListSnapshots();
+      setSnapshots(res.snapshots);
+      setSnapshotInfo({
+        total: res.total,
+        keep: res.keep,
+        autoIntervalMinutes: res.autoIntervalMinutes,
+        storage: res.storage,
+      });
+      if (res.error) setSnapshotFeedback(res.error);
+    } finally {
+      setSnapshotLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (adminTab === 'backup') {
+      void loadSnapshots();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminTab]);
+
+  const handleCreateSnapshot = async () => {
+    if (!onCreateSnapshot) return;
+    setSnapshotLoading(true);
+    setSnapshotFeedback(null);
+    try {
+      const res = await onCreateSnapshot();
+      if (res.ok && res.snapshot) {
+        setSnapshotFeedback(`已创建快照 ${res.snapshot.id}`);
+        await loadSnapshots();
+      } else {
+        setSnapshotFeedback(res.error || '创建快照失败');
+      }
+    } finally {
+      setSnapshotLoading(false);
+    }
+  };
+
+  const handleRestoreSnapshot = async (snapshot: SnapshotMeta) => {
+    if (!onRestoreSnapshot) return;
+    const confirmed = window.confirm(
+      `确认回档到 ${snapshot.createdAt} 的快照？\n\n资料 ${snapshot.items} 条 · 帖子 ${snapshot.posts} 条\n当前数据会先自动存一份快照，回档后可再次回退。`
+    );
+    if (!confirmed) return;
+    setSnapshotBusyId(snapshot.id);
+    setSnapshotFeedback(null);
+    try {
+      const res = await onRestoreSnapshot(snapshot.id);
+      if (res.ok) {
+        setSnapshotFeedback(
+          `回档成功：资料 ${res.campusItems ?? snapshot.items} 条 · 帖子 ${res.posts ?? snapshot.posts} 条`
+        );
+        await loadSnapshots();
+        onAfterRestore?.();
+      } else {
+        setSnapshotFeedback(res.error || '回档失败');
+      }
+    } finally {
+      setSnapshotBusyId(null);
+    }
+  };
 
   const annTitle = annTitleDraft ?? (siteAnnouncement?.title || '站主公告');
   const annContent = annContentDraft ?? (siteAnnouncement?.content || '');
@@ -533,6 +627,15 @@ export function AdminDashboardView({
         </button>
         <button
           type="button"
+          onClick={() => setAdminTab('backup')}
+          className={`shrink-0 rounded-xl px-4 py-2 text-xs font-semibold ${
+            adminTab === 'backup' ? 'bg-zinc-950 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          数据快照与回档 {snapshots.length ? `(${snapshots.length})` : ''}
+        </button>
+        <button
+          type="button"
           onClick={() => setAdminTab('all')}
           className={`shrink-0 rounded-xl px-4 py-2 text-xs font-semibold ${
             adminTab === 'all' ? 'bg-zinc-950 text-white' : 'text-slate-600 hover:bg-slate-100'
@@ -655,6 +758,117 @@ export function AdminDashboardView({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* 0.5 数据快照与回档 */}
+      {adminTab === 'backup' && (
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-2">
+              <RotateCcw className="h-5 w-5 text-blue-600" />
+              <div>
+                <h2 className="text-base font-bold text-zinc-950">数据快照与回档</h2>
+                <p className="text-xs text-slate-500">
+                  每次数据变更前自动留档（{snapshotInfo?.autoIntervalMinutes || 3} 分钟一份，最多保留{' '}
+                  {snapshotInfo?.keep || 120} 份）。回档前会先把当前状态再存一份，回错了可以再回退。
+                </p>
+              </div>
+            </div>
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                snapshotInfo?.storage === 'disk'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {snapshotInfo?.storage === 'disk'
+                ? `当前存储：服务器磁盘 · 共 ${snapshotInfo?.total || 0} 份`
+                : '当前存储：未检测到数据文件'}
+            </span>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCreateSnapshot()}
+              disabled={snapshotLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-950 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-600 disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              立即创建快照
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSnapshots()}
+              disabled={snapshotLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${snapshotLoading ? 'animate-spin' : ''}`} />
+              刷新快照列表
+            </button>
+            {snapshotFeedback && (
+              <span className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-800">
+                {snapshotFeedback}
+              </span>
+            )}
+          </div>
+
+          <div className="mt-4 space-y-2">
+            {snapshotLoading && snapshots.length === 0 && (
+              <p className="text-xs text-slate-500">正在读取快照…</p>
+            )}
+            {!snapshotLoading && snapshots.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-200 px-3.5 py-6 text-center text-xs text-slate-500">
+                还没有快照。站点产生第一条数据变更后会自动生成，也可以点上方「立即创建快照」。
+              </p>
+            )}
+            {snapshots.map((snapshot) => (
+              <div
+                key={snapshot.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-zinc-950">
+                      {snapshot.id}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        snapshot.reason === 'manual'
+                          ? 'bg-blue-50 text-blue-700'
+                          : snapshot.reason === 'pre-restore'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {snapshot.reason === 'manual'
+                        ? '手动'
+                        : snapshot.reason === 'pre-restore'
+                          ? '回档前留存'
+                          : '自动'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {snapshot.createdAt} · 资料 {snapshot.items} 条 · 帖子 {snapshot.posts} 条 · 下载{' '}
+                    {snapshot.downloads} 次 ·{' '}
+                    {snapshot.sizeBytes < 1024
+                      ? `${snapshot.sizeBytes} B`
+                      : `${(snapshot.sizeBytes / 1024).toFixed(1)} KB`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRestoreSnapshot(snapshot)}
+                  disabled={snapshotBusyId === snapshot.id}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {snapshotBusyId === snapshot.id ? '回档中…' : '回档到此处'}
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

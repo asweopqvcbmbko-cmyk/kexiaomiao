@@ -312,6 +312,10 @@ export function App() {
             onRemoveCategory={store.removeCategoryOption}
             onClearAllMock={() => void store.clearAllMockData()}
             onSelectItem={handleSelectItem}
+            onListSnapshots={store.listSnapshots}
+            onCreateSnapshot={store.createDataSnapshot}
+            onRestoreSnapshot={store.restoreDataSnapshot}
+            onAfterRestore={() => void store.refreshForumPosts()}
           />
         )}
       </main>

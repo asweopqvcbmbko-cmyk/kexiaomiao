@@ -229,6 +229,8 @@ function persistLocalDb(): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
+    // 覆盖写入前先留一份历史快照，保证任何一次写坏都能回到上一版
+    maybeAutoSnapshot();
     const payload: LocalDbSnapshot = {
       posts: inMemoryPosts,
       campusItems: inMemoryCampusItems,
@@ -246,6 +248,194 @@ function persistLocalDb(): void {
 }
 
 loadLocalDb();
+
+// ==================== 数据快照与回档（站点数据版本管理） ====================
+
+interface SnapshotMeta {
+  id: string;
+  createdAt: string;
+  reason: string;
+  sizeBytes: number;
+  posts: number;
+  items: number;
+  downloads: number;
+}
+
+const SNAPSHOT_KEEP = 240;
+const SNAPSHOT_AUTO_INTERVAL_MS = 5 * 60 * 1000;
+
+function getSnapshotDir(): string {
+  return path.join(path.dirname(getLocalDbPath()), 'snapshots');
+}
+
+function ensureSnapshotDir(): string {
+  const dir = getSnapshotDir();
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
+
+function makeSnapshotId(): string {
+  // 2026-11-29 12:55:07 -> db-20261129-125507
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const get = (type: string) => (parts.find((part) => part.type === type)?.value || '00').padStart(2, '0');
+  return `db-${get('year')}${get('month')}${get('day')}-${get('hour')}${get('minute')}${get('second')}`;
+}
+
+function snapshotDisplayTime(id: string): string {
+  const matched = /^db-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(id);
+  if (!matched) return formatBeijingTime();
+  return `${matched[1]}-${matched[2]}-${matched[3]} ${matched[4]}:${matched[5]}:${matched[6]}`;
+}
+
+function readSnapshotMetas(): SnapshotMeta[] {  try {
+    const dir = getSnapshotDir();
+    if (!fs.existsSync(dir)) return [];
+    return fs
+      .readdirSync(dir)
+      .filter((file) => file.endsWith('.meta.json'))
+      .map((file) => {
+        try {
+          return JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as SnapshotMeta;
+        } catch {
+          return null;
+        }
+      })
+      .filter((meta): meta is SnapshotMeta => Boolean(meta && meta.id))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  } catch (err) {
+    console.warn('读取快照列表失败:', err);
+    return [];
+  }
+}
+
+function pruneSnapshots(): void {
+  try {
+    const metas = readSnapshotMetas();
+    if (metas.length <= SNAPSHOT_KEEP) return;
+    const dir = getSnapshotDir();
+    for (const meta of metas.slice(SNAPSHOT_KEEP)) {
+      for (const name of [`${meta.id}.json`, `${meta.id}.meta.json`]) {
+        try {
+          fs.unlinkSync(path.join(dir, name));
+        } catch {
+          /* 已被清理 */
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('清理历史快照失败:', err);
+  }
+}
+
+function createSnapshot(reason = 'manual'): SnapshotMeta | null {
+  try {
+    const dbPath = getLocalDbPath();
+    if (!fs.existsSync(dbPath)) return null;
+    const raw = fs.readFileSync(dbPath, 'utf8');
+    const data = JSON.parse(raw) as LocalDbSnapshot;
+    const dir = ensureSnapshotDir();
+    let id = makeSnapshotId();
+    let suffix = 1;
+    while (fs.existsSync(path.join(dir, `${id}.json`))) {
+      id = `${makeSnapshotId()}-${suffix}`;
+      suffix += 1;
+    }
+    const createdAt = snapshotDisplayTime(id);
+    const payload = { ...data, __snapshot: { id, createdAt, reason } };
+    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(payload, null, 2), 'utf8');
+    const meta: SnapshotMeta = {
+      id,
+      createdAt,
+      reason,
+      sizeBytes: typeof Buffer !== 'undefined' ? Buffer.byteLength(raw, 'utf8') : raw.length,
+      posts: Array.isArray(data.posts) ? data.posts.length : 0,
+      items: Array.isArray(data.campusItems) ? data.campusItems.length : 0,
+      downloads:
+        data.stats && typeof data.stats.totalDownloads === 'number' ? data.stats.totalDownloads : 0,
+    };
+    fs.writeFileSync(path.join(dir, `${id}.meta.json`), JSON.stringify(meta, null, 2), 'utf8');
+    pruneSnapshots();
+    return meta;
+  } catch (err) {
+    console.warn('创建数据快照失败:', err);
+    return null;
+  }
+}
+
+function maybeAutoSnapshot(): void {
+  try {
+    const newest = readSnapshotMetas().find((meta) => meta.reason === 'auto');
+    if (!newest) {
+      createSnapshot('auto');
+      return;
+    }
+    const last = new Date(`${newest.createdAt.replace(' ', 'T')}+08:00`).getTime();
+    if (!Number.isFinite(last) || Date.now() - last > SNAPSHOT_AUTO_INTERVAL_MS) {
+      createSnapshot('auto');
+    }
+  } catch (err) {
+    console.warn('自动快照跳过:', err);
+  }
+}
+
+function readSnapshotFile(id: string): (LocalDbSnapshot & { __snapshot?: unknown }) | null {
+  try {
+    if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) return null;
+    const file = path.join(getSnapshotDir(), `${id}.json`);
+    if (!fs.existsSync(file)) return null;
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as LocalDbSnapshot & { __snapshot?: unknown };
+  } catch (err) {
+    console.warn('读取快照失败:', err);
+    return null;
+  }
+}
+
+async function restoreSnapshot(id: string): Promise<SnapshotMeta | null> {
+  const snapshot = readSnapshotFile(id);
+  if (!snapshot) return null;
+  // 回档前把“当前状态”也存一份，回错了还能再回退
+  createSnapshot('pre-restore');
+  if (Array.isArray(snapshot.posts)) inMemoryPosts = snapshot.posts;
+  if (Array.isArray(snapshot.campusItems)) inMemoryCampusItems = snapshot.campusItems;
+  if (snapshot.announcement !== undefined) {
+    inMemoryAnnouncement = normalizeAnnouncement(snapshot.announcement);
+  }
+  if (snapshot.stats) inMemoryStats = normalizeStats(snapshot.stats);
+  if (Array.isArray(snapshot.loginRecords)) inMemoryLoginRecords = snapshot.loginRecords;
+
+  persistLocalDb();
+  if (!blobsDisabled) {
+    await Promise.all([
+      saveLivePosts(inMemoryPosts),
+      saveCampusItems(inMemoryCampusItems),
+      saveSiteAnnouncement(inMemoryAnnouncement),
+      saveSiteStats(inMemoryStats),
+      saveLoginRecords(inMemoryLoginRecords),
+    ]).catch(() => {
+      blobsDisabled = true;
+    });
+  }
+  return {
+    id,
+    createdAt: formatBeijingTime(),
+    reason: 'restored',
+    sizeBytes: 0,
+    posts: inMemoryPosts.length,
+    items: inMemoryCampusItems.length,
+    downloads: inMemoryStats.totalDownloads,
+  };
+}
 
 async function getCampusItems(): Promise<{ items: CampusItem[]; source: 'blobs' | 'memory' }> {
   if (blobsDisabled) return { items: inMemoryCampusItems, source: 'memory' };
@@ -837,6 +1027,82 @@ export default async (req: Request) => {
         const source = await saveLoginRecords(updated);
         return new Response(
           JSON.stringify({ success: true, loginRecords: updated, source }),
+          { status: 200, headers: responseHeaders }
+        );
+      }
+
+      if (action === 'snapshot_list') {
+        if (!isAdminAuthorized(body.adminCode)) {
+          return new Response(
+            JSON.stringify({ success: false, error: '管理员口令错误，无权查看数据快照' }),
+            { status: 403, headers: responseHeaders }
+          );
+        }
+        const metas = readSnapshotMetas();
+        return new Response(
+          JSON.stringify({
+            success: true,
+            snapshots: metas.slice(0, 60),
+            total: metas.length,
+            keep: SNAPSHOT_KEEP,
+            autoIntervalMinutes: Math.round(SNAPSHOT_AUTO_INTERVAL_MS / 60000),
+            storage: fs.existsSync(getLocalDbPath()) ? 'disk' : 'none',
+          }),
+          { status: 200, headers: responseHeaders }
+        );
+      }
+
+      if (action === 'snapshot_create') {
+        if (!isAdminAuthorized(body.adminCode)) {
+          return new Response(
+            JSON.stringify({ success: false, error: '管理员口令错误，无权创建数据快照' }),
+            { status: 403, headers: responseHeaders }
+          );
+        }
+        if (!fs.existsSync(getLocalDbPath())) {
+          persistLocalDb();
+        }
+        const meta = createSnapshot('manual');
+        if (!meta) {
+          return new Response(
+            JSON.stringify({ success: false, error: '当前没有可快照的数据文件' }),
+            { status: 400, headers: responseHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ success: true, snapshot: meta }), {
+          status: 200,
+          headers: responseHeaders,
+        });
+      }
+
+      if (action === 'snapshot_restore') {
+        if (!isAdminAuthorized(body.adminCode)) {
+          return new Response(
+            JSON.stringify({ success: false, error: '管理员口令错误，无权回档数据' }),
+            { status: 403, headers: responseHeaders }
+          );
+        }
+        const snapshotId = isNonEmptyString(body.snapshotId) ? body.snapshotId.trim() : '';
+        if (!snapshotId) {
+          return new Response(
+            JSON.stringify({ success: false, error: '缺少 snapshotId 参数' }),
+            { status: 400, headers: responseHeaders }
+          );
+        }
+        const restored = await restoreSnapshot(snapshotId);
+        if (!restored) {
+          return new Response(
+            JSON.stringify({ success: false, error: '快照不存在或已损坏' }),
+            { status: 404, headers: responseHeaders }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            snapshot: restored,
+            posts: inMemoryPosts.length,
+            campusItems: inMemoryCampusItems.length,
+          }),
           { status: 200, headers: responseHeaders }
         );
       }
