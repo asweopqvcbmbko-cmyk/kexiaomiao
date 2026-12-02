@@ -34,6 +34,7 @@
   --c-elec: #0b93c9;
   --c-polit: #9b5de5;
   --c-sport: #e08a0b;
+  --c-lab: #d94668;
 
   --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
@@ -64,6 +65,7 @@
   --c-elec: #4cc0ee;
   --c-polit: #c398f5;
   --c-sport: #f2b040;
+  --c-lab: #f47292;
 }
 
 /* ── 基础 ─────────────────────────────────────────────────────────────── */
@@ -137,6 +139,7 @@ b, strong { font-weight: 650; }
 .pill.elec { color: var(--c-elec); background: rgba(14, 165, 233, 0.12); background: color-mix(in srgb, var(--c-elec) 14%, var(--card)); }
 .pill.polit { color: var(--c-polit); background: rgba(139, 92, 246, 0.12); background: color-mix(in srgb, var(--c-polit) 14%, var(--card)); }
 .pill.sport { color: var(--c-sport); background: rgba(245, 158, 11, 0.14); background: color-mix(in srgb, var(--c-sport) 14%, var(--card)); }
+.pill.lab { color: var(--c-lab); background: rgba(217, 70, 104, 0.14); background: color-mix(in srgb, var(--c-lab) 14%, var(--card)); }
 .softbtn {
   padding: 9px 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px;
@@ -331,6 +334,7 @@ b, strong { font-weight: 650; }
 [data-cat=elec] { --cat: var(--c-elec); }
 [data-cat=polit] { --cat: var(--c-polit); }
 [data-cat=sport] { --cat: var(--c-sport); }
+[data-cat=lab] { --cat: var(--c-lab); }
 
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tile, .notice-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }

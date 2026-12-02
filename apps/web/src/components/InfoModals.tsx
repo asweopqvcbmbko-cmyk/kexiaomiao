@@ -16,6 +16,11 @@ type Session = {
   room?: string
   weeks?: string
   conflictIds: string[]
+  kind?: 'course' | 'lab'
+  labCourse?: string
+  labProject?: string
+  labBatch?: string
+  note?: string
 }
 
 export function CourseModal({
@@ -32,13 +37,32 @@ export function CourseModal({
   onConflict: () => void
 }) {
   const c = course
+  const isLab = c.kind === 'lab'
   return (
-    <Modal title="课程详情" onClose={onClose} label={`${c.name} 课程详情`}>
+    <Modal title={isLab ? '实验详情' : '课程详情'} onClose={onClose} label={`${c.name} ${isLab ? '实验详情' : '课程详情'}`}>
       <span className={`pill ${c.cat}`}>
-        第 {week} 周 · {weekdayName(c.day)}
+        {isLab ? '实验课 · ' : ''}第 {week} 周 · {weekdayName(c.day)}
       </span>
       <h3>{c.name}</h3>
       <div className="detailrows">
+        {isLab && c.labCourse && (
+          <p>
+            <span>所属课程</span>
+            {c.labCourse}
+          </p>
+        )}
+        {isLab && c.labProject && (
+          <p>
+            <span>实验项目</span>
+            {c.labProject}
+          </p>
+        )}
+        {isLab && c.labBatch && (
+          <p>
+            <span>实验批次</span>
+            {c.labBatch}
+          </p>
+        )}
         <p>
           <span>节次</span>第 {c.start}
           {c.end > c.start ? `–${c.end}` : ''} 节
@@ -48,17 +72,23 @@ export function CourseModal({
           {periodTime(c.start)[0]}–{periodTime(c.end)[1]}（学校作息 · {bellTableLabel()}）
         </p>
         <p>
-          <span>教师</span>
+          <span>{isLab ? '指导教师' : '教师'}</span>
           {c.teacher || '—'}
         </p>
         <p>
-          <span>教室</span>
+          <span>{isLab ? '实验地点' : '教室'}</span>
           {c.room || '—'}
         </p>
         <p>
           <span>起止周</span>
           {c.weeks || '—'}
         </p>
+        {c.note && (
+          <p>
+            <span>备注</span>
+            {c.note}
+          </p>
+        )}
       </div>
       {conflictsOf.length ? (
         <button className="conflict" onClick={onConflict}>

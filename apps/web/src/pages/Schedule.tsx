@@ -1,20 +1,38 @@
 ﻿import { useEffect, useId, useRef, useState, type TouchEvent } from 'react'
 import { Icon } from '../icons'
 import { PageHeader, Empty } from '../components/ui'
-import { periodTime, bellTableLabel, weekdayName, type ConflictGroup, type Sess } from '../adapters'
+import { periodTime, bellTableLabel, weekdayName, type ConflictGroup, type ScheduleExtraItem, type Sess } from '../adapters'
 import { haptic } from '../haptics'
 import './schedule-modern.css'
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7]
 const WEEKS = Array.from({ length: 20 }, (_, index) => index + 1)
 const PERIODS = Array.from({ length: 12 }, (_, index) => index + 1)
+const WEEKEND_PREF_KEY = 'haust:schedule_weekends_v1'
 const LEGEND = [
   ['math', '数学 / 语言'],
   ['mech', '力学 / 图学'],
   ['elec', '电工 / 编程'],
   ['polit', '思政'],
-  ['sport', '体育']
+  ['sport', '体育'],
+  ['lab', '实验']
 ]
+
+type WeekendPref = 'auto' | '7' | '5'
+
+function readWeekendPref(): WeekendPref {
+  try {
+    const raw = localStorage.getItem(WEEKEND_PREF_KEY)
+    if (raw === '7' || raw === '5' || raw === 'auto') return raw
+  } catch {}
+  return 'auto'
+}
+
+function writeWeekendPref(pref: WeekendPref) {
+  try {
+    localStorage.setItem(WEEKEND_PREF_KEY, pref)
+  } catch {}
+}
 
 function clockMinutes(time: string) {
   const [hours, minutes] = time.split(':').map(Number)
@@ -45,6 +63,7 @@ export function Schedule(props: {
   dateLabel: (day: number) => string
   dateFull: (day: number) => string
   sessions: Sess[]
+  extras?: ScheduleExtraItem[]
   conflicts: ConflictGroup[]
   refreshing: boolean
   onRefresh: () => void
@@ -62,9 +81,12 @@ export function Schedule(props: {
   onLogin: () => void
 }) {
   const { week, view, day, todayWeekday, isCurrentWeek, dateLabel, dateFull, sessions, conflicts, refreshing } = props
+  const extras = props.extras || []
   const [now, setNow] = useState(() => new Date())
   const [weeksOpen, setWeeksOpen] = useState(false)
-  const [weekendOverride, setWeekendOverride] = useState<boolean | null>(null)
+  const [weekendPref, setWeekendPref] = useState<WeekendPref>(() => readWeekendPref())
+  const [extrasOpen, setExtrasOpen] = useState<boolean | null>(null)
+  const [showAllExtras, setShowAllExtras] = useState(false)
   const [dayTransition, setDayTransition] = useState<{ day: number; week: number; dir: 'left' | 'right' }>()
   const drawerId = useId()
   const weekToggle = useRef<HTMLButtonElement>(null)
@@ -81,8 +103,18 @@ export function Schedule(props: {
   }, [])
 
   const currentWeek = isCurrentWeek ? week : weeksOpen ? findCurrentWeek(week, dateLabel(1), now) : undefined
-  const showWeekends = weekendOverride ?? sessions.some((session) => session.day > 5)
+  const hasWeekendSessions = sessions.some((session) => session.day > 5)
+  const showWeekends = weekendPref === '7' ? true : weekendPref === '5' ? false : hasWeekendSessions
+  const hiddenWeekendAlert = !showWeekends && hasWeekendSessions
   const visibleDays = showWeekends ? DAYS : DAYS.slice(0, 5)
+  const hasLabSession = sessions.some((session) => session.kind === 'lab')
+  const visibleLegend = hasLabSession ? LEGEND : LEGEND.filter(([category]) => category !== 'lab')
+  const unscheduledExtras = extras.filter((item) => !item.scheduled)
+  const activeUnscheduled = unscheduledExtras.filter((item) => item.activeInWeek)
+  const otherUnscheduled = unscheduledExtras.filter((item) => !item.activeInWeek)
+  const activeUnscheduledCount = activeUnscheduled.length
+  const visibleExtras = showAllExtras || activeUnscheduledCount === 0 ? [...activeUnscheduled, ...otherUnscheduled] : activeUnscheduled
+  const showExtrasBody = extrasOpen ?? activeUnscheduledCount > 0
   const isToday = (d: number) => isCurrentWeek && d === todayWeekday
   const daySessions = sessions.filter((session) => session.day === day).sort((a, b) => a.start - b.start)
   const dayDir = dayTransition?.day === day && dayTransition.week === week ? dayTransition.dir : 'none'
@@ -231,14 +263,17 @@ export function Schedule(props: {
             {view === 'week' && (
               <button
                 className="sm-weekends"
-                aria-label="显示周末"
+                aria-label={hiddenWeekendAlert ? '显示周末（本周周末有课）' : '显示周末'}
                 aria-pressed={showWeekends}
                 onClick={() => {
                   haptic('light')
-                  setWeekendOverride(!showWeekends)
+                  const next: WeekendPref = showWeekends ? '5' : '7'
+                  setWeekendPref(next)
+                  writeWeekendPref(next)
                 }}
               >
                 {showWeekends ? '7 天' : '5 天'}
+                {hiddenWeekendAlert && <i className="sm-weekends-dot" aria-hidden="true" />}
               </button>
             )}
             <div className="sm-segment" role="group" aria-label="课表视图" data-view={view}>
@@ -331,6 +366,7 @@ export function Schedule(props: {
                             <span className="sm-period-pill">
                               第 {session.start}{session.end > session.start ? `–${session.end}` : ''} 节
                             </span>
+                            {session.kind === 'lab' && <span className="sm-lab-badge">实验</span>}
                             {live && <span className="sm-live-badge"><i />上课中</span>}
                             {next && <span className="sm-next-badge">下一节</span>}
                           </span>
@@ -416,6 +452,7 @@ export function Schedule(props: {
                       }}
                       onClick={() => openCourse(session.id)}
                     >
+                      {session.kind === 'lab' && <span className="sm-week-lab">实验</span>}
                       <b>{session.name}</b>
                       {session.room && <small>{session.room.replace(/^开元\s*/, '')}</small>}
                       {session.conflictIds.length > 0 && (
@@ -435,7 +472,7 @@ export function Schedule(props: {
                 )}
               </div>
               <div className="sm-legend" aria-label="课程分类">
-                {LEGEND.map(([category, label]) => (
+                {visibleLegend.map(([category, label]) => (
                   <span key={category} data-cat={category}>
                     <i aria-hidden="true" />{label}
                   </span>
@@ -444,6 +481,67 @@ export function Schedule(props: {
             </>
           )}
         </>
+      )}
+
+      {unscheduledExtras.length > 0 && (
+        <section className="sm-extras" aria-label="实验与实践安排">
+          <button
+            className="sm-extras-head"
+            aria-expanded={showExtrasBody}
+            onClick={() => {
+              haptic('light')
+              setExtrasOpen(!showExtrasBody)
+            }}
+          >
+            <span className="sm-extras-title">
+              <span>{activeUnscheduledCount > 0 ? '本周实践 / 无固定节次实验' : '其他周实践 / 无固定节次实验'}</span>
+              <span className="sm-extras-count" data-active={activeUnscheduledCount > 0}>
+                {activeUnscheduledCount > 0 ? `本周 ${activeUnscheduledCount} 项` : `共 ${unscheduledExtras.length} 项`}
+              </span>
+            </span>
+            <span
+              className="sm-chevron"
+              aria-hidden="true"
+              style={showExtrasBody ? { transform: 'translateY(3px) rotate(225deg)' } : undefined}
+            />
+          </button>
+          {showExtrasBody && (
+            <div className="sm-extras-list">
+              {visibleExtras.map((item) => (
+                <div className="sm-extra-item" key={item.id}>
+                  <div className="sm-extra-top">
+                    <span className="sm-extra-tag" data-kind={item.kind}>
+                      {item.kind === 'lab' ? '实验' : '实践'}
+                    </span>
+                    <span className="sm-extra-status" data-this-week={item.activeInWeek}>
+                      {item.activeInWeek ? '本周' : item.weeks || '其他周'}
+                    </span>
+                  </div>
+                  <b>{item.title}</b>
+                  <div className="sm-extra-meta">
+                    {(item.timeText || item.weeks) && <span>{item.timeText || item.weeks}</span>}
+                    {item.room && <span>{item.room}</span>}
+                    {item.teacher && <span>{item.teacher}</span>}
+                    {item.batch && <span>批次：{item.batch}</span>}
+                    {item.note && <span>{item.note}</span>}
+                  </div>
+                </div>
+              ))}
+              {activeUnscheduledCount > 0 && otherUnscheduled.length > 0 && (
+                <button
+                  className="softbtn"
+                  style={{ width: '100%', minHeight: 36, fontSize: 12 }}
+                  onClick={() => {
+                    haptic('light')
+                    setShowAllExtras((v) => !v)
+                  }}
+                >
+                  {showAllExtras ? '仅看本周' : `展开本学期其他周（+${otherUnscheduled.length} 项）`}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
       )}
 
       {conflicts.length > 0 && (

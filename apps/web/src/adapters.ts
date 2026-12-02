@@ -4,7 +4,7 @@
  */
 import type { CardInfo, ChargerData, Course, CourseTable, Exam, NoticeItem, TaskData } from './types'
 
-export type Cat = 'math' | 'mech' | 'elec' | 'polit' | 'sport'
+export type Cat = 'math' | 'mech' | 'elec' | 'polit' | 'sport' | 'lab'
 
 /** 一节课的"一次上"（同一天、连续节次合并后的一条） */
 export type Sess = {
@@ -19,6 +19,27 @@ export type Sess = {
   end: number
   weeks: string
   conflictIds: string[]
+  kind?: 'course' | 'lab'
+  labCourse?: string
+  labProject?: string
+  labBatch?: string
+  note?: string
+}
+
+export type ScheduleExtraItem = {
+  id: string
+  kind: 'lab' | 'practice'
+  title: string
+  courseName: string
+  projectName: string
+  teacher: string
+  room: string
+  weeks: string
+  timeText: string
+  batch: string
+  note: string
+  scheduled: boolean
+  activeInWeek: boolean
 }
 
 export type TaskVM = {
@@ -177,38 +198,64 @@ export function periodSection(p: number, date: Date = new Date()): string {
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 export const weekdayName = (d: number) => `周${WEEKDAYS[Math.max(0, Math.min(6, d - 1))]}`
 
-export function weeksInclude(weeks: string, w: number): boolean {
-  if (!weeks) return true
-  for (const part of String(weeks).replace(/[[\]]/g, '').split(',')) {
-    const p = part.trim()
-    if (!p) continue
-    const m = p.match(/^(\d+)\s*-\s*(\d+)$/)
-    if (m) {
-      if (w >= Number(m[1]) && w <= Number(m[2])) return true
-      continue
+function parseWeekParts(weeks: string): Array<{ from: number; to: number; parity: 'all' | 'odd' | 'even' }> {
+  const normalized = String(weeks || '').normalize('NFKC').trim()
+  if (!normalized) return []
+  const out: Array<{ from: number; to: number; parity: 'all' | 'odd' | 'even' }> = []
+  for (const rawPart of normalized.split(/[,，、;；]+/)) {
+    const part = rawPart.trim()
+    if (!part) continue
+    const odd = /单/.test(part)
+    const even = /双/.test(part)
+    const parity: 'all' | 'odd' | 'even' = odd && !even ? 'odd' : even && !odd ? 'even' : 'all'
+    const cleaned = part
+      .replace(/[第周单双[\]()（）【】]/g, ' ')
+      .replace(/[~～—–至]/g, '-')
+      .replace(/\s*-\s*/g, '-')
+      .trim()
+    if (!cleaned) continue
+    for (const token of cleaned.split(/\s+/)) {
+      if (!token) continue
+      const m = token.match(/^(\d+)-(\d+)$/)
+      if (m) {
+        const from = Number(m[1])
+        const to = Number(m[2])
+        if (Number.isFinite(from) && Number.isFinite(to) && from > 0 && to >= from && to <= 30) {
+          out.push({ from, to, parity })
+        }
+        continue
+      }
+      if (/^\d+$/.test(token)) {
+        const n = Number(token)
+        if (Number.isFinite(n) && n > 0 && n <= 30) out.push({ from: n, to: n, parity })
+      }
     }
-    if (Number(p) === w) return true
+  }
+  return out
+}
+
+export function weeksInclude(weeks: string, w: number): boolean {
+  const raw = String(weeks || '').trim()
+  if (!raw) return true
+  if (/全周|每周/.test(raw)) return true
+  const parts = parseWeekParts(raw)
+  if (!parts.length) return false
+  for (const part of parts) {
+    if (w < part.from || w > part.to) continue
+    if (part.parity === 'odd' && w % 2 === 0) continue
+    if (part.parity === 'even' && w % 2 === 1) continue
+    return true
   }
   return false
 }
 
-/** 从 "6-18" / "[2-6],[8-13]" 里取最小与最大周，仅用于详情里展示起止 */
+/** 从 "6-18" / "[2-6],[8-13]" / "第13周" / "1-15(单)" 里取最小与最大周，仅用于详情里展示起止 */
 export function weekRange(weeks: string): [number, number] | null {
   let min = Infinity
   let max = -Infinity
-  for (const part of String(weeks || '').replace(/[[\]]/g, '').split(',')) {
-    const p = part.trim()
-    if (!p) continue
-    const m = p.match(/^(\d+)\s*-\s*(\d+)$/)
-    if (m) {
-      min = Math.min(min, Number(m[1]))
-      max = Math.max(max, Number(m[2]))
-      continue
-    }
-    if (Number.isFinite(Number(p))) {
-      min = Math.min(min, Number(p))
-      max = Math.max(max, Number(p))
-    }
+  for (const part of parseWeekParts(weeks)) {
+    min = Math.min(min, part.from)
+    max = Math.max(max, part.to)
   }
   return Number.isFinite(min) ? [min, max] : null
 }
@@ -246,7 +293,203 @@ function runs(periods: number[]): Array<[number, number]> {
   return out
 }
 
-/** 某一周的课程安排（连续节次已合并），并标注同一时段的重叠冲突 */
+function pickRowField(row: Record<string, string>, patterns: RegExp[]): string {
+  const entries = Object.entries(row || {})
+  for (const re of patterns) {
+    for (const [k, v] of entries) {
+      const val = String(v || '').trim()
+      if (val && re.test(k.trim())) return val
+    }
+  }
+  return ''
+}
+
+function parseWeekdayToken(raw: string): number {
+  const s = String(raw || '').normalize('NFKC').trim()
+  if (!s) return 0
+  const m = s.match(/(?:星期|周|礼拜)?([一二三四五六日天1-7])/)
+  if (!m) return 0
+  const ch = m[1]
+  if (/^[1-7]$/.test(ch)) return Number(ch)
+  if (ch === '天') return 7
+  const idx = '一二三四五六日'.indexOf(ch)
+  return idx >= 0 ? idx + 1 : 0
+}
+
+function parsePeriodNumbers(raw: string): number[] {
+  const cleaned = String(raw || '')
+    .normalize('NFKC')
+    .replace(/[第节[\]()（）【】]/g, ' ')
+    .replace(/[~～—–至]/g, '-')
+    .replace(/\s*-\s*/g, '-')
+    .trim()
+  if (!cleaned) return []
+  const out: number[] = []
+  for (const part of cleaned.split(/[,，、\s]+/)) {
+    if (!part) continue
+    const m = part.match(/^(\d+)-(\d+)$/)
+    if (m) {
+      const from = Number(m[1])
+      const to = Number(m[2])
+      if (Number.isFinite(from) && Number.isFinite(to) && from > 0 && to >= from && to <= 20) {
+        for (let i = from; i <= to; i++) out.push(i)
+      }
+      continue
+    }
+    if (/^\d+$/.test(part)) {
+      const n = Number(part)
+      if (Number.isFinite(n) && n > 0 && n <= 20) out.push(n)
+    }
+  }
+  return out
+}
+
+function extractInlineWeeks(raw: string): string {
+  const s = String(raw || '').normalize('NFKC')
+  const patterns = [
+    /(?:第\s*)?(?:[单双]\s*)?\d+(?:\s*[-~～—–至,，、]\s*\d+)*\s*周(?:\s*[(\[（【]?[单双][)\]）】]?)?/,
+    /(?:第\s*)?\d+(?:\s*[-~～—–至,，、]\s*\d+)*\s*[(\[（【][单双][)\]）】]/,
+    /[单双]周?\s*\d+(?:\s*[-~～—–至,，、]\s*\d+)*/
+  ]
+  for (const re of patterns) {
+    const m = s.match(re)
+    if (m) return m[0].trim()
+  }
+  return ''
+}
+
+type ParsedExtraSlot = { weeks: string; weekday: number; periods: number[]; room: string }
+
+function parseExtraRowSlots(row: Record<string, string>): ParsedExtraSlot[] {
+  const weeksField = pickRowField(row, [/^周次$/, /^实验周次$/, /^上课周次$/, /周次/, /起止周/])
+  const weekdayField = pickRowField(row, [/^星期$/, /^上课星期$/, /^实验星期$/, /星期/])
+  const periodField = pickRowField(row, [/^节次$/, /^实验节次$/, /^上课节次$/, /节次/])
+  const timeField = pickRowField(row, [/^实验时间$/, /^上课时间$/, /^排课时间$/, /^时间$/, /时间|安排/])
+  const roomField = pickRowField(row, [/^实验地点$/, /^实验室$/, /^上课地点$/, /^地点$/, /^教室$/, /地点|实验室|教室/])
+
+  const slots: ParsedExtraSlot[] = []
+  const seen = new Set<string>()
+  const pushSlot = (weeks: string, weekday: number, periods: number[], room: string) => {
+    if (!weekday || !periods.length) return
+    const key = `${weeks}|${weekday}|${periods.join(',')}|${room}`
+    if (seen.has(key)) return
+    seen.add(key)
+    slots.push({ weeks, weekday, periods, room })
+  }
+
+  // 1) Separate weekday + period columns
+  if (weekdayField && periodField) {
+    const wd = parseWeekdayToken(weekdayField)
+    const ps = parsePeriodNumbers(periodField)
+    if (wd && ps.length) {
+      pushSlot(weeksField || extractInlineWeeks(timeField), wd, ps, roomField)
+    }
+  }
+
+  // 2) Combined time text (in timeField or any column value as fallback)
+  const candidates = timeField ? [timeField] : Object.values(row || {}).map((v) => String(v || '').trim()).filter(Boolean)
+  for (const text of candidates) {
+    for (const seg of text.split(/[;；\n]+/)) {
+      const part = seg.trim()
+      if (!part) continue
+      const segWeeks = extractInlineWeeks(part) || weeksField
+      const patterns = [
+        /(?:星期|周)([一二三四五六日天1-7])[\s,，、:：]*[\[【(（]\s*([^\]】)）]+?)\s*节?\s*[\]】)）]/g,
+        /(?:星期|周)([一二三四五六日天1-7])[\s,，、:：]*(?:第\s*)?(\d+(?:\s*[-~～—–至,，、]\s*\d+)*)\s*节/g,
+        /(?:星期|周)([一二三四五六日天1-7])[\s,，、:：]+(\d+(?:\s*[-~～—–至,，、]\s*\d+)+)(?!\s*周)/g
+      ]
+      let matched = false
+      for (const re of patterns) {
+        let m: RegExpExecArray | null
+        while ((m = re.exec(part)) !== null) {
+          const wd = parseWeekdayToken(m[1])
+          const ps = parsePeriodNumbers(m[2])
+          if (wd && ps.length) {
+            pushSlot(segWeeks, wd, ps, roomField)
+            matched = true
+          }
+        }
+        if (matched) break
+      }
+    }
+  }
+
+  return slots
+}
+
+function normalizeExtraRow(row: Record<string, string>, kind: 'lab' | 'practice', index: number) {
+  const rawCourse = pickRowField(row, [/^课程名称$/, /^实验课程$/, /^所属课程$/, /课程名/]).replace(/^\[[^\]]+\]/, '').trim()
+  const projectName = pickRowField(row, [/^实验项目$/, /^实验名称$/, /^项目名称$/, /项目/])
+  const teacher = pickRowField(row, [/^指导教师$/, /^实验教师$/, /^任课教师$/, /教师/])
+  const room = pickRowField(row, [/^实验地点$/, /^实验室$/, /^上课地点$/, /^地点$/, /^教室$/, /地点|实验室|教室/])
+  const weeks = pickRowField(row, [/^周次$/, /^实验周次$/, /^起止周$/, /周次|起止周/])
+  const timeText = pickRowField(row, [/^实验时间$/, /^上课时间$/, /^排课时间$/, /^时间$/, /时间|安排/])
+  const weekdayText = pickRowField(row, [/^星期$/, /星期/])
+  const periodText = pickRowField(row, [/^节次$/, /节次/])
+  const batch = pickRowField(row, [/^批号$/, /^实验批次$/, /^批次$/, /^组号$/, /批|组/])
+  const note = pickRowField(row, [/^备注$/, /^说明$/, /备注|说明/])
+  const no = pickRowField(row, [/^课程序号$/, /^课程代码$/, /^序号$/]) || `${kind}-${index + 1}`
+
+  const title =
+    projectName && rawCourse && !projectName.includes(rawCourse)
+      ? `${rawCourse} · ${projectName}`
+      : projectName || rawCourse || (kind === 'lab' ? '实验课' : '实践课')
+  const combinedTime = timeText || [weeks, weekdayText, periodText].filter(Boolean).join(' ')
+  const slots = parseExtraRowSlots(row)
+  const effectiveWeeks = weeks || extractInlineWeeks(combinedTime)
+
+  return {
+    id: `${kind}|${index}|${no}`,
+    no,
+    kind,
+    title,
+    courseName: rawCourse,
+    projectName,
+    teacher,
+    room,
+    weeks: effectiveWeeks,
+    timeText: combinedTime,
+    batch,
+    note,
+    slots
+  }
+}
+
+/** 实验课与实践安排清单（含已排入课表的实验与无固定节次的集中实践） */
+export function scheduleExtras(table: CourseTable | null, week: number): ScheduleExtraItem[] {
+  const out: ScheduleExtraItem[] = []
+  const pushRows = (rows: Array<Record<string, string>> | undefined, kind: 'lab' | 'practice') => {
+    ;(rows || []).forEach((row, index) => {
+      const item = normalizeExtraRow(row, kind, index)
+      if (!item.title && !item.room && !item.timeText) return
+      const activeInWeek = item.slots.length
+        ? item.slots.some((slot) => weeksInclude(slot.weeks, week))
+        : item.weeks
+          ? weeksInclude(item.weeks, week)
+          : true
+      out.push({
+        id: item.id,
+        kind,
+        title: item.title,
+        courseName: item.courseName,
+        projectName: item.projectName,
+        teacher: item.teacher,
+        room: item.room,
+        weeks: item.weeks,
+        timeText: item.timeText,
+        batch: item.batch,
+        note: item.note,
+        scheduled: item.slots.length > 0,
+        activeInWeek
+      })
+    })
+  }
+  pushRows(table?.labs, 'lab')
+  pushRows(table?.practice, 'practice')
+  return out
+}
+
+/** 某一周的课程安排（含理论课 + 有明确节次的实验/实践课，连续节次已合并），并标注同一时段的重叠冲突 */
 export function sessionsForWeek(table: CourseTable | null, week: number): Sess[] {
   const list: Sess[] = []
   for (const c of table?.courses || []) {
@@ -264,11 +507,45 @@ export function sessionsForWeek(table: CourseTable | null, week: number): Sess[]
           start,
           end,
           weeks: slot.weeks || c.weeks || '',
-          conflictIds: []
+          conflictIds: [],
+          kind: 'course'
         })
       }
     }
   }
+  const appendExtraSessions = (rows: Array<Record<string, string>> | undefined, kind: 'lab' | 'practice') => {
+    ;(rows || []).forEach((row, index) => {
+      const item = normalizeExtraRow(row, kind, index)
+      for (const slot of item.slots) {
+        if (!slot.weekday || !weeksInclude(slot.weeks, week)) continue
+        for (const [start, end] of runs(slot.periods)) {
+          const id = `${kind}|${index}|${slot.weekday}|${start}`
+          if (list.some((existing) => existing.id === id)) continue
+          list.push({
+            id,
+            no: item.no,
+            name: item.title,
+            teacher: item.teacher,
+            room: slot.room || item.room,
+            cat: 'lab',
+            day: slot.weekday,
+            start,
+            end,
+            weeks: slot.weeks || item.weeks,
+            conflictIds: [],
+            kind: 'lab',
+            labCourse: item.courseName,
+            labProject: item.projectName,
+            labBatch: item.batch,
+            note: item.note
+          })
+        }
+      }
+    })
+  }
+  appendExtraSessions(table?.labs, 'lab')
+  appendExtraSessions(table?.practice, 'practice')
+
   // 同一时段重叠 → 互相记冲突（同一门课的不同 slot 不算）
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {

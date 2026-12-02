@@ -71,6 +71,7 @@ import {
   examsSorted,
   periodTime,
   sessionsForWeek,
+  scheduleExtras,
   weekdayName,
   type ConflictGroup,
 } from './adapters'
@@ -1059,8 +1060,13 @@ export default function App() {
 
   /* ---------------- 派生数据 ---------------- */
   /** 课表到底有没有拉到（区分「真没课」和「没登录/没拉下来」） */
-  const hasTable = !!table && Array.isArray(table.courses) && table.courses.length > 0
+  const hasTable =
+    !!table &&
+    ((Array.isArray(table.courses) && table.courses.length > 0) ||
+      (Array.isArray(table.labs) && table.labs.length > 0) ||
+      (Array.isArray(table.practice) && table.practice.length > 0))
   const sessions = useMemo(() => sessionsForWeek(table, week), [table, week])
+  const scheduleExtraItems = useMemo(() => scheduleExtras(table, week), [table, week])
   const conflicts = useMemo(() => conflictGroups(sessions), [sessions])
   const todayWd = todayWeekday()
   const currentMonday = mondayOf(new Date())
@@ -1869,6 +1875,7 @@ export default function App() {
           dateLabel={dateLabel}
           dateFull={dateFull}
           sessions={sessions}
+          extras={scheduleExtraItems}
           conflicts={conflicts}
           refreshing={refreshing}
           onRefresh={manualRefresh}

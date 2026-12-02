@@ -1788,6 +1788,125 @@ async function runTests() {
   assert.equal(hist[0].fileName, '新讲义.pptx')
   assert.equal(hist[1].fileName, '旧讲义.pdf')
 
+  console.log('58. Testing weekend courses, Chinese/odd-even weeks, and lab/practice schedule integration...')
+  const {
+    weeksInclude,
+    weekRange,
+    sessionsForWeek: sessionsForWeekExt,
+    scheduleExtras
+  } = await import('../src/adapters.ts')
+
+  assert.equal(weeksInclude('第13周', 13), true)
+  assert.equal(weeksInclude('第 13 周', 12), false)
+  assert.equal(weeksInclude('1-15周(单)', 5), true)
+  assert.equal(weeksInclude('1-15周(单)', 6), false)
+  assert.equal(weeksInclude('双2-16', 8), true)
+  assert.equal(weeksInclude('双2-16', 9), false)
+  assert.equal(weeksInclude('12，14、16', 14), true)
+  assert.deepEqual(weekRange('第 2-6 周(双), 第13周'), [2, 13])
+
+  const weekendAndLabTable = {
+    fetchedAt: '2026-12-03T00:00:00.000Z',
+    term: '2026-2027学年1学期',
+    courses: [
+      {
+        no: '101',
+        code: 'CS101',
+        name: '周末选修课',
+        teacher: '张老师',
+        credits: '2',
+        hours: '32',
+        weeks: '第1-16周(双)',
+        attendees: '60',
+        category: '公选',
+        examType: '考查',
+        slots: [
+          { weeks: '第1-16周(双)', weekday: 6, periods: [3, 4], room: '公教1-201' },
+          { weeks: '第12周', weekday: 7, periods: [5, 6], room: '公教2-105' }
+        ]
+      }
+    ],
+    labs: [
+      {
+        课程名称: '[PH101]大学物理实验',
+        实验项目: '示波器的使用',
+        指导教师: '李老师',
+        实验地点: '工科楼B302',
+        实验时间: '第12周 星期六[5-6节]',
+        批号: '第2批'
+      },
+      {
+        课程名称: '数字逻辑实验',
+        实验项目: '计数器设计',
+        指导教师: '王老师',
+        实验地点: '信息楼401',
+        周次: '10-12周(双)',
+        星期: '周日',
+        节次: '1-4节'
+      },
+      {
+        课程名称: '综合开放实验',
+        实验项目: '自主预约项目',
+        指导教师: '赵老师',
+        实验地点: '实验中心',
+        周次: '第12-14周',
+        备注: '实验系统预约后参加'
+      },
+      {
+        课程名称: 'C语言程序设计',
+        实验项目: '实验八 二维数组程序设计',
+        指导教师: '薛冰冰',
+        实验地点: '计算机基础机房1(开元公教5-515)',
+        实验时间: '14周,星期日,3-4节'
+      },
+      {
+        课程名称: '电工与电子技术B',
+        实验项目: '时序逻辑电路',
+        指导教师: '郑建华',
+        实验地点: '电子技术实验室(开元工科2-307)',
+        实验时间: '14周,星期二,1-2节',
+        批次: '22'
+      }
+    ],
+    practice: [
+      {
+        课程代码: 'PR01',
+        课程名称: '金工实习',
+        起止周: '第17-18周',
+        指导教师: '陈老师',
+        备注: '工程训练中心'
+      }
+    ]
+  }
+
+  const w12 = sessionsForWeekExt(weekendAndLabTable, 12)
+  assert.equal(w12.length, 4)
+  assert.equal(w12.some((s) => s.day === 6 && s.start === 3 && s.name === '周末选修课'), true)
+  assert.equal(w12.some((s) => s.day === 7 && s.start === 5 && s.name === '周末选修课'), true)
+  const satLab = w12.find((s) => s.day === 6 && s.start === 5)
+  assert.equal(satLab?.kind, 'lab')
+  assert.equal(satLab?.cat, 'lab')
+  assert.equal(satLab?.labCourse, '大学物理实验')
+  assert.equal(satLab?.labProject, '示波器的使用')
+  assert.equal(satLab?.labBatch, '第2批')
+  const sunLab = w12.find((s) => s.day === 7 && s.start === 1 && s.end === 4)
+  assert.equal(sunLab?.kind, 'lab')
+  assert.equal(sunLab?.room, '信息楼401')
+
+  const w11 = sessionsForWeekExt(weekendAndLabTable, 11)
+  assert.equal(w11.length, 0)
+
+  const extras12 = scheduleExtras(weekendAndLabTable, 12)
+  assert.equal(extras12.length, 6)
+  assert.equal(extras12.filter((e) => e.scheduled).length, 4)
+  assert.equal(extras12.filter((e) => !e.scheduled && e.activeInWeek).length, 1)
+  assert.equal(extras12.find((e) => e.kind === 'practice')?.activeInWeek, false)
+  assert.equal(scheduleExtras(weekendAndLabTable, 17).find((e) => e.kind === 'practice')?.activeInWeek, true)
+
+  const w14 = sessionsForWeekExt(weekendAndLabTable, 14)
+  assert.equal(w14.some((s) => s.day === 7 && s.start === 3 && s.end === 4 && s.kind === 'lab' && s.labCourse === 'C语言程序设计'), true)
+  assert.equal(w14.some((s) => s.day === 2 && s.start === 1 && s.end === 2 && s.kind === 'lab' && s.labBatch === '22'), true)
+
   console.log('ALL OFFLINE UNIT TESTS PASSED')
 }
 
