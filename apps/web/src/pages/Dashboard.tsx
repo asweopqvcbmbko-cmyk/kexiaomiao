@@ -6,30 +6,79 @@ import { data } from '../api'
 import { buildDemoChaoxingCourses } from '../demoData'
 import { haptic } from '../haptics'
 import {
+  CHAOXING_DOWNLOAD_HISTORY_EVENT,
+  CHAOXING_MANUAL_DONE_CLEARED_EVENT,
   buildChaoxingTodos,
+  clearChaoxingDownloadHistory,
+  courseMaterialsUrl,
   filterByIgnoredCourses,
+  getChaoxingActivityKey,
+  getChaoxingExamKey,
+  getChaoxingTodoKey,
+  getChaoxingWorkKey,
+  isChaoxingExamInProgress,
   isChaoxingWorkExpired,
+  isNonTaskChaoxingActivity,
+  matchChaoxingCourseToTimetable,
   parseLeftTimeMinutes,
-  sanitizeChaoxingActivityUrl
+  readChaoxingDownloadHistory,
+  readChaoxingExamSafeMode,
+  readChaoxingManualDone,
+  removeChaoxingDownloadHistory,
+  sanitizeChaoxingActivityUrl,
+  writeChaoxingManualDone
 } from '../android/lib/chaoxing'
-import type { ChaoxingActivitiesResult, ChaoxingCourseProgress, ChaoxingDashboard, ChaoxingProgressResult, ChaoxingSettings, ChaoxingTodo } from '../types'
+import type {
+  ChaoxingActivitiesResult,
+  ChaoxingCourse,
+  ChaoxingCourseProgress,
+  ChaoxingDashboard,
+  ChaoxingDownloadRecord,
+  ChaoxingProgressResult,
+  ChaoxingSettings,
+  ChaoxingTodo
+} from '../types'
 import './dashboard-swipe.css'
 
 type CourseSection = 'activities' | 'progress'
-type Section = 'todo' | 'works' | 'exams' | CourseSection
+type Section = 'todo' | 'materials' | 'progress'
+type TodoFilter = 'all' | 'work' | 'exam' | 'activity'
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function formatSavedTime(ts: number): string {
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000))
+  if (diffMin < 1) return '刚刚'
+  if (diffMin < 60) return `${diffMin} 分钟前`
+  const diffH = Math.floor(diffMin / 60)
+  if (diffH < 24) return `${diffH} 小时前`
+  const d = new Date(ts)
+  return `${d.getMonth() + 1}/${d.getDate()}`
+}
 const settingsKey = 'haust:chaoxing_settings_v1'
 const COURSE_CACHE_TTL_MS = 10 * 60 * 1000
 const normalizeCourse = (name: string) => name.trim().toLowerCase()
 
 function readSettings(): ChaoxingSettings {
-  const defaults = { ignoredCourses: [], autoLoadActivities: true, autoLoadProgress: true }
+  const defaults: ChaoxingSettings = {
+    ignoredCourses: [],
+    autoLoadActivities: true,
+    autoLoadProgress: true,
+    hideNonTaskActivities: true
+  }
   try {
     const stored = JSON.parse(localStorage.getItem(settingsKey) || 'null')
     return {
       ignoredCourses: Array.isArray(stored?.ignoredCourses)
         ? stored.ignoredCourses.filter((name: unknown) => typeof name === 'string') : [],
       autoLoadActivities: stored?.autoLoadActivities !== false,
-      autoLoadProgress: stored?.autoLoadProgress !== false
+      autoLoadProgress: stored?.autoLoadProgress !== false,
+      hideNonTaskActivities: stored?.hideNonTaskActivities !== false
     }
   } catch { return defaults }
 }
@@ -92,6 +141,7 @@ export function useChaoxingCourseData() {
   const loaded = useRef<Partial<Record<CourseSection, string[]>>>({})
 
   const load = useCallback(async function loadCourseSection(section: CourseSection, ignored: string[], force = false) {
+    if (readChaoxingExamSafeMode()) return
     const pending = requests.current[section]
     if (pending) {
       pending.latestIgnored = ignored
@@ -296,20 +346,111 @@ export function Dashboard(props: {
   loading: boolean
   demoMode?: boolean
   supported: boolean
+  examSafeMode?: boolean
+  timetableCourseNames?: string[]
+  onToggleExamSafeMode?: (next: boolean) => void
+  onToast?: (msg: string) => void
   courseData: ReturnType<typeof useChaoxingCourseData>
   onRefresh: () => void
   onLogin: () => void
   onLogout?: () => void
-  onOpenItem: (url: string, title: string) => void
+  onOpenItem: (url: string, title: string, downloadSubDir?: string) => void
   onLaunchApp: () => void
 }) {
   const [section, setSection] = useState<Section>('todo')
+  const [todoFilter, setTodoFilter] = useState<TodoFilter>('all')
   const [settings, setSettings] = useState(readSettings)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [foldOpen, setFoldOpen] = useState<Record<string, boolean>>({})
   const [swipedKey, setSwipedKey] = useState<string | null>(null)
   const [confirmIgnoreKey, setConfirmIgnoreKey] = useState<string | null>(null)
   const [demoCourses] = useState(buildDemoChaoxingCourses)
+  const [extraCourses, setExtraCourses] = useState<ChaoxingCourse[]>([])
+  const [coursesLoading, setCoursesLoading] = useState(false)
+  const [materialQuery, setMaterialQuery] = useState('')
+  const [downloadHistory, setDownloadHistory] = useState<ChaoxingDownloadRecord[]>(() =>
+    props.demoMode ? [] : readChaoxingDownloadHistory()
+  )
+  const [manualDone, setManualDone] = useState<Record<string, number>>(() =>
+    props.demoMode ? {} : readChaoxingManualDone()
+  )
+  const [undoToast, setUndoToast] = useState<{ key: string; title: string } | null>(null)
+  const undoTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    setManualDone(props.demoMode ? {} : readChaoxingManualDone())
+    setDownloadHistory(props.demoMode ? [] : readChaoxingDownloadHistory())
+    setUndoToast(null)
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+  }, [props.demoMode])
+
+  useEffect(() => {
+    const onCleared = () => {
+      if (!props.demoMode) setManualDone({})
+      setUndoToast(null)
+    }
+    const onDownloadsChanged = () => {
+      if (!props.demoMode) setDownloadHistory(readChaoxingDownloadHistory())
+    }
+    window.addEventListener(CHAOXING_MANUAL_DONE_CLEARED_EVENT, onCleared)
+    window.addEventListener(CHAOXING_DOWNLOAD_HISTORY_EVENT, onDownloadsChanged)
+    return () => {
+      window.removeEventListener(CHAOXING_MANUAL_DONE_CLEARED_EVENT, onCleared)
+      window.removeEventListener(CHAOXING_DOWNLOAD_HISTORY_EVENT, onDownloadsChanged)
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
+    }
+  }, [props.demoMode])
+
+  const updateManualDone = useCallback((updater: (prev: Record<string, number>) => Record<string, number>) => {
+    setManualDone((prev) => {
+      const next = updater(prev)
+      if (!props.demoMode) writeChaoxingManualDone(next)
+      return next
+    })
+  }, [props.demoMode])
+
+  const toggleManualDone = useCallback((key: string, title: string) => {
+    haptic('light')
+    const alreadyDone = !!manualDone[key]
+    if (alreadyDone) {
+      updateManualDone((prev) => {
+        if (!prev[key]) return prev
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+      setUndoToast((prev) => (prev?.key === key ? null : prev))
+    } else {
+      updateManualDone((prev) => ({ ...prev, [key]: Date.now() }))
+      setUndoToast({ key, title })
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = window.setTimeout(() => {
+        undoTimerRef.current = null
+        setUndoToast(null)
+      }, 4200)
+    }
+  }, [manualDone, updateManualDone])
+
+  const undoManualDone = useCallback(() => {
+    if (!undoToast) return
+    const { key } = undoToast
+    haptic('light')
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current)
+      undoTimerRef.current = null
+    }
+    setUndoToast(null)
+    updateManualDone((prev) => {
+      if (!prev[key]) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }, [undoToast, updateManualDone])
+
   const dash = props.dashboard
   const loggedIn = !!dash?.loggedIn
   const hasCachedData = !!(dash && ((dash.works?.length || 0) > 0 || (dash.exams?.length || 0) > 0 || dash.stale))
@@ -317,7 +458,30 @@ export function Dashboard(props: {
   const results: { activities: ChaoxingActivitiesResult | null; progress: ChaoxingProgressResult | null } | undefined =
     props.demoMode ? demoCourses : cache
   const ignored = settings.ignoredCourses
-  const courses = [...(results?.activities?.courses || []), ...(results?.progress?.courses || [])]
+  const hideNonTask = settings.hideNonTaskActivities !== false
+  const isManualDone = (key: string) => !!manualDone[key]
+  const coursesMap = new Map<string, ChaoxingCourse>()
+  for (const c of [...(results?.activities?.courses || []), ...(results?.progress?.courses || []), ...extraCourses]) {
+    if (c.courseId && c.clazzId && !coursesMap.has(`${c.courseId}:${c.clazzId}`)) {
+      coursesMap.set(`${c.courseId}:${c.clazzId}`, c)
+    }
+  }
+  const courses = [...coursesMap.values()]
+  const materialCourses = filterByIgnoredCourses(courses, ignored, (c) => c.courseName)
+  const timetableNames = props.timetableCourseNames || []
+  const trimmedMaterialQuery = materialQuery.trim().toLowerCase()
+  const filteredMaterialCourses = trimmedMaterialQuery
+    ? materialCourses.filter((c) =>
+        c.courseName.toLowerCase().includes(trimmedMaterialQuery) ||
+        (c.teacherName || '').toLowerCase().includes(trimmedMaterialQuery)
+      )
+    : materialCourses
+  const currentTermMaterialCourses = timetableNames.length > 0
+    ? filteredMaterialCourses.filter((c) => matchChaoxingCourseToTimetable(c.courseName, timetableNames))
+    : []
+  const otherMaterialCourses = timetableNames.length > 0 && currentTermMaterialCourses.length > 0
+    ? filteredMaterialCourses.filter((c) => !matchChaoxingCourseToTimetable(c.courseName, timetableNames))
+    : filteredMaterialCourses
   const namedItems = [...(dash?.works || []), ...(dash?.exams || [])]
   const namesById = new Map<string, string>()
   for (const item of namedItems) if (item.courseId && item.course) namesById.set(item.courseId, item.course)
@@ -338,9 +502,14 @@ export function Dashboard(props: {
   for (const name of [...ignored, ...namedItems.map(courseName), ...courses.map((c) => c.courseName)]) {
     if (name.trim()) discovered.set(normalizeCourse(name), name.trim())
   }
-  const todos = buildChaoxingTodos(works, exams)
+  const allTodos = buildChaoxingTodos(works, exams)
+  let hiddenNonTaskCount = 0
   for (const item of activities) {
     if (!item.ongoing || results?.activities?.authRequired) continue
+    if (hideNonTask && isNonTaskChaoxingActivity(item)) {
+      if (!isManualDone(getChaoxingActivityKey(item))) hiddenNonTaskCount += 1
+      continue
+    }
     const end = item.endTime || ''
     const timestamp = /^\d{10,13}$/.test(end) ? Number(end) * (end.length === 10 ? 1000 : 1) : Date.parse(end)
     const minutes = Number.isFinite(timestamp) ? Math.max(0, Math.ceil((timestamp - Date.now()) / 60000)) : null
@@ -352,11 +521,13 @@ export function Dashboard(props: {
       minutes,
       urgent: minutes != null && minutes <= 1440
     }
-    todos.push(todo)
+    allTodos.push(todo)
   }
-  todos.sort((a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity))
+  allTodos.sort((a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity))
+  const todos = allTodos.filter((item) => !isManualDone(getChaoxingTodoKey(item)))
+  const manualDoneTodos = allTodos.filter((item) => isManualDone(getChaoxingTodoKey(item)))
 
-  const canLoad = props.supported && !props.demoMode && loggedIn && !dash?.authRequired && !props.loading
+  const canLoad = props.supported && !props.demoMode && !props.examSafeMode && loggedIn && !dash?.authRequired && !props.loading
   useEffect(() => {
     if (!canLoad) return
     if (settings.autoLoadActivities) void load('activities', ignored)
@@ -364,8 +535,35 @@ export function Dashboard(props: {
   }, [canLoad, settings.autoLoadActivities, settings.autoLoadProgress, load, ignored])
 
   useEffect(() => {
-    if (canLoad && (section === 'activities' || section === 'progress')) void load(section, ignored)
-  }, [canLoad, section, load, ignored])
+    if (!canLoad) return
+    if (section === 'progress') void load('progress', ignored)
+    if (section === 'todo' && todoFilter === 'activity') void load('activities', ignored)
+  }, [canLoad, section, todoFilter, load, ignored])
+
+  useEffect(() => {
+    if (!canLoad || section !== 'materials' || courses.length > 0 || coursesLoading) return
+    let alive = true
+    setCoursesLoading(true)
+    void data.chaoxingCourses().then((res) => {
+      if (!alive) return
+      if (res?.courses?.length) setExtraCourses(res.courses)
+    }).finally(() => {
+      if (alive) setCoursesLoading(false)
+    })
+    return () => { alive = false }
+  }, [canLoad, section, courses.length, coursesLoading])
+
+  const openMaterialCourse = useCallback((course: ChaoxingCourse) => {
+    haptic('light')
+    const url = courseMaterialsUrl(course, '', course.enc || '')
+    props.onOpenItem(url, `${course.courseName} · 资料`, course.courseName)
+  }, [props.onOpenItem])
+
+  const openHistoryRecord = useCallback(async (record: ChaoxingDownloadRecord) => {
+    haptic('light')
+    const res = await data.openDownloadedFile(record.uri, record.mimeType)
+    if (!res.opened) props.onToast?.(res.message || '未找到可打开该文件的应用')
+  }, [props.onToast])
 
   function updateSettings(next: ChaoxingSettings) {
     setSettings(next)
@@ -425,7 +623,8 @@ export function Dashboard(props: {
 
   const toggleFold = (key: string) => setFoldOpen((prev) => ({ ...prev, [key]: !prev[key] }))
 
-  const courseSection = section === 'activities' || section === 'progress' ? section : null
+  const courseSection: CourseSection | null =
+    section === 'progress' ? 'progress' : section === 'todo' && todoFilter === 'activity' ? 'activities' : null
   const courseResult = courseSection ? results?.[courseSection] : undefined
   const courseLoading = !!courseSection && !props.demoMode &&
     (phase[courseSection] === 'loading' || (!phase[courseSection] && canLoad && !isCourseCacheFresh(courseResult)))
@@ -433,16 +632,23 @@ export function Dashboard(props: {
   const courseError = courseResult?.error
   const showingCache = !!(courseResult?.loggedIn || courseResult?.stale)
 
-  const pendingWorks = works.filter((w) => w.uncommitted && !isChaoxingWorkExpired(w))
+  const pendingWorks = works.filter((w) => w.uncommitted && !isChaoxingWorkExpired(w) && !isManualDone(getChaoxingWorkKey(w)))
+  const manualDoneWorks = works.filter((w) => w.uncommitted && !isChaoxingWorkExpired(w) && isManualDone(getChaoxingWorkKey(w)))
   const expiredWorks = works.filter((w) => w.uncommitted && isChaoxingWorkExpired(w))
   const doneWorks = works.filter((w) => !w.uncommitted)
-  const activeExams = exams.filter((e) => !e.finished && !e.expired)
+  const activeExams = exams.filter((e) => !e.finished && !e.expired && !isManualDone(getChaoxingExamKey(e)))
+  const inProgressExams = activeExams.filter((e) => isChaoxingExamInProgress(e))
+  const manualDoneExams = exams.filter((e) => !e.finished && !e.expired && isManualDone(getChaoxingExamKey(e)))
   const doneExams = exams.filter((e) => e.finished || e.expired)
-  const ongoingActivities = activities.filter((a) => a.ongoing)
+  const ongoingActivities = activities.filter((a) => a.ongoing && !isManualDone(getChaoxingActivityKey(a)))
+  const manualDoneActivities = activities.filter((a) => a.ongoing && isManualDone(getChaoxingActivityKey(a)))
   const endedActivities = activities.filter((a) => !a.ongoing)
 
-  const urgentTodos = todos.filter((t) => t.urgent)
-  const normalTodos = todos.filter((t) => !t.urgent)
+  const todoWorkCount = todos.filter((t) => t.kind === 'work').length
+  const todoExamCount = todos.filter((t) => t.kind === 'exam').length
+  const visibleTodos = todoFilter === 'all' ? todos : todos.filter((t) => t.kind === todoFilter)
+  const urgentTodos = visibleTodos.filter((t) => t.urgent)
+  const normalTodos = visibleTodos.filter((t) => !t.urgent)
   const hero = todos[0] || null
   const heroCountdown = hero
     ? formatCountdown(hero.minutes, hero.kind === 'exam' ? hero.timeLeft : hero.kind === 'work' ? hero.leftTime : hero.status)
@@ -456,34 +662,59 @@ export function Dashboard(props: {
         ? `${todos.length} 项待办${ignored.length ? ` · 已忽略 ${ignored.length} 门课` : ''}`
         : '连接学习通后自动汇总待办作业与考试'
 
-  const renderTodoRow = (item: ChaoxingTodo) => {
+  const renderCheckButton = (checked: boolean, title: string, onToggle: () => void) => (
+    <button
+      type="button"
+      className={`dash-check${checked ? ' is-checked' : ''}`}
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={`${checked ? '取消完成' : '标记完成'}：${title}`}
+      onClick={onToggle}
+    >
+      <span className="dash-check-box" aria-hidden="true">
+        {checked && (
+          <svg viewBox="0 0 12 12" fill="none">
+            <path d="M2.5 6.2L5 8.7L9.5 3.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </span>
+    </button>
+  )
+
+  const renderTodoRow = (item: ChaoxingTodo, done = false) => {
     const isExam = item.kind === 'exam'
     const rawTime = isExam ? item.timeLeft : item.kind === 'work' ? item.leftTime : item.status
     const cd = formatCountdown(item.minutes, rawTime)
-    const id = isExam ? item.examId : item.kind === 'work' ? item.workId : item.activeId
-    const key = `${item.kind}:${item.courseId}:${id || item.title}`
+    const key = getChaoxingTodoKey(item)
     const kindLabel = isExam ? '考试' : item.kind === 'work' ? '作业' : '活动'
     return (
-      <button
+      <div
         key={key}
-        type="button"
-        className={`dash-row kind-${item.kind}${item.urgent ? ' urgent' : ''}`}
-        onClick={() => props.onOpenItem(item.url, item.title)}
+        className={`dash-row has-check ${done ? 'kind-done is-manual-done' : `kind-${item.kind}${item.urgent ? ' urgent' : ''}`}`}
       >
-        <span className="dash-row-copy">
-          <b>{item.title}</b>
-          <small>
-            <span className={`dash-kind-dot kind-${item.kind}`}>{kindLabel}</span>
-            {courseName(item) || (isExam ? '考试课程' : '学习通课程')}
-          </small>
-        </span>
-        {cd ? (
-          <span className={`dash-cd ${cd.level}`}>{cd.short}</span>
-        ) : (
-          <span className="dash-cd normal">进行中</span>
-        )}
-        <Icon name="arrow" className="arrow" />
-      </button>
+        {renderCheckButton(done, item.title, () => toggleManualDone(key, item.title))}
+        <button
+          type="button"
+          className="dash-row-main"
+          onClick={() => props.onOpenItem(item.url, item.title)}
+        >
+          <span className="dash-row-copy">
+            <b>{item.title}</b>
+            <small>
+              <span className={`dash-kind-dot kind-${item.kind}`}>{kindLabel}</span>
+              {courseName(item) || (isExam ? '考试课程' : '学习通课程')}
+            </small>
+          </span>
+          {done ? (
+            <span className="dash-cd done">手动完成</span>
+          ) : cd ? (
+            <span className={`dash-cd ${cd.level}`}>{cd.short}</span>
+          ) : (
+            <span className="dash-cd normal">进行中</span>
+          )}
+          <Icon name="arrow" className="arrow" />
+        </button>
+      </div>
     )
   }
 
@@ -513,6 +744,20 @@ export function Dashboard(props: {
       {settingsOpen && (
         <Modal title="仪表盘设置" onClose={() => setSettingsOpen(false)}>
           <div className="dash-settings">
+            {props.supported && !props.demoMode && props.onToggleExamSafeMode && (
+              <div className="dash-exam-safe-box">
+                <label>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={!!props.examSafeMode}
+                    onChange={(e) => props.onToggleExamSafeMode?.(e.target.checked)}
+                  />
+                  考试安全模式（暂停学习通同步与无感续登）
+                </label>
+                <p>开启后彻底停止学习通请求并拦截内嵌打开，防考试多端检测；教务考场与电费不受影响，考完关闭即恢复。</p>
+              </div>
+            )}
             <label>
               <input
                 type="checkbox"
@@ -530,6 +775,15 @@ export function Dashboard(props: {
                 onChange={(e) => updateSettings({ ...settings, autoLoadProgress: e.target.checked })}
               />
               进入仪表盘自动加载课程进度
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={hideNonTask}
+                onChange={(e) => updateSettings({ ...settings, hideNonTaskActivities: e.target.checked })}
+              />
+              待办隐藏签到、通知等非任务活动
             </label>
             <h3>按课程忽略（忽略后各标签均隐藏）</h3>
             {discovered.size === 0 && <p style={{ fontSize: 12, color: 'var(--muted)' }}>暂无已发现的课程</p>}
@@ -583,6 +837,32 @@ export function Dashboard(props: {
               <span className="demo-banner-text">当前为演示模式示例任务，登录学习通后查看真实作业与考试</span>
               <button className="demo-banner-btn" type="button" onClick={props.onLogin}>
                 去登录
+              </button>
+            </div>
+          )
+        }
+        if (props.examSafeMode) {
+          return (
+            <div className="demo-banner is-exam-safe" role="status">
+              <span className="demo-banner-text">
+                考试安全模式已开启：已暂停学习通同步、无感续登与内嵌打开（教务与电费正常）
+              </span>
+              {props.onToggleExamSafeMode && (
+                <button className="demo-banner-btn" type="button" onClick={() => props.onToggleExamSafeMode?.(false)}>
+                  关闭
+                </button>
+              )}
+            </div>
+          )
+        }
+        if (inProgressExams.length > 0 && (loggedIn || hasCachedData) && props.supported && props.onToggleExamSafeMode) {
+          return (
+            <div className="demo-banner is-exam-warn" role="status">
+              <span className="demo-banner-text">
+                检测到 {inProgressExams.length} 场正在进行/即将开考的考试，已自动暂停学习通无感续登；建议开启考试安全模式防多端异常
+              </span>
+              <button className="demo-banner-btn" type="button" onClick={() => props.onToggleExamSafeMode?.(true)}>
+                开启保护
               </button>
             </div>
           )
@@ -740,42 +1020,12 @@ export function Dashboard(props: {
             </div>
           )}
 
-          {/* 3 个紧凑彩色指标胶囊：点击直接切换过滤 */}
-          <div className="dash-metrics">
-            <button
-              type="button"
-              className={`dash-metric work${section === 'works' ? ' active' : ''}`}
-              onClick={() => setSection('works')}
-            >
-              <strong>{pendingWorks.length}</strong>
-              <span>待交作业</span>
-            </button>
-            <button
-              type="button"
-              className={`dash-metric exam${section === 'exams' ? ' active' : ''}`}
-              onClick={() => setSection('exams')}
-            >
-              <strong>{activeExams.length}</strong>
-              <span>进行中考试</span>
-            </button>
-            <button
-              type="button"
-              className={`dash-metric act${section === 'activities' ? ' active' : ''}`}
-              onClick={() => setSection('activities')}
-            >
-              <strong>{results?.activities ? ongoingActivities.length : '·'}</strong>
-              <span>{results?.activities ? '课堂活动' : '查课程任务'}</span>
-            </button>
-          </div>
-
-          {/* 紧凑分段切换栏 */}
+          {/* 宽敞 3 主标签切换栏 */}
           <div className="dash-tabs" role="tablist" aria-label="学习通视图切换">
             {(
               [
                 ['todo', todos.length ? `待办 ${todos.length}` : '待办'],
-                ['works', pendingWorks.length ? `作业 ${pendingWorks.length}` : '作业'],
-                ['exams', activeExams.length ? `考试 ${activeExams.length}` : '考试'],
-                ['activities', '任务'],
+                ['materials', downloadHistory.length ? `资料 · ${downloadHistory.length}` : '资料'],
                 ['progress', '进度']
               ] as Array<[Section, string]>
             ).map(([tabKey, label]) => (
@@ -792,19 +1042,19 @@ export function Dashboard(props: {
             ))}
           </div>
 
-          {/* ── 课程任务 / 课程进度 ── */}
-          {courseSection ? (
+          {/* ── 进度视图 ── */}
+          {section === 'progress' ? (
             <>
               {courseLoading && (
                 <div className="sync-banner" role="status">
                   <span className="sync-banner-row">
                     <i className="sync-dot" aria-hidden="true" />
-                    <span>正在后台更新{courseSection === 'activities' ? '课堂活动' : '课程进度'}…{showingCache ? '（先展示上次缓存）' : ''}</span>
+                    <span>正在后台更新课程进度…{showingCache ? '（先展示上次缓存）' : ''}</span>
                   </span>
                   <span className="sync-track" aria-hidden="true" />
                 </div>
               )}
-              {!courseLoading && (authRequired || courseError || phase[courseSection] === 'unsupported') && (
+              {!courseLoading && (authRequired || courseError || phase.progress === 'unsupported') && (
                 <div className="demo-banner" role="status">
                   <span className="demo-banner-text">
                     {authRequired
@@ -822,39 +1072,319 @@ export function Dashboard(props: {
                   ) : null}
                 </div>
               )}
+              <div className="dash-progress-hint">
+                <span>左滑课程卡片可快速忽略</span>
+                {ignored.length > 0 && (
+                  <button type="button" onClick={() => setSettingsOpen(true)}>
+                    管理已忽略 ({ignored.length})
+                  </button>
+                )}
+              </div>
+              {(inProgress.length > 0 || noTasks.length > 0) && (
+                <div className="dash-prog-grid">
+                  {inProgress.map(renderProgressCard)}
+                  {noTasks.map(renderProgressCard)}
+                </div>
+              )}
+              {completed.length > 0 && (
+                <div className="dash-fold-wrap">
+                  <button
+                    type="button"
+                    className="dash-fold-btn"
+                    onClick={() => toggleFold('progressDone')}
+                    aria-expanded={!!foldOpen.progressDone}
+                  >
+                    <span>已完成 {completed.length} 门</span>
+                    <span>{foldOpen.progressDone ? '收起' : '展开 ›'}</span>
+                  </button>
+                  {foldOpen.progressDone && (
+                    <div className="dash-prog-grid">
+                      {completed.map(renderProgressCard)}
+                    </div>
+                  )}
+                </div>
+              )}
+              {!courseLoading && !authRequired && !courseError && courseResult && progress.length === 0 && (
+                <Empty title="暂无课程进度" sub="点右上角刷新重试，或在设置里检查是否忽略了课程。" icon="book" />
+              )}
+            </>
+          ) : section === 'materials' ? (
+            <div className="dash-stream">
+              {downloadHistory.length > 0 && (
+                <div className="dash-group">
+                  <div className="dash-group-head">
+                    <span>最近下载</span>
+                    <button
+                      type="button"
+                      className="dash-head-action"
+                      onClick={() => {
+                        clearChaoxingDownloadHistory()
+                        props.onToast?.('已清空下载历史记录（已保存文件仍在手机 Download 目录）')
+                      }}
+                    >
+                      清空记录
+                    </button>
+                  </div>
+                  <div className="card dash-list">
+                    {downloadHistory.slice(0, foldOpen.allDownloads ? 50 : 4).map((rec) => {
+                      const ext = (/\.([a-z0-9]{1,6})$/i.exec(rec.fileName)?.[1] || 'FILE').toUpperCase()
+                      return (
+                        <div key={rec.id} className="dash-row has-check kind-work">
+                          <button
+                            type="button"
+                            className="dash-row-main"
+                            style={{ paddingLeft: 6 }}
+                            onClick={() => void openHistoryRecord(rec)}
+                          >
+                            <span className="dash-mat-badge">{ext.slice(0, 4)}</span>
+                            <span className="dash-row-copy">
+                              <b>{rec.fileName}</b>
+                              <small>
+                                {[rec.courseName, formatFileSize(rec.size), formatSavedTime(rec.savedAt)]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </small>
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="dash-mat-dl is-done"
+                            onClick={() => void openHistoryRecord(rec)}
+                          >
+                            打开
+                          </button>
+                          <button
+                            type="button"
+                            className="dash-mat-del"
+                            aria-label={`移除记录：${rec.fileName}`}
+                            onClick={() => removeChaoxingDownloadHistory(rec.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {downloadHistory.length > 4 && (
+                    <button
+                      type="button"
+                      className="dash-fold-btn"
+                      onClick={() => toggleFold('allDownloads')}
+                    >
+                      <span>{foldOpen.allDownloads ? '收起历史记录' : `查看全部 ${downloadHistory.length} 条下载历史`}</span>
+                      <span>{foldOpen.allDownloads ? '收起' : '展开 ›'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
-              {section === 'activities' && (
+              <div className="dash-mat-search">
+                <input
+                  type="search"
+                  value={materialQuery}
+                  onChange={(e) => setMaterialQuery(e.target.value)}
+                  placeholder="搜索课程名或任课老师…"
+                  aria-label="搜索课程资料"
+                />
+              </div>
+
+              {coursesLoading && materialCourses.length === 0 && (
+                <div className="sync-banner" role="status">
+                  <span className="sync-banner-row">
+                    <i className="sync-dot" aria-hidden="true" />
+                    <span>正在加载学习通课程列表…</span>
+                  </span>
+                  <span className="sync-track" aria-hidden="true" />
+                </div>
+              )}
+
+              {currentTermMaterialCourses.length > 0 && (
+                <div className="dash-group">
+                  <div className="dash-group-head">
+                    <span>本学期课程</span>
+                    <em>{currentTermMaterialCourses.length}</em>
+                  </div>
+                  <div className="card dash-list">
+                    {currentTermMaterialCourses.map((c) => (
+                      <button
+                        key={`${c.courseId}:${c.clazzId}`}
+                        type="button"
+                        className="dash-row kind-work"
+                        onClick={() => openMaterialCourse(c)}
+                      >
+                        <span className="dash-row-copy">
+                          <b>{c.courseName}</b>
+                          <small>
+                            <span className="dash-kind-dot kind-work">本学期</span>
+                            {c.teacherName || '点击查看手机适配版资料并下载'}
+                          </small>
+                        </span>
+                        <Icon name="arrow" className="arrow" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {otherMaterialCourses.length > 0 && (
+                currentTermMaterialCourses.length > 0 && !trimmedMaterialQuery ? (
+                  <div className="dash-fold-wrap">
+                    <button
+                      type="button"
+                      className="dash-fold-btn"
+                      onClick={() => toggleFold('otherMaterialCourses')}
+                      aria-expanded={!!foldOpen.otherMaterialCourses}
+                    >
+                      <span>往期 / 其他课程 ({otherMaterialCourses.length})</span>
+                      <span>{foldOpen.otherMaterialCourses ? '收起' : '展开 ›'}</span>
+                    </button>
+                    {foldOpen.otherMaterialCourses && (
+                      <div className="card dash-list">
+                        {otherMaterialCourses.map((c) => (
+                          <button
+                            key={`${c.courseId}:${c.clazzId}`}
+                            type="button"
+                            className="dash-row kind-done"
+                            onClick={() => openMaterialCourse(c)}
+                          >
+                            <span className="dash-row-copy">
+                              <b>{c.courseName}</b>
+                              <small>{c.teacherName || '点击查看资料'}</small>
+                            </span>
+                            <Icon name="arrow" className="arrow" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="dash-group">
+                    <div className="dash-group-head">
+                      <span>{trimmedMaterialQuery ? '搜索结果' : '全部课程'}</span>
+                      <em>{otherMaterialCourses.length}</em>
+                    </div>
+                    <div className="card dash-list">
+                      {otherMaterialCourses.map((c) => (
+                        <button
+                          key={`${c.courseId}:${c.clazzId}`}
+                          type="button"
+                          className="dash-row kind-work"
+                          onClick={() => openMaterialCourse(c)}
+                        >
+                          <span className="dash-row-copy">
+                            <b>{c.courseName}</b>
+                            <small>{c.teacherName || '点击查看资料'}</small>
+                          </span>
+                          <Icon name="arrow" className="arrow" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              )}
+
+              {!coursesLoading && filteredMaterialCourses.length === 0 && (
+                <Empty
+                  title={trimmedMaterialQuery ? '未找到匹配课程' : '暂无课程列表'}
+                  sub={trimmedMaterialQuery ? '换个关键词试试。' : '点击右上角刷新重新拉取学习通课程列表。'}
+                  icon="book"
+                />
+              )}
+
+              <p className="dash-mat-tip">点击课程直达学习通资料页（支持双指缩放），下载自动保存至 Download/科小喵/&lt;课程名&gt;/</p>
+            </div>
+          ) : (
+            <div className="dash-stream">
+              <div className="dash-subpills" role="tablist" aria-label="待办分类筛选">
+                {(
+                  [
+                    ['all', `全部 ${todos.length}`],
+                    ['work', `作业 ${todoWorkCount}`],
+                    ['exam', `考试 ${todoExamCount}`],
+                    ['activity', `活动 ${ongoingActivities.length}`]
+                  ] as Array<[TodoFilter, string]>
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={todoFilter === k}
+                    className={`dash-subpill${todoFilter === k ? ' selected' : ''}`}
+                    onClick={() => setTodoFilter(k)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {todoFilter === 'activity' ? (
                 <>
-                  {ongoingActivities.length > 0 && (
+                  {courseLoading && (
+                    <div className="sync-banner" role="status">
+                      <span className="sync-banner-row">
+                        <i className="sync-dot" aria-hidden="true" />
+                        <span>正在后台更新课堂活动…{showingCache ? '（先展示上次缓存）' : ''}</span>
+                      </span>
+                      <span className="sync-track" aria-hidden="true" />
+                    </div>
+                  )}
+                  {!courseLoading && (authRequired || courseError || phase.activities === 'unsupported') && (
+                    <div className="demo-banner" role="status">
+                      <span className="demo-banner-text">
+                        {authRequired
+                          ? '学习通登录已过期，请重新登录'
+                          : courseError === 'parse'
+                            ? '课程数据解析失败，请稍后重试'
+                            : courseError
+                              ? '课程数据请求失败，请检查网络'
+                              : '当前客户端暂未接入此功能'}
+                      </span>
+                      {authRequired ? (
+                        <button className="demo-banner-btn" type="button" onClick={props.onLogin}>
+                          重新登录
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                  {ongoingActivities.length > 0 ? (
                     <div className="dash-group">
                       <div className="dash-group-head urgent">
                         <span>进行中活动</span>
                         <em>{ongoingActivities.length}</em>
                       </div>
                       <div className="card dash-list">
-                        {ongoingActivities.map((item) => (
-                          <button
-                            type="button"
-                            className="dash-row kind-activity urgent"
-                            key={`${item.courseId}:${item.clazzId}:${item.activeId}`}
-                            onClick={() => props.onOpenItem(sanitizeChaoxingActivityUrl(item.url, item), item.title)}
-                          >
-                            <span className="dash-row-copy">
-                              <b>{item.title}</b>
-                              <small>
-                                <span className="dash-kind-dot kind-activity">{item.type}</span>
-                                {item.courseName}
-                              </small>
-                            </span>
-                            <span className="dash-cd urgent">{item.status}</span>
-                            <Icon name="arrow" className="arrow" />
-                          </button>
-                        ))}
+                        {ongoingActivities.map((item) => {
+                          const key = getChaoxingActivityKey(item)
+                          return (
+                            <div
+                              className="dash-row has-check kind-activity urgent"
+                              key={`${item.courseId}:${item.clazzId}:${item.activeId}`}
+                            >
+                              {renderCheckButton(false, item.title, () => toggleManualDone(key, item.title))}
+                              <button
+                                type="button"
+                                className="dash-row-main"
+                                onClick={() => props.onOpenItem(sanitizeChaoxingActivityUrl(item.url, item), item.title)}
+                              >
+                                <span className="dash-row-copy">
+                                  <b>{item.title}</b>
+                                  <small>
+                                    <span className="dash-kind-dot kind-activity">{item.type}</span>
+                                    {item.courseName}
+                                  </small>
+                                </span>
+                                <span className="dash-cd urgent">{item.status}</span>
+                                <Icon name="arrow" className="arrow" />
+                              </button>
+                            </div>
+                          )
+                        })}
                       </div>
                     </div>
-                  )}
-
-                  {endedActivities.length > 0 && (
+                  ) : !courseLoading ? (
+                    <Empty title="暂无进行中课堂活动" sub="已结束活动已折叠在下方。" icon="check" />
+                  ) : null}
+                  {(manualDoneActivities.length > 0 || endedActivities.length > 0) && (
                     <div className="dash-fold-wrap">
                       <button
                         type="button"
@@ -862,11 +1392,34 @@ export function Dashboard(props: {
                         onClick={() => toggleFold('activities')}
                         aria-expanded={!!foldOpen.activities}
                       >
-                        <span>已结束活动 ({endedActivities.length})</span>
+                        <span>已结束 / 已完成活动 ({manualDoneActivities.length + endedActivities.length})</span>
                         <span>{foldOpen.activities ? '收起' : '展开 ›'}</span>
                       </button>
                       {foldOpen.activities && (
                         <div className="card dash-list muted-list">
+                          {manualDoneActivities.map((item) => {
+                            const key = getChaoxingActivityKey(item)
+                            return (
+                              <div
+                                className="dash-row has-check kind-done is-manual-done"
+                                key={`done:${item.courseId}:${item.clazzId}:${item.activeId}`}
+                              >
+                                {renderCheckButton(true, item.title, () => toggleManualDone(key, item.title))}
+                                <button
+                                  type="button"
+                                  className="dash-row-main"
+                                  onClick={() => props.onOpenItem(sanitizeChaoxingActivityUrl(item.url, item), item.title)}
+                                >
+                                  <span className="dash-row-copy">
+                                    <b>{item.title}</b>
+                                    <small>{item.courseName} · {item.type}</small>
+                                  </span>
+                                  <span className="dash-cd done">手动完成</span>
+                                  <Icon name="arrow" className="arrow" />
+                                </button>
+                              </div>
+                            )
+                          })}
                           {endedActivities.map((item) => (
                             <button
                               type="button"
@@ -886,265 +1439,228 @@ export function Dashboard(props: {
                       )}
                     </div>
                   )}
-
-                  {!courseLoading && !authRequired && !courseError && courseResult && activities.length === 0 && (
-                    <Empty title="暂无课程任务" sub="当前课程下没有签到、测验或讨论活动。" icon="book" />
-                  )}
                 </>
-              )}
-
-              {section === 'progress' && (
+              ) : (
                 <>
-                  <div className="dash-progress-hint">
-                    <span>左滑课程卡片可快速忽略</span>
-                    {ignored.length > 0 && (
-                      <button type="button" onClick={() => setSettingsOpen(true)}>
-                        管理已忽略 ({ignored.length})
-                      </button>
-                    )}
-                  </div>
-                  {(inProgress.length > 0 || noTasks.length > 0) && (
-                    <div className="dash-prog-grid">
-                      {inProgress.map(renderProgressCard)}
-                      {noTasks.map(renderProgressCard)}
-                    </div>
+                  {visibleTodos.length ? (
+                    <>
+                      {urgentTodos.length > 0 && (
+                        <div className="dash-group">
+                          <div className="dash-group-head urgent">
+                            <span>24 小时内截止</span>
+                            <em>{urgentTodos.length}</em>
+                          </div>
+                          <div className="card dash-list">
+                            {urgentTodos.map((item) => renderTodoRow(item, false))}
+                          </div>
+                        </div>
+                      )}
+                      {normalTodos.length > 0 && (
+                        <div className="dash-group">
+                          <div className="dash-group-head">
+                            <span>近期进行中</span>
+                            <em>{normalTodos.length}</em>
+                          </div>
+                          <div className="card dash-list">
+                            {normalTodos.map((item) => renderTodoRow(item, false))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <Empty
+                      title={todoFilter === 'all' ? '当前没有未完成待办' : todoFilter === 'work' ? '暂无待提交作业' : '暂无待考 / 进行中考试'}
+                      sub={todoFilter === 'all' ? '可以去「资料」下载课件，或点上方分类查看历史记录。' : '历史记录已折叠在下方。'}
+                      icon="check"
+                    />
                   )}
-                  {completed.length > 0 && (
+
+                  {todoFilter === 'all' && manualDoneTodos.length > 0 && (
                     <div className="dash-fold-wrap">
                       <button
                         type="button"
                         className="dash-fold-btn"
-                        onClick={() => toggleFold('progressDone')}
-                        aria-expanded={!!foldOpen.progressDone}
+                        onClick={() => toggleFold('manualDoneTodos')}
+                        aria-expanded={!!foldOpen.manualDoneTodos}
                       >
-                        <span>已完成 {completed.length} 门</span>
-                        <span>{foldOpen.progressDone ? '收起' : '展开 ›'}</span>
+                        <span>已手动完成 ({manualDoneTodos.length})</span>
+                        <span>{foldOpen.manualDoneTodos ? '收起' : '展开 ›'}</span>
                       </button>
-                      {foldOpen.progressDone && (
-                        <div className="dash-prog-grid">
-                          {completed.map(renderProgressCard)}
+                      {foldOpen.manualDoneTodos && (
+                        <div className="card dash-list muted-list">
+                          {manualDoneTodos.map((item) => renderTodoRow(item, true))}
                         </div>
                       )}
                     </div>
                   )}
-                  {!courseLoading && !authRequired && !courseError && courseResult && progress.length === 0 && (
-                    <Empty title="暂无课程进度" sub="点右上角刷新重试，或在设置里检查是否忽略了课程。" icon="book" />
+
+                  {todoFilter === 'all' && hideNonTask && hiddenNonTaskCount > 0 && (
+                    <div className="dash-filter-hint">
+                      <span>已隐藏 {hiddenNonTaskCount} 项签到、通知等非任务活动</span>
+                      <button type="button" onClick={() => setTodoFilter('activity')}>去「活动」查看</button>
+                    </div>
+                  )}
+
+                  {todoFilter === 'work' && expiredWorks.length > 0 && (
+                    <div className="dash-fold-wrap">
+                      <button
+                        type="button"
+                        className="dash-fold-btn"
+                        onClick={() => toggleFold('expiredWorks')}
+                        aria-expanded={!!foldOpen.expiredWorks}
+                      >
+                        <span>已过期 / 无法提交作业 ({expiredWorks.length})</span>
+                        <span>{foldOpen.expiredWorks ? '收起' : '展开 ›'}</span>
+                      </button>
+                      {foldOpen.expiredWorks && (
+                        <div className="card dash-list muted-list">
+                          {expiredWorks.map((w) => (
+                            <button
+                              key={w.workId || `${w.courseId}-${w.title}`}
+                              type="button"
+                              className="dash-row kind-done"
+                              onClick={() => props.onOpenItem(w.url, w.title)}
+                            >
+                              <span className="dash-row-copy">
+                                <b>{w.title}</b>
+                                <small>{courseName(w) || '学习通课程'}</small>
+                              </span>
+                              <span className="dash-cd done">{w.status || '已过期'}</span>
+                              <Icon name="arrow" className="arrow" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {todoFilter === 'work' && (manualDoneWorks.length > 0 || doneWorks.length > 0) && (
+                    <div className="dash-fold-wrap">
+                      <button
+                        type="button"
+                        className="dash-fold-btn"
+                        onClick={() => toggleFold('works')}
+                        aria-expanded={!!foldOpen.works}
+                      >
+                        <span>已提交 / 已完成作业 ({manualDoneWorks.length + doneWorks.length})</span>
+                        <span>{foldOpen.works ? '收起' : '展开 ›'}</span>
+                      </button>
+                      {foldOpen.works && (
+                        <div className="card dash-list muted-list">
+                          {manualDoneWorks.map((w) => {
+                            const key = getChaoxingWorkKey(w)
+                            return (
+                              <div
+                                key={`done:${w.workId || `${w.courseId}-${w.title}`}`}
+                                className="dash-row has-check kind-done is-manual-done"
+                              >
+                                {renderCheckButton(true, w.title, () => toggleManualDone(key, w.title))}
+                                <button
+                                  type="button"
+                                  className="dash-row-main"
+                                  onClick={() => props.onOpenItem(w.url, w.title)}
+                                >
+                                  <span className="dash-row-copy">
+                                    <b>{w.title}</b>
+                                    <small>{courseName(w) || '学习通课程'}</small>
+                                  </span>
+                                  <span className="dash-cd done">手动完成</span>
+                                  <Icon name="arrow" className="arrow" />
+                                </button>
+                              </div>
+                            )
+                          })}
+                          {doneWorks.map((w) => (
+                            <button
+                              key={w.workId || `${w.courseId}-${w.title}`}
+                              type="button"
+                              className="dash-row kind-done"
+                              onClick={() => props.onOpenItem(w.url, w.title)}
+                            >
+                              <span className="dash-row-copy">
+                                <b>{w.title}</b>
+                                <small>{courseName(w) || '学习通课程'}</small>
+                              </span>
+                              <span className="dash-cd done">{w.status || '已提交'}</span>
+                              <Icon name="arrow" className="arrow" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {todoFilter === 'exam' && (manualDoneExams.length > 0 || doneExams.length > 0) && (
+                    <div className="dash-fold-wrap">
+                      <button
+                        type="button"
+                        className="dash-fold-btn"
+                        onClick={() => toggleFold('exams')}
+                        aria-expanded={!!foldOpen.exams}
+                      >
+                        <span>已完成 / 已过期考试 ({manualDoneExams.length + doneExams.length})</span>
+                        <span>{foldOpen.exams ? '收起' : '展开 ›'}</span>
+                      </button>
+                      {foldOpen.exams && (
+                        <div className="card dash-list muted-list">
+                          {manualDoneExams.map((ex) => {
+                            const key = getChaoxingExamKey(ex)
+                            return (
+                              <div
+                                key={`done:${ex.examId || `${ex.courseId}-${ex.title}`}`}
+                                className="dash-row has-check kind-done is-manual-done"
+                              >
+                                {renderCheckButton(true, ex.title, () => toggleManualDone(key, ex.title))}
+                                <button
+                                  type="button"
+                                  className="dash-row-main"
+                                  onClick={() => props.onOpenItem(ex.url, ex.title)}
+                                >
+                                  <span className="dash-row-copy">
+                                    <b>{ex.title}</b>
+                                    <small>{courseName(ex) || '考试课程'}</small>
+                                  </span>
+                                  <span className="dash-cd done">手动完成</span>
+                                  <Icon name="arrow" className="arrow" />
+                                </button>
+                              </div>
+                            )
+                          })}
+                          {doneExams.map((ex) => (
+                            <button
+                              key={ex.examId || `${ex.courseId}-${ex.title}`}
+                              type="button"
+                              className="dash-row kind-done"
+                              onClick={() => props.onOpenItem(ex.url, ex.title)}
+                            >
+                              <span className="dash-row-copy">
+                                <b>{ex.title}</b>
+                                <small>{courseName(ex) || '考试课程'}</small>
+                              </span>
+                              <span className="dash-cd done">
+                                {ex.status || (ex.finished ? '已完成' : '已过期')}
+                              </span>
+                              <Icon name="arrow" className="arrow" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </>
               )}
-            </>
-          ) : section === 'todo' ? (
-            todos.length ? (
-              <div className="dash-stream">
-                {urgentTodos.length > 0 && (
-                  <div className="dash-group">
-                    <div className="dash-group-head urgent">
-                      <span>24 小时内截止</span>
-                      <em>{urgentTodos.length}</em>
-                    </div>
-                    <div className="card dash-list">
-                      {urgentTodos.map(renderTodoRow)}
-                    </div>
-                  </div>
-                )}
-                {normalTodos.length > 0 && (
-                  <div className="dash-group">
-                    <div className="dash-group-head">
-                      <span>近期进行中</span>
-                      <em>{normalTodos.length}</em>
-                    </div>
-                    <div className="card dash-list">
-                      {normalTodos.map(renderTodoRow)}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <Empty title="当前没有未完成待办" sub="去「进度」或「全部作业」看看历史记录吧。" icon="check" />
-            )
-          ) : section === 'works' ? (
-            works.length ? (
-              <div className="dash-stream">
-                {pendingWorks.length > 0 ? (
-                  <div className="dash-group">
-                    <div className="dash-group-head">
-                      <span>待提交作业</span>
-                      <em>{pendingWorks.length}</em>
-                    </div>
-                    <div className="card dash-list">
-                      {pendingWorks.map((w) => {
-                        const mins = parseLeftTimeMinutes(w.leftTime)
-                        const cd = formatCountdown(mins, w.leftTime)
-                        return (
-                          <button
-                            key={w.workId || `${w.courseId}-${w.title}`}
-                            type="button"
-                            className={`dash-row kind-work${cd?.level === 'urgent' ? ' urgent' : ''}`}
-                            onClick={() => props.onOpenItem(w.url, w.title)}
-                          >
-                            <span className="dash-row-copy">
-                              <b>{w.title}</b>
-                              <small>{courseName(w) || '学习通课程'}</small>
-                            </span>
-                            <span className={`dash-cd ${cd?.level || 'normal'}`}>
-                              {cd ? cd.short : (w.status || '待提交')}
-                            </span>
-                            <Icon name="arrow" className="arrow" />
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="card dash-note">暂无待提交作业，历史作业已折叠在下方。</div>
-                )}
-
-                {expiredWorks.length > 0 && (
-                  <div className="dash-fold-wrap">
-                    <button
-                      type="button"
-                      className="dash-fold-btn"
-                      onClick={() => toggleFold('expiredWorks')}
-                      aria-expanded={!!foldOpen.expiredWorks}
-                    >
-                      <span>已过期 / 无法提交作业 ({expiredWorks.length})</span>
-                      <span>{foldOpen.expiredWorks ? '收起' : '展开 ›'}</span>
-                    </button>
-                    {foldOpen.expiredWorks && (
-                      <div className="card dash-list muted-list">
-                        {expiredWorks.map((w) => (
-                          <button
-                            key={w.workId || `${w.courseId}-${w.title}`}
-                            type="button"
-                            className="dash-row kind-done"
-                            onClick={() => props.onOpenItem(w.url, w.title)}
-                          >
-                            <span className="dash-row-copy">
-                              <b>{w.title}</b>
-                              <small>{courseName(w) || '学习通课程'}</small>
-                            </span>
-                            <span className="dash-cd done">{w.status || '已过期'}</span>
-                            <Icon name="arrow" className="arrow" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {doneWorks.length > 0 && (
-                  <div className="dash-fold-wrap">
-                    <button
-                      type="button"
-                      className="dash-fold-btn"
-                      onClick={() => toggleFold('works')}
-                      aria-expanded={!!foldOpen.works}
-                    >
-                      <span>已提交 / 已完成作业 ({doneWorks.length})</span>
-                      <span>{foldOpen.works ? '收起' : '展开 ›'}</span>
-                    </button>
-                    {foldOpen.works && (
-                      <div className="card dash-list muted-list">
-                        {doneWorks.map((w) => (
-                          <button
-                            key={w.workId || `${w.courseId}-${w.title}`}
-                            type="button"
-                            className="dash-row kind-done"
-                            onClick={() => props.onOpenItem(w.url, w.title)}
-                          >
-                            <span className="dash-row-copy">
-                              <b>{w.title}</b>
-                              <small>{courseName(w) || '学习通课程'}</small>
-                            </span>
-                            <span className="dash-cd done">{w.status || '已提交'}</span>
-                            <Icon name="arrow" className="arrow" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <Empty title="暂无作业记录" sub="点击右上角刷新重新拉取学习通作业列表。" icon="book" />
-            )
-          ) : exams.length ? (
-            <div className="dash-stream">
-              {activeExams.length > 0 ? (
-                <div className="dash-group">
-                  <div className="dash-group-head urgent">
-                    <span>进行中考试</span>
-                    <em>{activeExams.length}</em>
-                  </div>
-                  <div className="card dash-list">
-                    {activeExams.map((ex) => {
-                      const mins = parseLeftTimeMinutes(ex.timeLeft)
-                      const cd = formatCountdown(mins, ex.timeLeft)
-                      return (
-                        <button
-                          key={ex.examId || `${ex.courseId}-${ex.title}`}
-                          type="button"
-                          className={`dash-row kind-exam${cd?.level === 'urgent' ? ' urgent' : ''}`}
-                          onClick={() => props.onOpenItem(ex.url, ex.title)}
-                        >
-                          <span className="dash-row-copy">
-                            <b>{ex.title}</b>
-                            <small>{courseName(ex) || '考试课程'}</small>
-                          </span>
-                          <span className={`dash-cd ${cd?.level || 'soon'}`}>
-                            {cd ? cd.short : (ex.status || '进行中')}
-                          </span>
-                          <Icon name="arrow" className="arrow" />
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="card dash-note">暂无进行中考试，历史考试已折叠在下方。</div>
-              )}
-
-              {doneExams.length > 0 && (
-                <div className="dash-fold-wrap">
-                  <button
-                    type="button"
-                    className="dash-fold-btn"
-                    onClick={() => toggleFold('exams')}
-                    aria-expanded={!!foldOpen.exams}
-                  >
-                    <span>已完成 / 已过期考试 ({doneExams.length})</span>
-                    <span>{foldOpen.exams ? '收起' : '展开 ›'}</span>
-                  </button>
-                  {foldOpen.exams && (
-                    <div className="card dash-list muted-list">
-                      {doneExams.map((ex) => (
-                        <button
-                          key={ex.examId || `${ex.courseId}-${ex.title}`}
-                          type="button"
-                          className="dash-row kind-done"
-                          onClick={() => props.onOpenItem(ex.url, ex.title)}
-                        >
-                          <span className="dash-row-copy">
-                            <b>{ex.title}</b>
-                            <small>{courseName(ex) || '考试课程'}</small>
-                          </span>
-                          <span className="dash-cd done">
-                            {ex.status || (ex.finished ? '已完成' : '已过期')}
-                          </span>
-                          <Icon name="arrow" className="arrow" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
-          ) : (
-            <Empty title="暂无考试记录" sub="点击右上角刷新重新拉取学习通考试列表。" icon="cap" />
           )}
 
-          <p className="footer-note">点击条目优先在应用内打开（自动复用超星登录态）· 右上角可进设置或学习通 App</p>
+          <p className="footer-note">点击左侧圆圈可手动标记完成 · 点击条目直达学习通提交页</p>
         </>
+      )}
+
+      {undoToast && (
+        <div className="dash-undo-toast" role="status" aria-live="polite">
+          <span>已标记完成「{undoToast.title}」</span>
+          <button type="button" onClick={undoManualDone}>撤销</button>
+        </div>
       )}
     </div>
   )

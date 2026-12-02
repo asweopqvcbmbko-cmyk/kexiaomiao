@@ -25,6 +25,13 @@ import { DormElecBinding } from './components/DormElecBinding'
 import { ImmersiveUpdateView } from './components/ImmersiveUpdateView'
 import { Onboarding } from './components/Onboarding'
 import { Dashboard, useChaoxingCourseData } from './pages/Dashboard'
+import {
+  CHAOXING_EXAM_SAFE_EVENT,
+  clearChaoxingDownloadHistory,
+  clearChaoxingManualDone,
+  readChaoxingExamSafeMode,
+  writeChaoxingExamSafeMode
+} from './android/lib/chaoxing'
 import { Schedule } from './pages/Schedule'
 import { Profile, type ProfileSubPage } from './pages/Profile'
 import { CardPage, ChargersPage, ExamPage, NoticesPage } from './pages/Subs'
@@ -999,10 +1006,12 @@ export default function App() {
         }
         const curDash = chaoxingDashRef.current
         const needChaoxing =
-          tabRef.current === 'dashboard' ||
-          Boolean(curDash?.error) ||
-          curDash?.recovery?.state === 'retryable' ||
-          (fromOnline && Boolean(curDash?.authRequired))
+          !examSafeModeRef.current && (
+            tabRef.current === 'dashboard' ||
+            Boolean(curDash?.error) ||
+            curDash?.recovery?.state === 'retryable' ||
+            (fromOnline && Boolean(curDash?.authRequired))
+          )
         if (needChaoxing) {
           void refreshChaoxingRef.current?.({ force: fromOnline })
         }
@@ -1209,9 +1218,31 @@ export default function App() {
   }, [])
 
   /* ---------------- 学习通仪表盘 ---------------- */
+  const [examSafeMode, setExamSafeMode] = useState(readChaoxingExamSafeMode)
+  const examSafeModeRef = useRef(examSafeMode)
+  examSafeModeRef.current = examSafeMode
+
+  useEffect(() => {
+    const syncExamSafe = () => setExamSafeMode(readChaoxingExamSafeMode())
+    window.addEventListener(CHAOXING_EXAM_SAFE_EVENT, syncExamSafe)
+    return () => window.removeEventListener(CHAOXING_EXAM_SAFE_EVENT, syncExamSafe)
+  }, [])
+
+  const toggleExamSafeMode = useCallback((next: boolean) => {
+    writeChaoxingExamSafeMode(next)
+    setExamSafeMode(next)
+    examSafeModeRef.current = next
+    toast(next ? '已开启考试安全模式，学习通同步与无感续登已暂停' : '已关闭考试安全模式，恢复学习通同步')
+  }, [toast])
+
   const refreshChaoxing = useCallback(async (opts?: { force?: boolean }) => {
     if (demoModeRef.current) {
       if (opts?.force) toast('当前为演示模式，登录学习通后可同步真实任务')
+      return
+    }
+    if (examSafeModeRef.current) {
+      setChaoxingReady(true)
+      if (opts?.force) toast('考试安全模式已开启，已暂停学习通同步')
       return
     }
     if (!supportsChaoxing() || chaoxingSigningIn.current) return
@@ -1287,16 +1318,24 @@ export default function App() {
     setChaoxingLoading(false)
     setChaoxingReady(false)
     resetChaoxingCourses()
-    if (!demoModeRef.current) setChaoxingDash(null)
+    if (!demoModeRef.current) {
+      setChaoxingDash(null)
+      clearChaoxingManualDone()
+      clearChaoxingDownloadHistory()
+    }
   }
 
-  const openChaoxingItem = useCallback((url: string, title: string) => {
+  const openChaoxingItem = useCallback((url: string, title: string, downloadSubDir?: string) => {
     if (demoModeRef.current) {
       toast('演示模式示例条目，登录学习通后可直接打开原任务页')
       return
     }
+    if (examSafeModeRef.current) {
+      toast('考试安全模式已开启，请先关闭或点击右上角打开学习通 App')
+      return
+    }
     if (!url) return
-    void data.openInApp(url, title || '学习通任务')
+    void data.openInApp(url, title || '学习通任务', downloadSubDir)
   }, [toast])
 
   const launchChaoxingApp = useCallback(async () => {
@@ -1614,9 +1653,12 @@ export default function App() {
     if (modal.kind === 'notice') {
       const n = modal.item
       const body = noticeBodyState.body
+      const originalUrl = body?.sourceUrl || n.url
+      const useInAppNotice =
+        isNativePlatform() &&
+        (n.source === 'jwc' || /(?:-haust-edu-cn-s|webvpn|jwc)\.haust\.edu\.cn/i.test(originalUrl || ''))
       const openOriginalInApp = () => {
-        const url = body?.sourceUrl || n.url
-        if (url) void data.openInApp(url, '教务处通知原文')
+        if (originalUrl) void data.openInApp(originalUrl, n.source === 'jwc' ? '教务处通知原文' : '通知原文')
       }
       return (
         <Modal title="通知正文" onClose={() => { noticeRequestId.current += 1; setModal(null) }}>
@@ -1655,7 +1697,9 @@ export default function App() {
                   <button
                     className="link"
                     style={{ textAlign: 'right' }}
-                    onClick={() => void (n.source === 'jwc' ? data.openInApp(att.url, att.name || '附件') : data.openExternal(att.url))}
+                    onClick={() => void ((useInAppNotice || /(?:-haust-edu-cn-s|webvpn|jwc)\.haust\.edu\.cn/i.test(att.url || ''))
+                      ? data.openInApp(att.url, att.name || '附件')
+                      : data.openExternal(att.url))}
                   >
                     {att.name || '下载附件'}
                   </button>
@@ -1674,11 +1718,13 @@ export default function App() {
           ) : body?.failure === 'network' ? (
             <button className="primary" onClick={() => void openNotice(n)}>重新加载</button>
           ) : body?.failure === 'parse' ? (
-            <button className="primary" onClick={n.source === 'jwc' ? openOriginalInApp : () => { if (n.url) void data.openExternal(n.url) }}>
-              {n.source === 'jwc' ? '在应用内打开原文' : '打开原文'}
+            <button className="primary" onClick={useInAppNotice ? openOriginalInApp : () => { if (originalUrl) void data.openExternal(originalUrl) }}>
+              {useInAppNotice ? '在应用内打开原文' : '打开原文'}
             </button>
           ) : (
-            <button className="primary" onClick={() => { if (n.url) void data.openExternal(n.url) }}>打开原文</button>
+            <button className="primary" onClick={useInAppNotice ? openOriginalInApp : () => { if (originalUrl) void data.openExternal(originalUrl) }}>
+              {useInAppNotice ? '在应用内打开原文' : '打开原文'}
+            </button>
           )}
         </Modal>
       )
@@ -1919,10 +1965,14 @@ export default function App() {
       return (
         <Dashboard
           dashboard={chaoxingDash}
-          loading={chaoxingLoading || (!demoMode && supportsChaoxing() && !chaoxingReady)}
+          loading={chaoxingLoading || (!demoMode && !examSafeMode && supportsChaoxing() && !chaoxingReady)}
           courseData={chaoxingCourseData}
+          timetableCourseNames={table?.courses?.map((c) => c.name) || []}
           demoMode={demoMode}
           supported={supportsChaoxing()}
+          examSafeMode={examSafeMode}
+          onToggleExamSafeMode={toggleExamSafeMode}
+          onToast={toast}
           onRefresh={() => void refreshChaoxing({ force: true })}
           onLogin={() => void loginChaoxing()}
           onLogout={() => setModal({ kind: 'logoutChaoxing' })}

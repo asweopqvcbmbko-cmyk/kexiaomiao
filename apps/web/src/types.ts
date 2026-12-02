@@ -43,6 +43,7 @@ export type ChaoxingCourse = {
 
 export type ChaoxingActivity = {
   activeId: string
+  activeType?: string
   title: string
   type: string
   status: string
@@ -70,6 +71,7 @@ export type ChaoxingSettings = {
   ignoredCourses: string[]
   autoLoadActivities: boolean
   autoLoadProgress: boolean
+  hideNonTaskActivities?: boolean
 }
 
 export type ChaoxingRecoveryState = 'recovering' | 'retryable' | 'no_credential' | 'risk_required' | 'manual_required'
@@ -91,6 +93,53 @@ type ChaoxingCourseResult = {
 
 export type ChaoxingActivitiesResult = ChaoxingCourseResult & { activities: ChaoxingActivity[] }
 export type ChaoxingProgressResult = ChaoxingCourseResult & { progress: ChaoxingCourseProgress[] }
+
+export type ChaoxingCourseMaterialItem = {
+  dataId: string
+  objectId?: string
+  name: string
+  kind: 'folder' | 'file'
+  ext?: string
+  sizeText?: string
+  dateText?: string
+  folderEnc?: string
+  previewUrl?: string
+  downloadUrl?: string
+}
+
+export type ChaoxingCourseMaterialsResult = {
+  loggedIn: boolean
+  authRequired?: boolean
+  recovery?: ChaoxingRecoveryInfo
+  courseId: string
+  clazzId: string
+  folderId: string
+  items: ChaoxingCourseMaterialItem[]
+  fetchedAt: string
+  error?: 'network' | 'parse'
+}
+
+export type CourseFileDownloadResult = {
+  ok: boolean
+  uri?: string
+  fileName?: string
+  size?: number
+  mimeType?: string
+  path?: string
+  fallbackPreview?: boolean
+  message?: string
+}
+
+export type ChaoxingDownloadRecord = {
+  id: string
+  fileName: string
+  courseName: string
+  size: number
+  uri: string
+  mimeType?: string
+  path?: string
+  savedAt: number
+}
 
 export type ChaoxingDashboard = {
   loggedIn: boolean

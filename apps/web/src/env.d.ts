@@ -7,6 +7,18 @@ declare global {
       chaoxingDashboard?: () => Promise<import('./types').ChaoxingDashboard>
       chaoxingActivities?: (ignoredCourses?: string[]) => Promise<import('./types').ChaoxingActivitiesResult>
       chaoxingProgress?: (ignoredCourses?: string[]) => Promise<import('./types').ChaoxingProgressResult>
+      chaoxingCourses?: () => Promise<{ loggedIn: boolean; authRequired?: boolean; courses: import('./types').ChaoxingCourse[]; error?: string }>
+      chaoxingCourseMaterials?: (
+        course: Pick<import('./types').ChaoxingCourse, 'courseId' | 'clazzId' | 'cpi' | 'enc'>,
+        folderId?: string,
+        folderEnc?: string
+      ) => Promise<import('./types').ChaoxingCourseMaterialsResult>
+      downloadChaoxingMaterial?: (
+        course: Pick<import('./types').ChaoxingCourse, 'courseId' | 'clazzId' | 'cpi' | 'courseName'>,
+        item: Pick<import('./types').ChaoxingCourseMaterialItem, 'dataId' | 'objectId' | 'name' | 'downloadUrl'>,
+        onProgress?: (pct: number) => void
+      ) => Promise<import('./types').CourseFileDownloadResult>
+      openDownloadedFile?: (uri: string, mimeType?: string) => Promise<{ opened: boolean; message?: string }>
       chaoxingCourseCache?: () => {
         activities: import('./types').ChaoxingActivitiesResult | null
         progress: import('./types').ChaoxingProgressResult | null
@@ -32,7 +44,7 @@ declare global {
         session: import('./types').SessionStatus | null
       }>
       openExternal: (url: string) => Promise<boolean>
-      openInApp?: (url: string, title?: string) => Promise<boolean>
+      openInApp?: (url: string, title?: string, downloadSubDir?: string) => Promise<boolean>
       launchApp?: (packageName: string) => Promise<{ launched: boolean; installed: boolean }>
       credStatus: () => Promise<{ saved: boolean; username: string; encryptionAvailable: boolean }>
       credSave?: (username: string, password: string) => Promise<boolean>

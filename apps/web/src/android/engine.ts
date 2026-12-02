@@ -10,10 +10,22 @@ type Plugin = {
   eval(o: { js: string }): Promise<{ value: any }>
   evalOverlay(o: { js: string }): Promise<{ value: any }>
   currentUrl(): Promise<{ url: string }>
-  open(o: { url: string; title?: string; silent?: boolean; desktopUa?: boolean }): Promise<{ shown: boolean }>
+  open(o: { url: string; title?: string; silent?: boolean; desktopUa?: boolean; downloadSubDir?: string }): Promise<{ shown: boolean }>
   reveal(o?: { title?: string }): Promise<{ revealed: boolean }>
   conceal(): Promise<{ concealed: boolean }>
   saveImageToGallery(o: { dataUrl: string; filename?: string }): Promise<{ saved: boolean; message?: string }>
+  downloadCourseFile(o: {
+    url: string
+    fileName: string
+    subDir?: string
+    referer?: string
+    downloadId?: string
+  }): Promise<import('../types').CourseFileDownloadResult>
+  openDownloadedFile(o: { uri: string; mimeType?: string }): Promise<{ opened: boolean; message?: string }>
+  addListener?(
+    eventName: 'courseFileProgress' | 'courseDownloadSaved',
+    cb: (data: any) => void
+  ): Promise<{ remove: () => Promise<void> }>
   close(o?: { successMessage?: string }): Promise<{ closed: boolean; url: string }>
   isOpen(): Promise<{ open: boolean }>
   cookies(o: { url: string }): Promise<{ cookies: string }>

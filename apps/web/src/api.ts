@@ -116,11 +116,32 @@ export const data = {
     guard(async () => await haust()?.chaoxingActivities?.(ignoredCourses) ?? null, null),
   chaoxingProgress: (ignoredCourses?: string[]) =>
     guard(async () => await haust()?.chaoxingProgress?.(ignoredCourses) ?? null, null),
+  chaoxingCourses: () =>
+    guard(async () => await haust()?.chaoxingCourses?.() ?? null, null),
+  chaoxingCourseMaterials: (
+    course: Pick<import('./types').ChaoxingCourse, 'courseId' | 'clazzId' | 'cpi' | 'enc'>,
+    folderId?: string,
+    folderEnc?: string
+  ) => guard(async () => await haust()?.chaoxingCourseMaterials?.(course, folderId, folderEnc) ?? null, null),
+  downloadChaoxingMaterial: (
+    course: Pick<import('./types').ChaoxingCourse, 'courseId' | 'clazzId' | 'cpi' | 'courseName'>,
+    item: Pick<import('./types').ChaoxingCourseMaterialItem, 'dataId' | 'objectId' | 'name' | 'downloadUrl'>,
+    onProgress?: (pct: number) => void
+  ) => guard<import('./types').CourseFileDownloadResult>(
+    async () => await haust()?.downloadChaoxingMaterial?.(course, item, onProgress)
+      ?? { ok: false, fallbackPreview: true, message: '当前客户端暂不支持直接下载课程资料' },
+    { ok: false, fallbackPreview: true, message: '资料下载失败，请重试' }
+  ),
+  openDownloadedFile: (uri: string, mimeType?: string) => guard<{ opened: boolean; message?: string }>(
+    async () => await haust()?.openDownloadedFile?.(uri, mimeType) ?? { opened: false, message: '当前客户端不支持打开本地文件' },
+    { opened: false, message: '无法打开文件' }
+  ),
   chaoxingCourseCache: () => haust()?.chaoxingCourseCache?.(),
   credStatus: () => guard<{ saved: boolean; username: string; encryptionAvailable: boolean } | null>(haust()?.credStatus, null),
 
   openExternal: (url: string) => guard<boolean>(() => (haust()?.openExternal && url ? (haust() as Haust).openExternal!(url) : Promise.resolve(false)), false),
-  openInApp: (url: string, title = '通知原文') => guard<boolean>(() => (haust()?.openInApp && url ? (haust() as Haust).openInApp!(url, title) : Promise.resolve(false)), false),
+  openInApp: (url: string, title = '通知原文', downloadSubDir?: string) =>
+    guard<boolean>(() => (haust()?.openInApp && url ? (haust() as Haust).openInApp!(url, title, downloadSubDir) : Promise.resolve(false)), false),
   launchApp: (packageName: string) =>
     guard<{ launched: boolean; installed: boolean }>(
       () => (haust()?.launchApp && packageName ? (haust() as Haust).launchApp!(packageName) : Promise.resolve({ launched: false, installed: false })),

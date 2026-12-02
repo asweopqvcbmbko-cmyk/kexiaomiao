@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.Manifest;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -20,6 +21,8 @@ import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.webkit.CookieManager;
+import android.webkit.MimeTypeMap;
+import android.webkit.URLUtil;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -29,7 +32,9 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -40,6 +45,7 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -48,6 +54,8 @@ import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -55,6 +63,7 @@ import java.net.CookieHandler;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
@@ -63,6 +72,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -102,6 +112,11 @@ public class SchoolBrowserPlugin extends Plugin {
     private String overlayUrl = "";
     private LinearLayout overlay;
     private LinearLayout overlayBar;
+    private LinearLayout overlayDlWrap;
+    private TextView overlayDlLabel;
+    private Button overlayDlOpenBtn;
+    private ProgressBar overlayDlBar;
+    private Runnable overlayDlHideTask;
     private TextView overlayTitleView;
     private WebView overlayView;
     private Runnable overlayFlusher;
@@ -184,6 +199,7 @@ public class SchoolBrowserPlugin extends Plugin {
     public void open(PluginCall call) {
         String url = call.getString("url");
         String title = call.getString("title", "登录");
+        String downloadSubDir = call.getString("downloadSubDir", "");
         boolean silent = call.getBoolean("silent", false);
         boolean desktopUa = call.getBoolean("desktopUa", false);
         if (url == null || url.isEmpty()) {
@@ -219,10 +235,19 @@ public class SchoolBrowserPlugin extends Plugin {
                 done.setText(silent ? "取消" : "完成");
                 done.setOnClickListener(v -> closeOverlayAnimated(null, null));
 
+                WebView wv = buildWebView();
+                if (!silent) {
+                    Button back = new Button(getContext());
+                    back.setText("‹ 返回");
+                    back.setOnClickListener(v -> {
+                        if (wv.canGoBack()) wv.goBack();
+                        else closeOverlayAnimated(null, null);
+                    });
+                    bar.addView(back);
+                }
                 bar.addView(tv);
                 bar.addView(done);
 
-                WebView wv = buildWebView();
                 wv.setBackgroundColor(Color.WHITE);
                 wv.setFocusable(true);
                 wv.setFocusableInTouchMode(true);
@@ -231,6 +256,9 @@ public class SchoolBrowserPlugin extends Plugin {
                 wv.getSettings().setUserAgentString(desktopUa ? UA : null);
                 wv.getSettings().setUseWideViewPort(true);
                 wv.getSettings().setLoadWithOverviewMode(true);
+                wv.getSettings().setSupportZoom(true);
+                wv.getSettings().setBuiltInZoomControls(true);
+                wv.getSettings().setDisplayZoomControls(false);
                 wv.setWebViewClient(new WebViewClient() {
                     @Override
                     public void onPageStarted(WebView view, String u, Bitmap f) {
@@ -278,10 +306,56 @@ public class SchoolBrowserPlugin extends Plugin {
                         return !isHttpOrHttps(req);
                     }
                 });
+                final String subDirForOverlay = downloadSubDir != null ? downloadSubDir : "";
+                wv.setDownloadListener((downloadUrl, userAgent, contentDisposition, mimetype, contentLength) -> {
+                    if (downloadUrl == null || downloadUrl.trim().isEmpty()) return;
+                    String guessed = parseDispositionFileName(contentDisposition);
+                    if (guessed.isEmpty()) {
+                        guessed = URLUtil.guessFileName(downloadUrl, contentDisposition, mimetype);
+                    }
+                    final String fileName = sanitizePathSegment(guessed, "download-" + System.currentTimeMillis(), 100);
+                    final String refererUrl = overlayUrl != null && !overlayUrl.isEmpty()
+                            ? overlayUrl
+                            : "https://mooc2-ans.chaoxing.com/";
+                    startOverlayFileDownload(downloadUrl, fileName, subDirForOverlay, refererUrl, userAgent, mimetype);
+                });
                 overlayUrl = url;
                 wv.loadUrl(url);
 
                 root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                LinearLayout dlWrap = new LinearLayout(getContext());
+                dlWrap.setOrientation(LinearLayout.VERTICAL);
+                dlWrap.setBackgroundColor(Color.parseColor("#EEF2FF"));
+                dlWrap.setPadding(dp(14), dp(8), dp(12), dp(8));
+                dlWrap.setVisibility(View.GONE);
+
+                LinearLayout dlRow = new LinearLayout(getContext());
+                dlRow.setOrientation(LinearLayout.HORIZONTAL);
+                dlRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+                TextView dlLabel = new TextView(getContext());
+                dlLabel.setTextColor(Color.parseColor("#1E293B"));
+                dlLabel.setTextSize(12.5f);
+                dlLabel.setSingleLine(true);
+                dlLabel.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                dlRow.addView(dlLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                Button dlOpen = new Button(getContext());
+                dlOpen.setText("打开");
+                dlOpen.setTextSize(12f);
+                dlOpen.setVisibility(View.GONE);
+                dlRow.addView(dlOpen, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+
+                ProgressBar dlBar = new ProgressBar(getContext(), null, android.R.attr.progressBarStyleHorizontal);
+                dlBar.setMax(100);
+                dlBar.setProgress(0);
+                LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
+                barLp.topMargin = dp(6);
+
+                dlWrap.addView(dlRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                dlWrap.addView(dlBar, barLp);
+                root.addView(dlWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 root.addView(wv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
                 root.setAlpha(0f);
@@ -292,6 +366,10 @@ public class SchoolBrowserPlugin extends Plugin {
                 ViewCompat.requestApplyInsets(root);
                 overlay = root;
                 overlayBar = bar;
+                overlayDlWrap = dlWrap;
+                overlayDlLabel = dlLabel;
+                overlayDlOpenBtn = dlOpen;
+                overlayDlBar = dlBar;
                 overlayTitleView = tv;
                 overlayView = wv;
                 overlayClosing = false;
@@ -500,6 +578,14 @@ public class SchoolBrowserPlugin extends Plugin {
             main.removeCallbacks(overlayFlusher);
             overlayFlusher = null;
         }
+        if (overlayDlHideTask != null) {
+            main.removeCallbacks(overlayDlHideTask);
+            overlayDlHideTask = null;
+        }
+        overlayDlWrap = null;
+        overlayDlLabel = null;
+        overlayDlOpenBtn = null;
+        overlayDlBar = null;
         if (overlayView != null) {
             overlayView.stopLoading();
             overlayView.setWebViewClient(null);
@@ -602,6 +688,489 @@ public class SchoolBrowserPlugin extends Plugin {
                 }
                 galleryResult(call, false, "无法保存图片到相册");
             }
+        });
+    }
+
+    @PluginMethod
+    public void downloadCourseFile(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && getPermissionState("legacyGallery") != PermissionState.GRANTED) {
+            requestPermissionForAlias("legacyGallery", call, "courseDownloadPermissionResult");
+            return;
+        }
+        performCourseFileDownload(call);
+    }
+
+    @PermissionCallback
+    private void courseDownloadPermissionResult(PluginCall call) {
+        if (getPermissionState("legacyGallery") == PermissionState.GRANTED) {
+            performCourseFileDownload(call);
+        } else {
+            courseDownloadFail(call, false, "未获得存储写入权限");
+        }
+    }
+
+    private void courseDownloadFail(PluginCall call, boolean fallbackPreview, String message) {
+        JSObject ret = new JSObject();
+        ret.put("ok", false);
+        ret.put("fallbackPreview", fallbackPreview);
+        ret.put("message", message);
+        call.resolve(ret);
+    }
+
+    private static boolean isAllowedCourseDownloadHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.equals("chaoxing.com") || h.endsWith(".chaoxing.com")
+                || h.equals("cldisk.com") || h.endsWith(".cldisk.com")
+                || h.equals("haust.edu.cn") || h.endsWith(".haust.edu.cn");
+    }
+
+    private static String formatByteSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private void updateOverlayDownloadUi(String text, int percent, boolean indeterminate, boolean done, Uri openUri, String openMime) {
+        main.post(() -> {
+            if (overlayDlWrap == null || overlayDlLabel == null || overlayDlBar == null || overlayDlOpenBtn == null) return;
+            if (overlayDlHideTask != null) {
+                main.removeCallbacks(overlayDlHideTask);
+                overlayDlHideTask = null;
+            }
+            overlayDlWrap.setVisibility(View.VISIBLE);
+            overlayDlWrap.setBackgroundColor(Color.parseColor(done ? "#ECFDF5" : "#EEF2FF"));
+            overlayDlLabel.setText(text);
+            overlayDlLabel.setTextColor(Color.parseColor(done ? "#065F46" : "#1E293B"));
+            if (done) {
+                overlayDlBar.setVisibility(View.GONE);
+                if (openUri != null) {
+                    overlayDlOpenBtn.setVisibility(View.VISIBLE);
+                    overlayDlOpenBtn.setOnClickListener(v -> {
+                        try {
+                            Intent intent = new Intent(Intent.ACTION_VIEW);
+                            intent.setDataAndType(openUri, openMime != null ? openMime : "*/*");
+                            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            getActivity().startActivity(Intent.createChooser(intent, "选择应用打开资料"));
+                        } catch (Exception e) {
+                            showNativeToast("未找到可打开此类型文件的应用");
+                        }
+                    });
+                } else {
+                    overlayDlOpenBtn.setVisibility(View.GONE);
+                }
+                overlayDlHideTask = () -> {
+                    if (overlayDlWrap != null) overlayDlWrap.setVisibility(View.GONE);
+                };
+                main.postDelayed(overlayDlHideTask, 6500);
+            } else {
+                overlayDlOpenBtn.setVisibility(View.GONE);
+                overlayDlBar.setVisibility(View.VISIBLE);
+                overlayDlBar.setIndeterminate(indeterminate);
+                if (!indeterminate) overlayDlBar.setProgress(Math.max(0, Math.min(100, percent)));
+            }
+        });
+    }
+
+    private void showNativeToast(String message) {
+        if (getActivity() == null || message == null || message.isEmpty()) return;
+        getActivity().runOnUiThread(() -> Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show());
+    }
+
+    private void startOverlayFileDownload(
+            String rawUrl,
+            String requestedName,
+            String subDir,
+            String referer,
+            String userAgent,
+            String fallbackMime
+    ) {
+        updateOverlayDownloadUi("准备下载：" + requestedName, 0, true, false, null, null);
+        getBridge().execute(() -> {
+            HttpURLConnection conn = null;
+            Uri insertedUri = null;
+            ContentResolver resolver = getContext().getContentResolver();
+            try {
+                String currentUrl = rawUrl.trim();
+                int redirects = 0;
+                while (true) {
+                    URL u = new URL(currentUrl);
+                    String proto = u.getProtocol().toLowerCase(Locale.ROOT);
+                    if ((!proto.equals("https") && !proto.equals("http")) || !isAllowedCourseDownloadHost(u.getHost())) {
+                        updateOverlayDownloadUi("下载失败：链接不在安全域名内", 0, false, true, null, null);
+                        return;
+                    }
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent",
+                            (userAgent != null && !userAgent.isEmpty()) ? userAgent : UA);
+                    String hopReferer = u.getHost().toLowerCase(Locale.ROOT).endsWith("cldisk.com")
+                            ? "https://pan-yz.chaoxing.com/"
+                            : referer;
+                    if (hopReferer != null && !hopReferer.isEmpty()) {
+                        conn.setRequestProperty("Referer", hopReferer);
+                    }
+                    String cookie = CookieManager.getInstance().getCookie(currentUrl);
+                    if (cookie != null && !cookie.isEmpty()) {
+                        conn.setRequestProperty("Cookie", cookie);
+                    }
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (loc == null || loc.isEmpty() || ++redirects > 6) {
+                            updateOverlayDownloadUi("下载跳转异常，请重试", 0, false, true, null, null);
+                            return;
+                        }
+                        currentUrl = new URL(u, loc).toString();
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        updateOverlayDownloadUi("下载失败（HTTP " + code + "）", 0, false, true, null, null);
+                        return;
+                    }
+                    break;
+                }
+
+                String contentType = conn.getContentType();
+                String disposition = conn.getHeaderField("Content-Disposition");
+                String serverName = parseDispositionFileName(disposition);
+                String finalName = requestedName;
+                if (!serverName.isEmpty() && (!finalName.contains(".") || finalName.startsWith("download-") || finalName.endsWith(".bin"))) {
+                    finalName = serverName;
+                }
+                finalName = sanitizePathSegment(finalName, "course-file-" + System.currentTimeMillis(), 100);
+                String mime = resolveMimeType(finalName, contentType != null ? contentType : fallbackMime);
+                long totalBytes = conn.getContentLengthLong();
+                String safeCourseDir = sanitizePathSegment(subDir, "", 48);
+                String relPath = safeCourseDir.isEmpty()
+                        ? Environment.DIRECTORY_DOWNLOADS + "/科小喵"
+                        : Environment.DIRECTORY_DOWNLOADS + "/科小喵/" + safeCourseDir;
+
+                OutputStream out;
+                Uri resultUri;
+                String displayPath;
+                boolean scoped = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+                if (scoped) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, finalName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, relPath);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    insertedUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (insertedUri == null) throw new IOException("无法创建下载文件");
+                    out = resolver.openOutputStream(insertedUri);
+                    if (out == null) throw new IOException("无法打开写入流");
+                    resultUri = insertedUri;
+                    displayPath = relPath + "/" + finalName;
+                } else {
+                    File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    File dir = safeCourseDir.isEmpty() ? new File(baseDir, "科小喵") : new File(new File(baseDir, "科小喵"), safeCourseDir);
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+                    File outFile = new File(dir, finalName);
+                    out = new FileOutputStream(outFile);
+                    resultUri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", outFile);
+                    displayPath = outFile.getAbsolutePath();
+                }
+
+                long downloaded = 0;
+                long lastEmit = 0;
+                byte[] buf = new byte[16 * 1024];
+                try (InputStream in = conn.getInputStream(); OutputStream output = out) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        output.write(buf, 0, n);
+                        downloaded += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit >= 150) {
+                            lastEmit = now;
+                            if (totalBytes > 0) {
+                                int pct = (int) Math.min(100, Math.round(downloaded * 100.0 / totalBytes));
+                                updateOverlayDownloadUi(
+                                        "正在下载 " + finalName + " · " + pct + "% (" + formatByteSize(downloaded) + "/" + formatByteSize(totalBytes) + ")",
+                                        pct, false, false, null, null);
+                            } else {
+                                updateOverlayDownloadUi(
+                                        "正在下载 " + finalName + " (" + formatByteSize(downloaded) + ")",
+                                        0, true, false, null, null);
+                            }
+                        }
+                    }
+                    output.flush();
+                }
+
+                if (scoped && insertedUri != null) {
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Downloads.IS_PENDING, 0);
+                    resolver.update(insertedUri, done, null, null);
+                }
+
+                updateOverlayDownloadUi("✓ 已保存：" + finalName + " (" + formatByteSize(downloaded) + ")", 100, false, true, resultUri, mime);
+
+                JSObject savedEvent = new JSObject();
+                savedEvent.put("fileName", finalName);
+                savedEvent.put("courseName", safeCourseDir);
+                savedEvent.put("size", downloaded);
+                savedEvent.put("uri", resultUri.toString());
+                savedEvent.put("mimeType", mime);
+                savedEvent.put("path", displayPath);
+                savedEvent.put("savedAt", System.currentTimeMillis());
+                notifyListeners("courseDownloadSaved", savedEvent);
+            } catch (Exception e) {
+                if (insertedUri != null) {
+                    try { resolver.delete(insertedUri, null, null); } catch (RuntimeException ignored) {}
+                }
+                updateOverlayDownloadUi("下载失败：" + (e.getMessage() != null ? e.getMessage() : "网络异常"), 0, false, true, null, null);
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private static String sanitizePathSegment(String raw, String fallback, int maxLen) {
+        String s = raw == null ? "" : raw.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        while (s.startsWith(".")) s = s.substring(1).trim();
+        if (s.isEmpty()) s = fallback;
+        if (s.length() > maxLen) s = s.substring(0, maxLen).trim();
+        return s.isEmpty() ? fallback : s;
+    }
+
+    private static String parseDispositionFileName(String disposition) {
+        if (disposition == null || disposition.isEmpty()) return "";
+        try {
+            int star = disposition.toLowerCase(Locale.ROOT).indexOf("filename*=");
+            if (star >= 0) {
+                String part = disposition.substring(star + 10).trim();
+                int semi = part.indexOf(';');
+                if (semi >= 0) part = part.substring(0, semi).trim();
+                part = part.replace("\"", "");
+                int q = part.indexOf("''");
+                if (q >= 0) part = part.substring(q + 2);
+                return URLDecoder.decode(part, "UTF-8").trim();
+            }
+            int idx = disposition.toLowerCase(Locale.ROOT).indexOf("filename=");
+            if (idx >= 0) {
+                String part = disposition.substring(idx + 9).trim();
+                int semi = part.indexOf(';');
+                if (semi >= 0) part = part.substring(0, semi).trim();
+                part = part.replace("\"", "").trim();
+                if (part.contains("%")) {
+                    try { return URLDecoder.decode(part, "UTF-8").trim(); } catch (Exception ignored) {}
+                }
+                return part;
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private static String resolveMimeType(String fileName, String headerContentType) {
+        String ext = "";
+        int dot = fileName.lastIndexOf('.');
+        if (dot > 0 && dot < fileName.length() - 1) {
+            ext = fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+        }
+        if (!ext.isEmpty()) {
+            String mapped = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            if (mapped != null && !mapped.isEmpty()) return mapped;
+        }
+        if (headerContentType != null) {
+            String clean = headerContentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+            if (!clean.isEmpty() && !clean.equals("application/octet-stream")) return clean;
+        }
+        return "application/octet-stream";
+    }
+
+    private void emitCourseDownloadProgress(String downloadId, long downloaded, long total) {
+        JSObject data = new JSObject();
+        data.put("downloadId", downloadId);
+        data.put("downloadedBytes", downloaded);
+        data.put("totalBytes", total);
+        int pct = total > 0 ? (int) Math.min(100, Math.round(downloaded * 100.0 / total)) : -1;
+        data.put("percent", pct);
+        notifyListeners("courseFileProgress", data);
+    }
+
+    private void performCourseFileDownload(PluginCall call) {
+        final String rawUrl = call.getString("url", "");
+        final String requestedName = call.getString("fileName", "");
+        final String subDir = call.getString("subDir", "");
+        final String referer = call.getString("referer", "https://mooc2-ans.chaoxing.com/");
+        final String downloadId = call.getString("downloadId", String.valueOf(System.currentTimeMillis()));
+
+        getBridge().execute(() -> {
+            HttpURLConnection conn = null;
+            Uri insertedUri = null;
+            ContentResolver resolver = getContext().getContentResolver();
+            try {
+                String currentUrl = rawUrl == null ? "" : rawUrl.trim();
+                if (currentUrl.isEmpty()) {
+                    courseDownloadFail(call, true, "缺少下载地址");
+                    return;
+                }
+                int redirects = 0;
+                while (true) {
+                    URL u = new URL(currentUrl);
+                    String proto = u.getProtocol().toLowerCase(Locale.ROOT);
+                    if ((!proto.equals("https") && !proto.equals("http")) || !isAllowedCourseDownloadHost(u.getHost())) {
+                        courseDownloadFail(call, true, "下载地址不在学习通安全域名内");
+                        return;
+                    }
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent",
+                            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+                    if (referer != null && !referer.isEmpty()) {
+                        conn.setRequestProperty("Referer", referer);
+                    }
+                    String cookie = CookieManager.getInstance().getCookie(currentUrl);
+                    if (cookie != null && !cookie.isEmpty()) {
+                        conn.setRequestProperty("Cookie", cookie);
+                    }
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (loc == null || loc.isEmpty() || ++redirects > 6) {
+                            courseDownloadFail(call, true, "下载跳转异常，请尝试应用内预览");
+                            return;
+                        }
+                        currentUrl = new URL(u, loc).toString();
+                        continue;
+                    }
+                    if (code == 401 || code == 403) {
+                        courseDownloadFail(call, true, "该资料限制下载或登录已过期，可点「预览」查看");
+                        return;
+                    }
+                    if (code < 200 || code >= 300) {
+                        courseDownloadFail(call, true, "下载失败（HTTP " + code + "）");
+                        return;
+                    }
+                    break;
+                }
+
+                String contentType = conn.getContentType();
+                String disposition = conn.getHeaderField("Content-Disposition");
+                String serverName = parseDispositionFileName(disposition);
+                String finalName = requestedName != null && !requestedName.trim().isEmpty() ? requestedName.trim() : serverName;
+                if (!finalName.contains(".") && serverName.contains(".")) {
+                    finalName = serverName;
+                }
+                finalName = sanitizePathSegment(finalName, "course-file-" + System.currentTimeMillis(), 100);
+                String lowerType = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
+                if (lowerType.startsWith("text/html") && !finalName.toLowerCase(Locale.ROOT).endsWith(".html")
+                        && !finalName.toLowerCase(Locale.ROOT).endsWith(".htm")) {
+                    courseDownloadFail(call, true, "该资料暂不支持直链下载，请点「预览」在应用内查看");
+                    return;
+                }
+
+                String mime = resolveMimeType(finalName, contentType);
+                long totalBytes = conn.getContentLengthLong();
+                String safeCourseDir = sanitizePathSegment(subDir, "", 48);
+                String relPath = safeCourseDir.isEmpty()
+                        ? Environment.DIRECTORY_DOWNLOADS + "/科小喵"
+                        : Environment.DIRECTORY_DOWNLOADS + "/科小喵/" + safeCourseDir;
+
+                OutputStream out;
+                String displayPath;
+                Uri resultUri;
+                boolean scoped = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+                if (scoped) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, finalName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, relPath);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    insertedUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (insertedUri == null) throw new IOException("无法创建下载文件");
+                    out = resolver.openOutputStream(insertedUri);
+                    if (out == null) throw new IOException("无法打开写入流");
+                    resultUri = insertedUri;
+                    displayPath = relPath + "/" + finalName;
+                } else {
+                    File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    File dir = safeCourseDir.isEmpty() ? new File(baseDir, "科小喵") : new File(new File(baseDir, "科小喵"), safeCourseDir);
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+                    File outFile = new File(dir, finalName);
+                    out = new FileOutputStream(outFile);
+                    resultUri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", outFile);
+                    displayPath = outFile.getAbsolutePath();
+                }
+
+                long downloaded = 0;
+                long lastEmit = 0;
+                byte[] buf = new byte[16 * 1024];
+                try (InputStream in = conn.getInputStream(); OutputStream output = out) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        output.write(buf, 0, n);
+                        downloaded += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit >= 160) {
+                            lastEmit = now;
+                            emitCourseDownloadProgress(downloadId, downloaded, totalBytes);
+                        }
+                    }
+                    output.flush();
+                }
+
+                if (scoped && insertedUri != null) {
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Downloads.IS_PENDING, 0);
+                    resolver.update(insertedUri, done, null, null);
+                }
+                emitCourseDownloadProgress(downloadId, downloaded, totalBytes > 0 ? totalBytes : downloaded);
+
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("uri", resultUri.toString());
+                ret.put("fileName", finalName);
+                ret.put("size", downloaded);
+                ret.put("mimeType", mime);
+                ret.put("path", displayPath);
+                call.resolve(ret);
+            } catch (Exception e) {
+                if (insertedUri != null) {
+                    try { resolver.delete(insertedUri, null, null); } catch (RuntimeException ignored) {}
+                }
+                courseDownloadFail(call, true, "下载失败：" + (e.getMessage() != null ? e.getMessage() : "网络异常"));
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void openDownloadedFile(PluginCall call) {
+        String uriStr = call.getString("uri", "");
+        String mime = call.getString("mimeType", "*/*");
+        if (uriStr == null || uriStr.trim().isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("opened", false);
+            ret.put("message", "文件地址无效");
+            call.resolve(ret);
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            JSObject ret = new JSObject();
+            try {
+                Uri uri = Uri.parse(uriStr);
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setDataAndType(uri, (mime == null || mime.isEmpty()) ? "*/*" : mime);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                getActivity().startActivity(Intent.createChooser(intent, "选择应用打开资料"));
+                ret.put("opened", true);
+            } catch (Exception e) {
+                ret.put("opened", false);
+                ret.put("message", "未找到可打开此类型文件的应用");
+            }
+            call.resolve(ret);
         });
     }
 

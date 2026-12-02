@@ -35,6 +35,7 @@ import {
   upsertNotices
 } from '../src/notice-db.ts'
 import {
+  CHAOXING_MANUAL_DONE_TTL_MS,
   ChaoxingRiskError,
   buildChaoxingTodos,
   fetchChaoxingActivities,
@@ -43,10 +44,23 @@ import {
   fetchChaoxingProgress,
   fetchChaoxingProgressFast,
   filterByIgnoredCourses,
+  getChaoxingActivityKey,
+  getChaoxingExamKey,
+  getChaoxingTodoKey,
+  getChaoxingWorkKey,
+  hasActiveChaoxingExam,
+  isChaoxingExamInProgress,
   isChaoxingLoginUrl,
+  isNonTaskChaoxingActivity,
+  matchChaoxingCourseToTimetable,
   mergeChaoxingExams,
+  normalizeChaoxingDownloadHistory,
+  parseChaoxingMaterialsHtml,
   parseCourseListJson,
-  parseLeftTimeMinutes
+  parseLeftTimeMinutes,
+  pruneChaoxingManualDone,
+  resolveChaoxingMaterialDownload,
+  shouldBlockChaoxingSilentRelogin
 } from '../src/android/lib/chaoxing.ts'
 import { authPageScript, classifyAuthError, classifyAuthRisk } from '../src/android/lib/auth-flow.ts'
 import {
@@ -1598,6 +1612,181 @@ async function runTests() {
   assert.equal(airconBootstrapCalls, 2)
   assert.ok(String(airconB.data).includes('2'))
   assert.notEqual(airconA.data, airconB.data)
+
+  // 55. 仪表盘待办手动完成键、过期清理与非任务类活动过滤
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '2', type: '签到' }), true)
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '45', type: '通知' }), true)
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '48', type: '资料' }), true)
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '43', type: '投票' }), true)
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '42', type: '随堂测验' }), false)
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '77', type: '练习' }), false)
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '14', type: '问卷' }), false)
+  assert.equal(isNonTaskChaoxingActivity({ activeType: '35', type: '分组任务' }), false)
+  assert.equal(isNonTaskChaoxingActivity({ type: '签到' }), true)
+  assert.equal(isNonTaskChaoxingActivity({ type: '随堂测验' }), false)
+
+  const sampleWork = { courseId: 'c1', workId: 'w1', title: '实验一', course: '高数', status: '待提交', url: 'https://mooc1-api.chaoxing.com/w1', clazzId: 'cl1', leftTime: '剩余2小时', uncommitted: true }
+  const sampleExam = { courseId: 'c2', examId: 'e1', title: '期中测试', course: '线代', status: '进行中', url: 'https://mooc1-api.chaoxing.com/e1', classId: 'cl2', timeLeft: '剩余1小时', finished: false, expired: false }
+  const sampleAct = { courseId: 'c3', activeId: 'a1', title: '随堂练习', type: '随堂测验', status: '进行中', courseName: '概统', clazzId: 'cl3', ongoing: true, finished: false, url: 'https://mobilelearn.chaoxing.com/a1' }
+  const builtSampleTodos = buildChaoxingTodos([sampleWork], [sampleExam])
+  assert.equal(getChaoxingTodoKey(builtSampleTodos.find((t) => t.kind === 'work')), getChaoxingWorkKey(sampleWork))
+  assert.equal(getChaoxingTodoKey(builtSampleTodos.find((t) => t.kind === 'exam')), getChaoxingExamKey(sampleExam))
+  assert.equal(
+    getChaoxingTodoKey({ ...sampleAct, kind: 'activity', course: sampleAct.courseName, minutes: 30, urgent: true }),
+    getChaoxingActivityKey(sampleAct)
+  )
+
+  const nowTs = 2_000_000_000_000
+  const prunedDone = pruneChaoxingManualDone({
+    'work:c1:w1': nowTs - 1000,
+    'activity:c3:old': nowTs - CHAOXING_MANUAL_DONE_TTL_MS - 1000,
+    'bad:zero': 0,
+    'bad:nan': 'not-a-number',
+    '': nowTs
+  }, nowTs)
+  assert.deepEqual(Object.keys(prunedDone), ['work:c1:w1'])
+
+  const expandedActRes = await fetchChaoxingActivitiesFast({
+    get: async (url) => {
+      if (url.includes('backclazzdata')) {
+        return {
+          status: 200,
+          url,
+          data: JSON.stringify({
+            channelList: [{ cataid: '100000002', content: { clazz: { data: [{ id: '99' }] }, course: { data: [{ id: '88', name: '高数' }] } } }]
+          })
+        }
+      }
+      return {
+        status: 200,
+        url,
+        data: JSON.stringify({
+          data: {
+            activeList: [
+              { id: '1001', activeType: 45, status: 1, nameOne: '停课通知' },
+              { id: '1002', activeType: 77, status: 1, nameOne: '微积分练习' }
+            ]
+          }
+        })
+      }
+    }
+  })
+  assert.equal(expandedActRes.activities.length, 2)
+  assert.equal(expandedActRes.activities[0].activeType, '45')
+  assert.equal(expandedActRes.activities[0].type, '通知')
+  assert.equal(isNonTaskChaoxingActivity(expandedActRes.activities[0]), true)
+  assert.equal(expandedActRes.activities[1].activeType, '77')
+  assert.equal(expandedActRes.activities[1].type, '练习')
+  assert.equal(isNonTaskChaoxingActivity(expandedActRes.activities[1]), false)
+
+  // 56. 考试安全模式与进行中考试精准窗口判定（排除未开始考试）
+  const activeExamDash = { exams: [{ ...sampleExam, status: '进行中', timeLeft: '剩余1小时', finished: false, expired: false }] }
+  const notStartedExamDash = { exams: [{ ...sampleExam, status: '未开始', timeLeft: '距离开始还有3天', finished: false, expired: false }] }
+  const soonStartExam = { ...sampleExam, status: '未开始', timeLeft: '距离开始还有20分钟', finished: false, expired: false }
+  const scheduledExam = { ...sampleExam, status: '待考试', timeLeft: '2026-12-10 09:00 ~ 11:00', finished: false, expired: false }
+  const finishedExamDash = { exams: [{ ...sampleExam, finished: true, expired: false }, { ...sampleExam, examId: 'e2', finished: false, expired: true }] }
+  assert.equal(hasActiveChaoxingExam(null), false)
+  assert.equal(hasActiveChaoxingExam(finishedExamDash), false)
+  assert.equal(hasActiveChaoxingExam(notStartedExamDash), false)
+  assert.equal(hasActiveChaoxingExam(activeExamDash), true)
+  assert.equal(isChaoxingExamInProgress(soonStartExam), true)
+  assert.equal(isChaoxingExamInProgress(scheduledExam, new Date(2026, 11, 10, 8, 29, 0).getTime()), false)
+  assert.equal(isChaoxingExamInProgress(scheduledExam, new Date(2026, 11, 10, 8, 35, 0).getTime()), true)
+  assert.equal(isChaoxingExamInProgress(scheduledExam, new Date(2026, 11, 10, 10, 0, 0).getTime()), true)
+  assert.equal(isChaoxingExamInProgress(scheduledExam, new Date(2026, 11, 10, 11, 5, 0).getTime()), false)
+  assert.equal(shouldBlockChaoxingSilentRelogin({ examSafeMode: true, dash: null }), 'exam_safe')
+  assert.equal(shouldBlockChaoxingSilentRelogin({ examSafeMode: true, dash: activeExamDash }), 'exam_safe')
+  assert.equal(shouldBlockChaoxingSilentRelogin({ examSafeMode: false, dash: activeExamDash }), 'active_exam')
+  assert.equal(shouldBlockChaoxingSilentRelogin({ examSafeMode: false, dash: notStartedExamDash }), null)
+  assert.equal(shouldBlockChaoxingSilentRelogin({ examSafeMode: false, dash: finishedExamDash }), null)
+  assert.equal(
+    shouldBlockChaoxingSilentRelogin({
+      examSafeMode: false,
+      dash: activeExamDash,
+      manualDone: { [getChaoxingExamKey(sampleExam)]: Date.now() }
+    }),
+    null
+  )
+
+  // 57. 学习通课程资料课表匹配、目录 HTML 解析与直链下载解析
+  assert.equal(matchChaoxingCourseToTimetable('2026-2027-1高等数学A(1)-2026级', ['高等数学A(1)', '大学英语']), true)
+  assert.equal(matchChaoxingCourseToTimetable('《毛泽东思想和中国特色社会主义理论体系概论》', ['毛泽东思想和中国特色社会主义理论体系概论']), true)
+  assert.equal(matchChaoxingCourseToTimetable('大学体育(3)', ['高等数学A(1)', '线性代数']), false)
+
+  const sampleMaterialsHtml = `
+    <table>
+      <tr dataid="f101" objectid="abcdef1234567890abcdef12" type="file" dataname="第1章讲义.pdf">
+        <td><a class="dataName" href="/mooc2-ans/coursedata/view?dataId=f101">第1章讲义.pdf</a></td>
+        <td>2.4 MB</td>
+        <td>2026-11-20 10:30</td>
+      </tr>
+      <tr dataid="d201" type="afolder" enc="enc999">
+        <td><a class="folderName" href="javascript:void(0)">期末复习资料</a></td>
+      </tr>
+    </table>
+  `
+  const parsedMaterials = parseChaoxingMaterialsHtml(sampleMaterialsHtml, { courseId: 'c10', clazzId: 'cl20', cpi: 'cpi30' })
+  assert.equal(parsedMaterials.length, 2)
+  assert.equal(parsedMaterials[0].kind, 'folder')
+  assert.equal(parsedMaterials[0].name, '期末复习资料')
+  assert.equal(parsedMaterials[0].folderEnc, 'enc999')
+  assert.equal(parsedMaterials[1].kind, 'file')
+  assert.equal(parsedMaterials[1].ext, 'pdf')
+  assert.equal(parsedMaterials[1].sizeText, '2.4 MB')
+  assert.equal(parsedMaterials[1].objectId, 'abcdef1234567890abcdef12')
+  assert.ok(parsedMaterials[1].downloadUrl.includes('dataId=f101'))
+
+  const nestedDivMaterialsHtml = `
+    <div class="dataBody">
+      <div class="dataBody_td" dataid="f888" type="file">
+        <div class="dataBody_file"><a class="overHidden" href="javascript:void(0)" onclick="toOpen('f888')">高等数学期中复习.pptx</a></div>
+        <div class="size">5.6 MB</div>
+        <div class="time">2026-11-29 14:20</div>
+      </div>
+    </div>
+  `
+  const parsedDivMaterials = parseChaoxingMaterialsHtml(nestedDivMaterialsHtml, { courseId: 'c10', clazzId: 'cl20', cpi: 'cpi30' })
+  assert.equal(parsedDivMaterials.length, 1)
+  assert.equal(parsedDivMaterials[0].name, '高等数学期中复习.pptx')
+  assert.equal(parsedDivMaterials[0].ext, 'pptx')
+  assert.equal(parsedDivMaterials[0].sizeText, '5.6 MB')
+
+  const toOpenMaterialsHtml = `
+    <ul class="list">
+      <li><a onclick="toOpen('900123','afolder')" href="javascript:void(0)">实验指导书目录</a></li>
+      <li><a onclick="toOpen('900456','file','abcdef1234567890abcdef12')" href="javascript:void(0)">线性代数总复习.pdf</a></li>
+    </ul>
+  `
+  const parsedToOpen = parseChaoxingMaterialsHtml(toOpenMaterialsHtml, { courseId: 'c10', clazzId: 'cl20', cpi: 'cpi30' })
+  assert.equal(parsedToOpen.length, 2)
+  assert.equal(parsedToOpen[0].kind, 'folder')
+  assert.equal(parsedToOpen[0].dataId, '900123')
+  assert.equal(parsedToOpen[1].kind, 'file')
+  assert.equal(parsedToOpen[1].dataId, '900456')
+  assert.equal(parsedToOpen[1].objectId, 'abcdef1234567890abcdef12')
+
+  const resolvedDirect = await resolveChaoxingMaterialDownload(
+    {
+      get: async () => ({
+        status: 200,
+        url: 'https://mooc1-1.chaoxing.com/ananas/status/abcdef1234567890abcdef12?flag=normal',
+        data: JSON.stringify({ download: 'http://d0.cldisk.com/download/abc.pdf', filename: '第1章讲义.pdf' })
+      })
+    },
+    { courseId: 'c10', clazzId: 'cl20', cpi: 'cpi30' },
+    parsedMaterials[1]
+  )
+  assert.equal(resolvedDirect.url, 'https://d0.cldisk.com/download/abc.pdf')
+  assert.equal(resolvedDirect.referer, 'https://pan-yz.chaoxing.com/')
+
+  const hist = normalizeChaoxingDownloadHistory([
+    { fileName: '旧讲义.pdf', courseName: '高数', size: 1024, uri: 'content://downloads/1', savedAt: 1000 },
+    { fileName: '', uri: 'content://downloads/bad', savedAt: 2000 },
+    { fileName: '新讲义.pptx', courseName: '线代', size: 2048, uri: 'content://downloads/2', savedAt: 3000 }
+  ])
+  assert.equal(hist.length, 2)
+  assert.equal(hist[0].fileName, '新讲义.pptx')
+  assert.equal(hist[1].fileName, '旧讲义.pdf')
 
   console.log('ALL OFFLINE UNIT TESTS PASSED')
 }

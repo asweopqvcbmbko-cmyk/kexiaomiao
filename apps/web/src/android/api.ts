@@ -33,10 +33,26 @@ import {
   saveNoticeBody,
   upsertNotices
 } from '../notice-db'
-import type { AuthOptions, AuthRequest, AuthResult, CaptchaAnswer, ChaoxingActivitiesResult, ChaoxingDashboard, ChaoxingProgressResult, ChaoxingRecoveryInfo, CourseTable, NoticeBody, NoticeItem, SchoolLogin, SessionStatus } from '../types'
+import type { AuthOptions, AuthRequest, AuthResult, CaptchaAnswer, ChaoxingActivitiesResult, ChaoxingCourse, ChaoxingCourseMaterialItem, ChaoxingCourseMaterialsResult, ChaoxingDashboard, ChaoxingProgressResult, ChaoxingRecoveryInfo, CourseFileDownloadResult, CourseTable, NoticeBody, NoticeItem, SchoolLogin, SessionStatus } from '../types'
 
 // Keep this UA aligned with SchoolBrowserPlugin.UA.
 const NOTICE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36'
+
+// 监听原生应用内浏览器完成的课程资料下载，实时写入本地下载历史
+try {
+  void browser.addListener?.('courseDownloadSaved', (ev: any) => {
+    if (!ev || !ev.fileName || !ev.uri) return
+    chaoxing.addChaoxingDownloadHistory({
+      fileName: String(ev.fileName),
+      courseName: String(ev.courseName || ''),
+      size: Number(ev.size) || 0,
+      uri: String(ev.uri),
+      mimeType: ev.mimeType ? String(ev.mimeType) : undefined,
+      path: ev.path ? String(ev.path) : undefined,
+      savedAt: Number(ev.savedAt) || Date.now()
+    })
+  })
+} catch (_) {}
 async function readNoticeCookies(url: string): Promise<string> {
   const target = new URL(url)
   if (target.protocol !== 'https:' || !target.hostname.endsWith('.haust.edu.cn')) return ''
@@ -457,6 +473,7 @@ function casPageKey(url: string): string {
 /** 自动登录熔断与冷却：5 分钟内最多自动登录 1 次（持久化防冷启动连击），触发锁定/密码错误/验证码立即熔断 */
 const AUTO_LOGIN_COOLDOWN_MS = 5 * 60 * 1000
 const AUTO_LOGIN_TS_KEY = 'haust.autologin.lastAt'
+const PORTAL_AUTO_LOGIN_TS_KEY = 'haust.portal.autologin.lastAt'
 const CHAOXING_AUTO_LOGIN_TS_KEY = 'haust.cx.autologin.lastAt'
 const RUNTIME_VERSION_KEY = 'haust.runtime.lastVersion'
 const appUpdater = registerPlugin<{ getAppVersion(): Promise<{ versionCode: number }> }>('AppUpdater')
@@ -486,6 +503,7 @@ function checkRuntimeVersion(): Promise<boolean> {
     if (localStorage.getItem(RUNTIME_VERSION_KEY) === version) return false
     autoLoginTripped = false
     writeLastAutoLoginAt(0)
+    writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
     resetChaoxingAutoLogin()
     const cached = read<SessionStatus>('session')
     // Invalidate the timestamp before recording the build so a killed process still rechecks it.
@@ -812,7 +830,8 @@ async function ensureSession(
     return finalizeLoggedOut()
   }
   const now = Date.now()
-  if (now - readLastAutoLoginAt() < AUTO_LOGIN_COOLDOWN_MS) {
+  const cooldownKey = verifyPortal && !portalReady ? PORTAL_AUTO_LOGIN_TS_KEY : AUTO_LOGIN_TS_KEY
+  if (now - readLastAutoLoginAt(cooldownKey) < AUTO_LOGIN_COOLDOWN_MS) {
     log('auto login skipped: cooldown active')
     return finalizeLoggedOut()
   }
@@ -822,13 +841,14 @@ async function ensureSession(
   })
   const account = localStorage.getItem(SCHOOL_IDENTITY_KEY)
   if (!credential || (account && account !== credential.username)) return finalizeLoggedOut()
-  writeLastAutoLoginAt(now)
+  writeLastAutoLoginAt(now, cooldownKey)
   try {
     const { session, portalReady } = await silentReloginSchool(credential)
     if (previousName && session.studentName && previousName !== session.studentName) clearAccountCache()
     localStorage.setItem(SCHOOL_IDENTITY_KEY, credential.username)
     write('session', session)
     autoLoginTripped = false
+    if (portalReady) writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
     emitSession(session)
     return verifyPortal ? { ...session, portalReady } : session
   } catch (error) {
@@ -837,7 +857,7 @@ async function ensureSession(
       autoLoginTripped = true
     } else {
       // 网络抖动或超时不触发进程级熔断且清除 5 分钟冷却，联网恢复后即可自动重试
-      writeLastAutoLoginAt(0)
+      writeLastAutoLoginAt(0, cooldownKey)
     }
     return finalizeLoggedOut()
   }
@@ -1137,6 +1157,10 @@ function cachedChaoxingCourses<T extends ChaoxingActivitiesResult | ChaoxingProg
   const version = chaoxingCacheVersion
   return single(JSON.stringify([key, version, ignoredCourses]), async () => {
     if (version !== chaoxingCacheVersion) return empty
+    if (chaoxing.readChaoxingExamSafeMode()) {
+      const cached = read<T>(key)
+      return cached ? { ...filterResult(cached, ignoredCourses), stale: true } : empty
+    }
     try {
       await prepareStudyData()
       if (version !== chaoxingCacheVersion) return empty
@@ -1204,6 +1228,25 @@ function resetChaoxingAutoLogin() {
 async function silentReloginChaoxing(): Promise<boolean> {
   await checkRuntimeVersion()
   const now = Date.now()
+  const examBlock = chaoxing.shouldBlockChaoxingSilentRelogin({
+    examSafeMode: chaoxing.readChaoxingExamSafeMode(),
+    dash: readChaoxingSnapshot(),
+    manualDone: chaoxing.readChaoxingManualDone()
+  })
+  if (examBlock === 'exam_safe') {
+    lastChaoxingRecovery = {
+      state: 'manual_required',
+      message: '考试安全模式已开启，已暂停学习通无感续登'
+    }
+    return false
+  }
+  if (examBlock === 'active_exam') {
+    lastChaoxingRecovery = {
+      state: 'manual_required',
+      message: '检测到进行中考试，已自动暂停学习通无感续登以防多端异常'
+    }
+    return false
+  }
   if (chaoxingAutoLoginTripped) {
     lastChaoxingRecovery = lastChaoxingRecovery || {
       state: 'risk_required',
@@ -1368,6 +1411,120 @@ export const androidApi = {
       ...result, progress: chaoxing.filterCachedCourseRows(result.progress, result.courses, ignored)
     })
   ),
+  chaoxingCourses: async (): Promise<{ loggedIn: boolean; authRequired?: boolean; courses: ChaoxingCourse[]; error?: string }> => {
+    if (chaoxing.readChaoxingExamSafeMode()) {
+      const cached = read<ChaoxingProgressResult>('chaoxing.progress')?.courses
+        || read<ChaoxingActivitiesResult>('chaoxing.activities')?.courses
+        || []
+      return { loggedIn: cached.length > 0, courses: cached }
+    }
+    const version = chaoxingCacheVersion
+    try {
+      await prepareStudyData()
+      const courses = await chaoxing.fetchChaoxingCoursesFast(chaoxingHttp)
+      return { loggedIn: true, courses: courses.map(({ pEnc, ...c }) => c) }
+    } catch (error) {
+      if (error instanceof chaoxing.ChaoxingAuthError) {
+        const recovered = await single('chaoxing:relogin:' + version, () => withEngine(async () =>
+          version === chaoxingCacheVersion && await silentReloginChaoxing()
+        ))
+        if (recovered && version === chaoxingCacheVersion) {
+          try {
+            const courses = await chaoxing.fetchChaoxingCoursesFast(chaoxingHttp)
+            return { loggedIn: true, courses: courses.map(({ pEnc, ...c }) => c) }
+          } catch (_) {}
+        }
+        return { loggedIn: false, authRequired: true, courses: [] }
+      }
+      const cached = read<ChaoxingProgressResult>('chaoxing.progress')?.courses
+        || read<ChaoxingActivitiesResult>('chaoxing.activities')?.courses
+        || []
+      return { loggedIn: cached.length > 0, courses: cached, error: 'network' }
+    }
+  },
+  chaoxingCourseMaterials: async (
+    course: Pick<ChaoxingCourse, 'courseId' | 'clazzId' | 'cpi' | 'enc'>,
+    folderId = '',
+    folderEnc = ''
+  ): Promise<ChaoxingCourseMaterialsResult> => {
+    const empty: ChaoxingCourseMaterialsResult = {
+      loggedIn: false, courseId: course.courseId, clazzId: course.clazzId, folderId, items: [], fetchedAt: new Date().toISOString()
+    }
+    if (chaoxing.readChaoxingExamSafeMode()) return empty
+    const version = chaoxingCacheVersion
+    return single(`chaoxing:materials:${version}:${course.courseId}:${course.clazzId}:${folderId}`, async () => {
+      try {
+        await prepareStudyData()
+        const fast = await chaoxing.fetchChaoxingCourseMaterialsFast(chaoxingHttp, course, folderId, folderEnc)
+        log('materials fast', 'items=' + fast.items.length, 'recognized=' + fast.recognized, 'len=' + fast.htmlLen)
+        if (fast.recognized) {
+          const { recognized: _r, htmlLen: _l, ...clean } = fast
+          return clean
+        }
+        // 仅当 HTTP 返回未识别页面时才走隐藏 WebView 兜底（4.5s 超时）
+        return await withEngine(() => fetchWithChaoxingRelogin(
+          () => chaoxing.fetchChaoxingCourseMaterials(engine, course, folderId, folderEnc),
+          version
+        ))
+      } catch (error) {
+        if (error instanceof chaoxing.ChaoxingAuthError) {
+          const recovered = await single('chaoxing:relogin:' + version, () => withEngine(async () =>
+            version === chaoxingCacheVersion && await silentReloginChaoxing()
+          ))
+          if (recovered && version === chaoxingCacheVersion) {
+            try {
+              const retry = await chaoxing.fetchChaoxingCourseMaterialsFast(chaoxingHttp, course, folderId, folderEnc)
+              const { recognized: _r, htmlLen: _l, ...clean } = retry
+              return clean
+            } catch (_) {}
+          }
+          return { ...empty, authRequired: true, ...(lastChaoxingRecovery ? { recovery: lastChaoxingRecovery } : {}) }
+        }
+        try {
+          return await withEngine(() => fetchWithChaoxingRelogin(
+            () => chaoxing.fetchChaoxingCourseMaterials(engine, course, folderId, folderEnc),
+            version
+          ))
+        } catch (fallbackErr) {
+          if (fallbackErr instanceof chaoxing.ChaoxingAuthError) {
+            return { ...empty, authRequired: true, ...(lastChaoxingRecovery ? { recovery: lastChaoxingRecovery } : {}) }
+          }
+          return { ...empty, error: fallbackErr instanceof chaoxing.ChaoxingParseError ? 'parse' : 'network' }
+        }
+      }
+    })
+  },
+  downloadChaoxingMaterial: async (
+    course: Pick<ChaoxingCourse, 'courseId' | 'clazzId' | 'cpi' | 'courseName'>,
+    item: Pick<ChaoxingCourseMaterialItem, 'dataId' | 'objectId' | 'name' | 'downloadUrl'>,
+    onProgress?: (pct: number) => void
+  ): Promise<CourseFileDownloadResult> => {
+    if (chaoxing.readChaoxingExamSafeMode()) {
+      return { ok: false, fallbackPreview: false, message: '考试安全模式已开启，已暂停学习通下载' }
+    }
+    const downloadId = `${course.courseId}_${item.dataId}_${Date.now()}`
+    let listener: { remove: () => Promise<void> } | null = null
+    try {
+      const resolved = await chaoxing.resolveChaoxingMaterialDownload(chaoxingHttp, course, item)
+      if (onProgress && browser.addListener) {
+        listener = await browser.addListener('courseFileProgress', (ev) => {
+          if (ev.downloadId === downloadId) onProgress(ev.percent)
+        })
+      }
+      return await browser.downloadCourseFile({
+        url: resolved.url,
+        fileName: resolved.fileName,
+        subDir: course.courseName || '',
+        referer: resolved.referer,
+        downloadId
+      })
+    } catch {
+      return { ok: false, fallbackPreview: true, message: '无法解析资料下载地址，可点「预览」查看' }
+    } finally {
+      if (listener) void listener.remove().catch(() => {})
+    }
+  },
+  openDownloadedFile: (uri: string, mimeType?: string) => browser.openDownloadedFile({ uri, mimeType }),
   chaoxingLogin: () => single('chaoxing-login', () => withEngine(async () => {
     const version = ++chaoxingCacheVersion
     clearChaoxingCache()
@@ -1407,6 +1564,10 @@ export const androidApi = {
     return single('chaoxing:' + version, () => withEngine(async (): Promise<ChaoxingDashboard> => {
       const empty = { loggedIn: false, works: [], exams: [], fetchedAt: new Date().toISOString() }
       if (version !== chaoxingCacheVersion) return empty
+      if (chaoxing.readChaoxingExamSafeMode()) {
+        const cached = readChaoxingSnapshot()
+        return cached ? { ...cached, stale: true } : empty
+      }
       await prepareStudyData()
       let result: ChaoxingDashboard
       try {
@@ -1459,6 +1620,7 @@ export const androidApi = {
       // 用户主动点击登录时重置熔断标记，允许重新走一次手动/自动登录
       autoLoginTripped = false
       writeLastAutoLoginAt(0)
+      writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
       try { localStorage.removeItem(AIRCON_FAIL_TS_KEY) } catch (_) {}
       if (options?.username) {
         const prev = await readCred().catch(() => null)
@@ -1715,6 +1877,7 @@ export const androidApi = {
     localStorage.removeItem(CHAOXING_LAST_ACCOUNT_KEY)
     autoLoginTripped = results[0].status === 'rejected'
     writeLastAutoLoginAt(0)
+    writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
     resetChaoxingAutoLogin()
     chaoxingAutoLoginTripped = results[1].status === 'rejected'
     emitSession({ loggedIn: false, verified: true, checkedAt: new Date().toISOString() })
@@ -1784,10 +1947,21 @@ export const androidApi = {
     }
   },
 
-  openInApp: async (url: string, title = '通知原文') => {
-    if (!/^https:\/\//.test(url || '')) return false
+  openInApp: async (url: string, title = '通知原文', downloadSubDir?: string) => {
+    let target = String(url || '').trim()
+    if (/^https?:\/\/jwc\.haust\.edu\.cn(?:\/|$)/i.test(target)) {
+      target = notices.toWebVpnUrl(target) || target
+    }
+    if (!/^https:\/\//.test(target)) return false
     try {
-      await browser.open({ url, title })
+      const host = new URL(target).hostname
+      if (/(?:-haust-edu-cn-s|webvpn)\.haust\.edu\.cn$/i.test(host)) {
+        const hasTicket = await hasNoticePortalCookie().catch(() => false)
+        if (!hasTicket) {
+          await recoverNoticeSession(noticeSessionVersion).catch(() => false)
+        }
+      }
+      await browser.open({ url: target, title, ...(downloadSubDir ? { downloadSubDir } : {}) })
       return true
     } catch (_) {
       return false
