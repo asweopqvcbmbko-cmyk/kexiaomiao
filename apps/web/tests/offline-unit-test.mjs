@@ -2005,11 +2005,14 @@ async function runTests() {
     matchRoomToBuilding,
     buildExternalNavUrl
   } = await import('../src/campus-map.ts')
-  assert.equal(KAIYUAN_BUILDINGS.length >= 40, true)
-  assert.equal(matchRoomToBuilding('开元公教5-515')?.name, '博园')
-  assert.equal(matchRoomToBuilding('计算机基础机房1(开元公教5-515)')?.name, '博园')
+  assert.equal(KAIYUAN_BUILDINGS.length >= 65, true)
+  assert.equal(matchRoomToBuilding('博园')?.name, '博园')
+  assert.equal(matchRoomToBuilding('开元公教5-515')?.name, '公教楼群')
+  assert.equal(matchRoomToBuilding('计算机基础机房1(开元公教5-515)')?.name, '公教楼群')
   assert.equal(matchRoomToBuilding('开元工科6号楼工6-103多媒体')?.name, '工科6号楼')
-  assert.equal(matchRoomToBuilding('电子技术实验室(开元工科2-307)')?.category, 'teaching')
+  assert.equal(matchRoomToBuilding('电子技术实验室(开元工科2-307)')?.name, '工科2号楼')
+  assert.equal(matchRoomToBuilding('河南科技大学图书馆')?.name, '图书馆')
+  assert.equal(matchRoomToBuilding('校医院')?.name, '校医院')
   assert.equal(matchRoomToBuilding('文科一号楼203')?.name, '文科1号楼')
   assert.equal(matchRoomToBuilding('工程训练中心')?.name, '工程试验中心')
   assert.equal(matchRoomToBuilding('嘉园6号楼')?.name, '嘉园6号楼')

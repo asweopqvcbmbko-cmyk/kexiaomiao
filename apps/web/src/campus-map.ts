@@ -1,4 +1,5 @@
 import kaiyuanData from './data/kaiyuan-campus.json' with { type: 'json' }
+import type { FeatureCollection, LineString, MultiLineString, MultiPolygon, Polygon } from 'geojson'
 
 export type CampusId = 'kaiyuan' | 'xiyuan' | 'jinghua'
 export type BuildingCategory = 'teaching' | 'lab' | 'library' | 'dorm' | 'dining' | 'sports' | 'admin' | 'other'
@@ -9,6 +10,22 @@ export type CampusBuilding = {
   category: BuildingCategory
   height: number
   center: [number, number]
+  context?: boolean
+}
+
+type CampusAreas<Properties = Record<string, unknown>> = FeatureCollection<Polygon | MultiPolygon, Properties>
+type CampusData = {
+  campusId: CampusId
+  name: string
+  center: [number, number]
+  bounds: [[number, number], [number, number]]
+  campus: CampusAreas
+  water: CampusAreas
+  green: CampusAreas
+  surfaces: CampusAreas
+  roads: FeatureCollection<LineString | MultiLineString>
+  buildings: CampusAreas<CampusBuilding>
+  roofs: CampusAreas<{ id: string; category: BuildingCategory; base: number; height: number }>
 }
 
 export const BUILDING_CATEGORY_LABEL: Record<BuildingCategory, string> = {
@@ -22,47 +39,33 @@ export const BUILDING_CATEGORY_LABEL: Record<BuildingCategory, string> = {
   other: '其他设施'
 }
 
-export const KAIYUAN_CAMPUS = kaiyuanData
-
-export const KAIYUAN_BUILDINGS: CampusBuilding[] = (kaiyuanData.buildings.features || [])
-  .map((f: any) => ({
-    id: String(f.properties?.id || ''),
-    name: String(f.properties?.name || ''),
-    category: (f.properties?.category || 'other') as BuildingCategory,
-    height: Number(f.properties?.height || 14),
-    center: (f.properties?.center || kaiyuanData.center) as [number, number]
-  }))
-  .filter((b) => Boolean(b.id && b.name))
+export const KAIYUAN_CAMPUS = kaiyuanData as unknown as CampusData
+export const KAIYUAN_BUILDINGS = KAIYUAN_CAMPUS.buildings.features.map(({ properties }) => properties)
+const chineseNumbers = '一二三四五六'
 
 /**
  * 将教务课表/实验课里的教室名（如「开元公教5-515」「开元工科6号楼工6-103多媒体」「电子技术实验室(开元工科2-307)」）
  * 精准匹配到开元校区 3D 地图上的真实楼栋。
  */
 export function matchRoomToBuilding(roomText: string, buildings: CampusBuilding[] = KAIYUAN_BUILDINGS): CampusBuilding | null {
-  const raw = String(roomText || '').normalize('NFKC').trim()
-  if (!raw) return null
-  const text = raw.replace(/\s+/g, '')
+  const text = String(roomText || '').normalize('NFKC').replace(/\s+/g, '')
+  if (!text) return null
 
-  const findByName = (re: RegExp) => buildings.find((b) => re.test(b.name)) || null
+  const named = buildings.filter((b) => b.name && !b.context)
+  const findByName = (re: RegExp) => named.find((b) => re.test(b.name)) ?? null
 
-  // 1) 公教 1-5 / 公共教学楼 / 博园 → 博园教学楼群
-  if (/公教|公共教学|博园/.test(text)) {
-    return findByName(/^博园$/)
+  if (/博园/.test(text)) return findByName(/^博园$/)
+  if (/公教|公共教学/.test(text)) {
+    return findByName(/^公教楼群$/) ?? findByName(/^博园$/)
   }
+  if (/图书馆/.test(text)) return findByName(/^图书馆$/)
+  if (/校医院/.test(text)) return findByName(/^校医院$/)
 
-  // 2) 工科 N 号楼 / 工N-xxx
-  const gongMatch = text.match(/工科?\s*([1-6一二三四五六])/)
-  if (gongMatch) {
-    const cnMap: Record<string, string> = { 一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6' }
-    const num = cnMap[gongMatch[1]] || gongMatch[1]
-    return findByName(new RegExp(`^工科${num}号楼$`)) || findByName(/^工科[13]号楼$/)
-  }
-
-  // 3) 文科 N 号楼 / 文N-xxx
-  const wenMatch = text.match(/文科?\s*([12一二])/)
-  if (wenMatch) {
-    const num = wenMatch[1] === '一' ? '1' : wenMatch[1] === '二' ? '2' : wenMatch[1]
-    return findByName(new RegExp(`^文科${num}号楼$`))
+  const numbered = text.match(/(工|文)科?([1-6一二三四五六])(?!\d)/)
+  if (numbered) {
+    const [, section, digit] = numbered
+    const num = chineseNumbers.includes(digit) ? chineseNumbers.indexOf(digit) + 1 : digit
+    return findByName(new RegExp(`^${section}科${num}号楼$`))
   }
 
   // 4) 农医 / 农林动科 / 医学院 / 致远楼 / 工程试验中心 / 体育馆 / 会议中心
@@ -75,22 +78,17 @@ export function matchRoomToBuilding(roomText: string, buildings: CampusBuilding[
   if (/会议/.test(text)) return findByName(/会议中心/)
 
   // 5) 公寓 / 食堂精确匹配（嘉园 / 菁园 / 乾园）
-  const dormMatch = text.match(/(嘉园|菁园|乾园)\s*(\d{1,2})/)
+  const dormMatch = text.match(/(嘉园|菁园|乾园)(\d{1,2})(?!\d)/)
   if (dormMatch) {
     return findByName(new RegExp(`^${dormMatch[1]}${dormMatch[2]}号楼$`))
   }
   if (/嘉园餐厅/.test(text)) return findByName(/嘉园餐厅/)
   if (/二食|第二.*食堂/.test(text)) return findByName(/第二学生食堂/)
+  const exact = named.find((b) => b.name === text || `开元${b.name}` === text)
+  if (exact) return exact
   if (/食堂|餐厅/.test(text)) return findByName(/食堂|餐厅/)
 
-  // 6) 通用名称包含兜底
-  const normalized = text.replace(/^开元/, '')
-  for (const b of buildings) {
-    if (b.name && (normalized.includes(b.name) || b.name.includes(normalized))) {
-      return b
-    }
-  }
-  return null
+  return named.find((b) => text.includes(b.name)) ?? null
 }
 
 /** 构造零 Key 高德 App / 网页唤起导航链接（使用 WGS84/标注中心点与精准名称） */
