@@ -46,13 +46,13 @@ type ProfileProps = {
   demoMode?: boolean
   onReplayOnboarding: () => void
   onOpenExternal?: (url: string) => void
+  onOpenGuide?: () => void
   onToast?: (msg: string) => void
   chaoxingSupported?: boolean
   chaoxingLoggedIn?: boolean
   onLogoutChaoxing?: () => void
   subPage?: ProfileSubPage
   onSubPageChange?: (page: ProfileSubPage) => void
-  onAi?: () => void
 }
 
 type Row = {
@@ -297,7 +297,15 @@ export function Profile(props: ProfileProps) {
         { title: '数据同步', value: syncValue, icon: 'sync', tone: 'green', syncing: props.refreshing, onClick: props.onRefresh },
         { title: '外观主题', value: themeLabels[props.theme], icon: 'sun', tone: 'amber', dialog: true, onClick: props.onOpenTheme },
         { title: '软件更新', value: updateValue, icon: 'refresh', tone: 'violet', badge: props.hasUpdate, onClick: props.onOpenUpdateSettings },
-        { title: '重新查看新手引导', icon: 'book', tone: 'teal', onClick: props.onReplayOnboarding }
+        ...(props.onOpenGuide ? [{
+          title: '河科大生存指北',
+          description: '报道 / 校园网 / 快递 / 澡堂 / 选课 / 体测 · 致谢 HAUST-guide',
+          value: '开源指南',
+          icon: 'book',
+          tone: 'teal' as const,
+          onClick: props.onOpenGuide
+        }] : []),
+        { title: '重新查看新手引导', icon: 'book', tone: 'blue', onClick: props.onReplayOnboarding }
       ]
     },
     {
@@ -606,11 +614,6 @@ export function Profile(props: ProfileProps) {
     <div key="root" className={`profile-system pf-page ${pageAnimClass}`}>
       <div className="pf-root-head">
         <h1 className="pf-title">我的</h1>
-        {props.onAi && (
-          <button type="button" className="iconbtn ai-trigger" aria-label="科小喵 AI 助手" onClick={props.onAi}>
-            <Icon name="sparkles" />
-          </button>
-        )}
       </div>
 
       <div className="pf-search" role="search" aria-label="搜索设置项">

@@ -356,7 +356,6 @@ export function Dashboard(props: {
   onLogout?: () => void
   onOpenItem: (url: string, title: string, downloadSubDir?: string) => void
   onLaunchApp: () => void
-  onAi?: () => void
 }) {
   const [section, setSection] = useState<Section>('todo')
   const [todoFilter, setTodoFilter] = useState<TodoFilter>('all')
@@ -726,7 +725,6 @@ export function Dashboard(props: {
         sub={subtitle}
         refreshing={props.loading || courseLoading}
         onRefresh={() => courseSection && canLoad ? void load(courseSection, ignored, true) : props.onRefresh()}
-        onAi={props.onAi}
         extra={
           <div className="dash-actions">
             {(props.supported || props.demoMode) && (

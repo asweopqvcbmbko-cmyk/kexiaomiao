@@ -2099,11 +2099,11 @@ public class SchoolBrowserPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    /** 用系统浏览器打开外部链接（通知原文、任务原页面） */
+    /** 用系统浏览器或外部 App 打开链接（通知原文、高德地图 App 导航等） */
     @PluginMethod
     public void openExternal(PluginCall call) {
         String url = call.getString("url");
-        if (url == null || !url.startsWith("http")) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://") || url.startsWith("androidamap://") || url.startsWith("geo:"))) {
             call.reject("bad url");
             return;
         }

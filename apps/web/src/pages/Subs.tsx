@@ -63,7 +63,6 @@ export function NoticesPage(props: {
   onOpen: (n: NoticeItem) => void
   onMarkAllRead: () => void
   onLogin?: () => void
-  onAi?: () => void
 }) {
   const [savedColleges, setSavedColleges] = useState(readSubscribedColleges)
   const subscribedColleges = props.subscribedColleges ?? savedColleges
@@ -133,7 +132,6 @@ export function NoticesPage(props: {
         sub={unread > 0 ? `${unread} 条未读` : `全部已读 · 共 ${props.items.length} 条`}
         refreshing={props.refreshing}
         onRefresh={props.onRefresh}
-        onAi={props.onAi}
         extra={
           <>
             <button

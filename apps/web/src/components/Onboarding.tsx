@@ -22,12 +22,11 @@ export type OnboardingProps = {
 }
 
 const STEPS = [
-  { title: '你好，科小喵', description: '欢迎使用河科大校园助手，先挑一个顺眼的外观。' },
-  { title: '课表与待办，一屏掌握', description: '点一点「日 / 周」，看看接下来上什么课、去哪里上。' },
-  { title: '低进度置顶，旧课一滑即藏', description: '学习通仪表盘优先展示低进度课程。用下面的示例练习忽略旧课。' },
-  { title: '全校与 30 个学院通知，亚秒级直达', description: '选好学院，主页就能看到与你有关的通知。' },
-  { title: '一次登录，无感畅用', description: '查余额、看待办和更新应用，都可以在科小喵完成。' },
-  { title: '开启有条不紊的校园生活', description: '绑定校园账号同步真实数据，也可以先用示例探索。' }
+  { title: '你好，科小喵', description: '河科大开元校区校园助手，先挑一个顺眼的外观。' },
+  { title: '开元校区，一图尽览', description: '纯离线 2.5D 校园地图，点点下方胶囊查快递、澡堂与实时充电桩。' },
+  { title: '课表与学习通，一屏掌握', description: '切换「日 / 周」看课表，左滑示例旧课体验一键收纳。' },
+  { title: '订阅你的学院通知', description: '选好所属学院，全校与学院重要通知第一时间送达。' },
+  { title: '开启有条不紊的校园生活', description: '绑定校园账号同步真实数据，也可以先用示例数据逛逛。' }
 ] as const
 
 const THEMES = [
@@ -51,11 +50,97 @@ const WEEK = [
 ]
 
 const FEATURES = [
-  { icon: 'card', title: '电费与校园卡', description: '宿舍空调电费、校园卡余额一屏直查。' },
-  { icon: 'storage', title: '凭据本机加密', description: 'Android Keystore 加密保存凭据，应用不会向第三方上传这些数据。' },
-  { icon: 'sync', title: '过期静默续登', description: '教务、学习通和校园网会话过期后，后台尝试自动续登。' },
-  { icon: 'bolt', title: '云端更新', description: '在「我的」流光大卡一键检查更新，也能切换 Beta 通道。' }
+  { icon: 'card', title: '电费与校园卡', description: '空调 / 宿舍双电费与校园卡余额一屏直查。' },
+  { icon: 'map', title: '离线地图 + 高德直连', description: '98 栋建筑与生活设施离线可查，一键拉起高德 App 步行导航。' },
+  { icon: 'storage', title: '凭据本机加密', description: 'Android Keystore 加密保存凭据，数据不经过第三方服务器。' },
+  { icon: 'book', title: '河科大生存指北', description: '内置免梯子校园百科入口，宿舍/水电/选课/体测随时翻阅。' }
 ] as const
+
+const MAP_DEMOS = [
+  {
+    id: 'express',
+    label: '快递',
+    icon: 'pin',
+    title: '乾园商业街快递点',
+    detail: '圆通 · 中通 · 韵达 · 京东 · 顺丰',
+    x: 74,
+    y: 48
+  },
+  {
+    id: 'bath',
+    label: '澡堂',
+    icon: 'sun',
+    title: '乾园浴池 / 嘉园浴池',
+    detail: '营业 10:00–21:00 · 可自带吹风机',
+    x: 26,
+    y: 36
+  },
+  {
+    id: 'charger',
+    label: '充电桩',
+    icon: 'bolt',
+    title: '开元实时充电桩',
+    detail: '嘉园 · 菁园 · 乾园空闲桩数实时同步',
+    x: 42,
+    y: 68
+  }
+] as const
+
+function MiniMapShowcase() {
+  const [activeId, setActiveId] = useState<(typeof MAP_DEMOS)[number]['id']>('express')
+  const current = MAP_DEMOS.find((d) => d.id === activeId) ?? MAP_DEMOS[0]
+
+  return (
+    <section className="oobe-panel oobe-map-card" aria-label="开元校区地图互动示例">
+      <div className="oobe-map-stage">
+        <svg className="oobe-map-svg" viewBox="0 0 320 156" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <rect width="320" height="156" fill="#eef2f6" />
+          <path d="M-6 112 Q78 88 148 122 T326 116 L326 164 L-6 164 Z" fill="#d3ebd8" />
+          <rect x="218" y="18" width="58" height="32" rx="16" fill="#d7ead9" />
+          <rect x="225" y="24" width="44" height="20" rx="10" fill="none" stroke="#df9d90" strokeWidth="3" />
+          <path d="M112 78 C134 56 178 56 198 74 C212 88 192 108 164 106 C134 104 98 92 112 78 Z" fill="#9bd1f7" />
+          <path d="M-8 62 Q108 48 206 58 T328 50" fill="none" stroke="#ffffff" strokeWidth="6.5" strokeLinecap="round" />
+          <path d="M90 -8 Q102 64 96 164" fill="none" stroke="#ffffff" strokeWidth="5.5" strokeLinecap="round" />
+          <path d="M210 -8 Q216 66 206 164" fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" />
+          <rect x="134" y="20" width="42" height="22" rx="5" fill="#cfe2f7" />
+          <rect x="34" y="72" width="44" height="20" rx="4" fill="#dce4fa" />
+          <rect x="230" y="74" width="48" height="22" rx="4" fill="#fae6cb" />
+          <rect x="24" y="24" width="46" height="18" rx="4" fill="#efede8" />
+        </svg>
+
+        <div className="oobe-map-pin" style={{ left: `${current.x}%`, top: `${current.y}%` }} aria-hidden="true">
+          <span className="oobe-map-pulse" />
+          <span className="oobe-map-drop" />
+        </div>
+
+        <div className="oobe-map-float" role="status">
+          <strong>{current.title}</strong>
+          <small>{current.detail}</small>
+        </div>
+      </div>
+
+      <div className="oobe-map-pills" role="group" aria-label="切换地图生活设施示例">
+        {MAP_DEMOS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={activeId === item.id ? 'is-active' : ''}
+            aria-pressed={activeId === item.id}
+            onClick={() => {
+              if (activeId === item.id) return
+              haptic('light')
+              setActiveId(item.id)
+            }}
+          >
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="oobe-map-tip">底部上滑即可 120fps 拉出全屏首页卡片，支持实时 GPS 与高德 App 直连导航</p>
+    </section>
+  )
+}
 
 type TouchOrigin = { x: number; y: number; id: number }
 
@@ -402,21 +487,28 @@ export function Onboarding({
           </div>
 
           {current === 0 && <ThemePicker value={currentTheme} onSelect={changeTheme} />}
-          {current === 1 && <MiniSchedule />}
-          {current === 2 && <CourseSandbox />}
-          {current === 3 && <CollegePicker ids={collegeIds} onChange={changeColleges} />}
-          {current === 4 && (
-            <div className="oobe-features">
-              {FEATURES.map(({ icon, title, description }) => (
-                <article className="oobe-panel oobe-feature" key={title}>
-                  <span className="oobe-feature-icon"><Icon name={icon} /></span>
-                  <h2>{title}</h2>
-                  <p>{description}</p>
-                </article>
-              ))}
+          {current === 1 && <MiniMapShowcase />}
+          {current === 2 && (
+            <div className="oobe-study-combo">
+              <MiniSchedule />
+              <CourseSandbox />
             </div>
           )}
-          {isLast && <SetupSummary theme={currentTheme} ids={collegeIds} />}
+          {current === 3 && <CollegePicker ids={collegeIds} onChange={changeColleges} />}
+          {isLast && (
+            <>
+              <div className="oobe-features">
+                {FEATURES.map(({ icon, title, description }) => (
+                  <article className="oobe-panel oobe-feature" key={title}>
+                    <span className="oobe-feature-icon"><Icon name={icon} /></span>
+                    <h2>{title}</h2>
+                    <p>{description}</p>
+                  </article>
+                ))}
+              </div>
+              <SetupSummary theme={currentTheme} ids={collegeIds} />
+            </>
+          )}
         </div>
       </main>
 

@@ -257,6 +257,8 @@ export type ChargerRow = {
   free: number
   charging: number
   distance: number
+  lat?: number | null
+  lng?: number | null
   error?: string | null
 }
 

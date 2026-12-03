@@ -786,3 +786,131 @@
 
   .oobe button:active { transform: none; }
 }
+
+
+/* ── Iris Keepsake（克制靛蓝版）新手引导升级样式 ──────────────────────── */
+.oobe {
+  background: linear-gradient(180deg, var(--ik-ground-top, #f5f6fa) 0%, var(--ik-ground, #f2f4f8) 44%);
+}
+.oobe-panel {
+  border: 0 !important;
+  border-radius: var(--ik-radius-card, 20px) !important;
+  box-shadow: var(--ik-shadow-card) !important;
+}
+.oobe-primary {
+  background: linear-gradient(180deg, var(--ik-iris-top, #675ce4), var(--ik-iris, #5548d9)) !important;
+  box-shadow: var(--ik-shadow-iris) !important;
+  border-radius: 999px !important;
+}
+.oobe-back,
+.oobe-secondary {
+  border-radius: 999px !important;
+}
+.oobe-study-combo {
+  display: grid;
+  gap: 14px;
+}
+
+/* 开元校区互动微缩地图卡 */
+.oobe-map-card {
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+  background: var(--ik-card, #ffffff);
+}
+.oobe-map-stage {
+  position: relative;
+  height: 162px;
+  border-radius: 15px;
+  overflow: hidden;
+  background: #eef2f6;
+}
+[data-theme="dark"] .oobe-map-svg {
+  filter: brightness(0.42) saturate(0.75) contrast(1.12);
+}
+.oobe-map-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.oobe-map-pin {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  display: grid;
+  place-items: center;
+  transition: left 360ms var(--ik-spring, cubic-bezier(0.22, 1, 0.36, 1)), top 360ms var(--ik-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.oobe-map-drop {
+  position: relative;
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ik-iris, #5548d9);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(85, 72, 217, 0.45);
+}
+.oobe-map-pulse {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: rgba(85, 72, 217, 0.32);
+  animation: km-pulse-ring 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.oobe-map-float {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(24, 30, 56, 0.14);
+  display: grid;
+  gap: 2px;
+}
+[data-theme="dark"] .oobe-map-float {
+  background: rgba(28, 27, 34, 0.94);
+}
+.oobe-map-float strong {
+  font-size: 13.5px;
+  color: var(--ik-ink);
+}
+.oobe-map-float small {
+  font-size: 11.5px;
+  color: var(--ik-grey);
+}
+.oobe-map-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.oobe-map-pills button {
+  height: 38px;
+  border-radius: 999px;
+  background: var(--ik-chip, #eceaf0);
+  color: var(--ik-ink);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background-color 200ms ease, color 200ms ease, transform 180ms ease;
+}
+.oobe-map-pills button svg { width: 14px; height: 14px; }
+.oobe-map-pills button.is-active {
+  background: var(--ik-iris, #5548d9);
+  color: #ffffff;
+  box-shadow: var(--ik-shadow-iris);
+}
+.oobe-map-tip {
+  margin: 0 2px;
+  font-size: 12px;
+  color: var(--ik-grey);
+  text-align: center;
+  line-height: 1.45;
+}

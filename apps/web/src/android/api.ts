@@ -1959,7 +1959,7 @@ export const androidApi = {
   },
 
   openExternal: async (url: string) => {
-    if (!/^https?:\/\//.test(url || '')) return false
+    if (!/^(https?:\/\/|androidamap:\/\/|geo:)/.test(url || '')) return false
     try {
       await browser.openExternal({ url })
       return true

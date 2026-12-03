@@ -6,15 +6,17 @@ import { Icon } from '../icons'
 export function PageHeader({
   title,
   sub,
+  subAbove,
   refreshing,
   onRefresh,
   action,
   extra,
-  onBack,
-  onAi
+  onBack
 }: {
   title: string
   sub: string
+  /** Iris Keepsake 根页头：将日期/副标题放在粗体大标题上方 */
+  subAbove?: boolean
   /** 旧调用保留的可选参数，新版视觉不再显示英文眉标 */
   eyebrow?: string
   refreshing: boolean
@@ -22,28 +24,23 @@ export function PageHeader({
   action?: { icon: string; label: string; onClick: () => void; dot?: boolean }
   extra?: ReactNode
   onBack?: () => void
-  onAi?: () => void
 }) {
   return (
-    <header className="topbar">
+    <header className={`topbar${subAbove ? ' is-root' : ''}`}>
       <div className="topbar-main">
         {onBack && (
           <button className="iconbtn back" aria-label="返回" onClick={onBack}>
             <Icon name="left" />
           </button>
         )}
-        <div>
+        <div className="topbar-titles">
+          {subAbove && sub ? <div className="subtitle top-eyebrow">{sub}</div> : null}
           <h1>{title}</h1>
-          <div className="subtitle">{sub}</div>
+          {!subAbove && sub ? <div className="subtitle">{sub}</div> : null}
         </div>
       </div>
       <div className="actions">
         {extra}
-        {onAi && (
-          <button className="iconbtn ai-trigger" aria-label="科小喵 AI 助手" onClick={onAi}>
-            <Icon name="sparkles" />
-          </button>
-        )}
         <button
           className={`iconbtn refresh ${refreshing ? 'spin' : ''}`}
           aria-label={refreshing ? '正在刷新' : '刷新数据'}

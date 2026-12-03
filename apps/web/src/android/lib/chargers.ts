@@ -41,6 +41,9 @@ function aggregate(points, rules) {
         free: 0,
         charging: 0,
         distance: p.distance,
+        latSum: 0,
+        lngSum: 0,
+        coordCount: 0,
         error: null
       }
       byKey.set(key, row)
@@ -50,6 +53,11 @@ function aggregate(points, rules) {
     row.free += p.free || 0
     row.charging += p.charging || 0
     row.distance = Math.min(row.distance, p.distance)
+    if (Number.isFinite(p.lat) && Number.isFinite(p.lng)) {
+      row.latSum += p.lat
+      row.lngSum += p.lng
+      row.coordCount += 1
+    }
     for (const c of codes) if (row.devices.indexOf(c) < 0) row.devices.push(c)
     if (row.raw !== p.name && row.raw.split(' / ').indexOf(p.name) < 0) row.raw += ' / ' + p.name
   }
@@ -65,6 +73,8 @@ function aggregate(points, rules) {
     free: r.free,
     charging: r.charging,
     distance: Math.round(r.distance),
+    lat: r.coordCount > 0 ? +(r.latSum / r.coordCount).toFixed(6) : null,
+    lng: r.coordCount > 0 ? +(r.lngSum / r.coordCount).toFixed(6) : null,
     error: r.error
   }))
 

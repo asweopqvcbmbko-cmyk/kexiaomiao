@@ -6,7 +6,7 @@ import type { CardInfo, ChaoxingDashboard, ChargerData, CourseTable, Exam, Notic
 import type { AirconElectricityResult, AirconRoom } from './types/aircon-electricity'
 import type { DormElectricityResult, DormRoom } from './types/dorm-electricity'
 
-export type AppTab = 'home' | 'dashboard' | 'map' | 'notices' | 'profile'
+export type AppTab = 'home' | 'dashboard' | 'notices' | 'profile'
 export type CardKey = 'focus' | 'exam' | 'notices' | 'aircon' | 'dorm' | 'chargers' | 'card'
 
 export const ONBOARDING_VERSION_KEY = 'haust:onboarding_v2'
@@ -52,7 +52,7 @@ export type BootState = {
   snapshot: HomeSnapshot | null
 }
 
-const VALID_TABS: AppTab[] = ['home', 'dashboard', 'map', 'notices', 'profile']
+const VALID_TABS: AppTab[] = ['home', 'dashboard', 'notices', 'profile']
 
 function safeReadJson<T>(key: string, fallback: T): T {
   try {

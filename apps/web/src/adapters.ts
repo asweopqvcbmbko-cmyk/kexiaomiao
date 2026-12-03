@@ -673,6 +673,8 @@ export function chargerView(c: ChargerData | null) {
       charging: r.charging,
       devices: r.deviceCount,
       distance: r.distance,
+      lat: r.lat ?? null,
+      lng: r.lng ?? null,
       percent: r.total ? Math.round((r.free / r.total) * 100) : 0
     })),
     at: c.fetchedAt,

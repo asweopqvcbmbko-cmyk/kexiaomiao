@@ -19,6 +19,7 @@ import {
   type UpdateSettings
 } from './updater'
 import { useAndroidBack, useToast } from './hooks'
+import { HAUST_GUIDE_URL } from './campus-map'
 import { Home } from './pages/Home'
 import { DormBinding } from './components/DormBinding'
 import { DormElecBinding } from './components/DormElecBinding'
@@ -34,7 +35,6 @@ import {
 } from './android/lib/chaoxing'
 import { Schedule } from './pages/Schedule'
 import { Profile, type ProfileSubPage } from './pages/Profile'
-import { CampusMap } from './pages/CampusMap'
 import { CardPage, ChargersPage, ExamPage, NoticesPage } from './pages/Subs'
 import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsDormElectricity, supportsNativeAuth } from './api'
 import {
@@ -97,7 +97,6 @@ const DEFAULT_ANCHOR: WeekAnchor = { week: 10, monday: '2026-11-02' }
 const NAV: Array<[Tab, string, string]> = [
   ['home', '首页', 'home'],
   ['dashboard', '学习', 'book'],
-  ['map', '地图', 'map'],
   ['notices', '通知', 'bell'],
   ['profile', '我的', 'user']
 ]
@@ -491,7 +490,6 @@ export default function App() {
     | { kind: 'schoolLogin'; returnToNotice?: NoticeItem }
     | { kind: 'chaoxingLogin' }
     | { kind: 'logoutChaoxing' }
-    | { kind: 'globalAi'; context: string }
   >(null)
   const [updateSettings, setUpdateSettings] = useState<UpdateSettings>(() => readUpdateSettings())
   const [appVersion, setAppVersion] = useState<AppVersionInfo>({ versionCode: 11, versionName: '0.1.10' })
@@ -1648,7 +1646,7 @@ export default function App() {
           onLocateRoom={(room) => {
             setModal(null)
             setMapFocusRoom(room)
-            go('map')
+            go('home')
           }}
           onClose={() => setModal(null)}
           onConflict={() => setModal({ kind: 'conflict', id: c.id })}
@@ -1816,23 +1814,6 @@ export default function App() {
         />
       )
     }
-    if (modal.kind === 'globalAi') {
-      return (
-        <Modal title="科小喵 AI 助手" onClose={() => setModal(null)}>
-          <div className="ai-preview-pill">
-            <Icon name="sparkles" />
-            <span>已识别当前上下文：{modal.context}</span>
-          </div>
-          <p className="bodycopy" style={{ marginTop: 12 }}>
-            科小喵 AI 将在第五阶段正式上线，支持自带 API Key（OpenAI 兼容协议：DeepSeek、硅基流动、通义千问、Kimi、Ollama 等），并可通过上下文胶囊按需附带当前页的脱敏课表、待办或通知正文。
-          </p>
-          <p className="prototype">所有密钥均加密保存在本机，直连你配置的模型服务，不经任何第三方中转。</p>
-          <button className="primary" onClick={() => setModal(null)}>
-            知道了
-          </button>
-        </Modal>
-      )
-    }
     return null
   }
 
@@ -1870,7 +1851,6 @@ export default function App() {
           onOpen={openNotice}
           onMarkAllRead={markAllNoticesRead}
           onLogin={onLoginTap}
-          onAi={() => setModal({ kind: 'globalAi', context: `校园通知（${unread} 条未读）` })}
         />
       )
     if (sub === 'chargers')
@@ -1954,6 +1934,11 @@ export default function App() {
               ? '已登录 · 正在同步校园卡与充电桩…'
               : ''
 
+    const chaoxingTodoCount = chaoxingDash?.loggedIn
+      ? (chaoxingDash.works?.filter((w) => w.uncommitted && !w.expired).length || 0) +
+        (chaoxingDash.exams?.filter((e) => !e.finished && !e.expired).length || 0)
+      : null
+
     if (tab === 'home')
       return (
         <Home
@@ -1972,15 +1957,25 @@ export default function App() {
           ripples={ripples}
           onRefresh={manualRefresh}
           onOpenNotices={() => go('notices')}
+          onOpenDashboard={() => go('dashboard')}
           onOpenNotice={openNotice}
           unreadNotices={unreadNotices}
           noticeTitles={latestNoticeTitles}
+          chaoxingTodoCount={chaoxingTodoCount}
           chargers={chView}
           card={cdView}
           room={airconRoom}
           electricity={airconResult}
           dormRoom={dormRoom}
           dormElectricity={dormResult}
+          focusRoom={mapFocusRoom}
+          onConsumeFocus={() => setMapFocusRoom(null)}
+          onOpenExternal={(url) => data.openExternal(url)}
+          onOpenGuide={() => {
+            void data.openInApp(HAUST_GUIDE_URL, '河科大生存指北').then((ok) => {
+              if (!ok) void data.openExternal(HAUST_GUIDE_URL)
+            })
+          }}
           onOpenChargers={() => setSub('chargers')}
           onOpenCard={() => setSub('card')}
           onBindRoom={() => {
@@ -2006,7 +2001,6 @@ export default function App() {
           hasTable={hasTable}
           courseError={courseError}
           onLogin={onLoginTap}
-          onAi={() => setModal({ kind: 'globalAi', context: `今日课表（${todaySessions.length} 节课）` })}
         />
       )
     if (tab === 'dashboard')
@@ -2026,23 +2020,6 @@ export default function App() {
           onLogout={() => setModal({ kind: 'logoutChaoxing' })}
           onOpenItem={openChaoxingItem}
           onLaunchApp={() => void launchChaoxingApp()}
-          onAi={() => setModal({ kind: 'globalAi', context: '学习待办与课程资料' })}
-        />
-      )
-    if (tab === 'map')
-      return (
-        <CampusMap
-          todaySessions={todaySessions}
-          chargerFree={chView?.free ?? null}
-          chargerTotal={chView?.total ?? null}
-          refreshing={refreshing || !!syncStage}
-          focusRoom={mapFocusRoom}
-          onConsumeFocus={() => setMapFocusRoom(null)}
-          onRefresh={manualRefresh}
-          onOpenSchedule={() => setSub('schedule')}
-          onOpenCharger={() => setSub('chargers')}
-          onOpenExternal={(url) => void data.openExternal(url)}
-          onAi={() => setModal({ kind: 'globalAi', context: '开元校区地图与楼栋' })}
         />
       )
     return (
@@ -2062,6 +2039,11 @@ export default function App() {
         chaoxingLoggedIn={!!chaoxingDash?.loggedIn && !demoMode}
         onLogoutChaoxing={() => setModal({ kind: 'logoutChaoxing' })}
         onOpenExternal={(url) => void data.openExternal(url)}
+        onOpenGuide={() => {
+          void data.openInApp(HAUST_GUIDE_URL, '河科大生存指北').then((ok) => {
+            if (!ok) void data.openExternal(HAUST_GUIDE_URL)
+          })
+        }}
         onClearCache={async () => {
           await data.clearCache()
           clearChaoxingState()
@@ -2110,7 +2092,6 @@ export default function App() {
         onSubPageChange={setProfileSubPage}
         appVersionName={appVersion.versionName}
         hasUpdate={!!availableUpdate}
-        onAi={() => setModal({ kind: 'globalAi', context: '账号与模型设置' })}
       />
     )
   })()
@@ -2158,9 +2139,9 @@ export default function App() {
             {isConnected() ? '已连接本机数据服务' : '未连接数据服务'}
           </div>
         </aside>
-        <main className={`content${sub === 'schedule' ? ' schedule-page' : ''}`} id="content">
+        <main className={`content${sub === 'schedule' ? ' schedule-page' : ''}${!sub && tab === 'home' ? ' home-map-mode' : ''}`} id="content">
           <PullToRefresh
-            disabled={!!modal || !!sub || tab === 'profile' || tab === 'map'}
+            disabled={!!modal || !!sub || tab === 'profile' || tab === 'home'}
             refreshing={tab === 'dashboard' ? chaoxingLoading : refreshing}
             onRefresh={() => (tab === 'dashboard' ? refreshChaoxing({ force: true }) : manualRefresh())}
           >
