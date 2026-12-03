@@ -198,6 +198,43 @@ export function periodSection(p: number, date: Date = new Date()): string {
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
 export const weekdayName = (d: number) => `周${WEEKDAYS[Math.max(0, Math.min(6, d - 1))]}`
 
+export type WeekAnchor = { week: number; monday: string }
+
+/** 本地时区下某天所在周的周一日期 YYYY-MM-DD */
+export function localMondayString(date: Date = new Date()): string {
+  const x = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const wd = x.getDay() === 0 ? 7 : x.getDay()
+  x.setDate(x.getDate() - (wd - 1))
+  return [x.getFullYear(), x.getMonth() + 1, x.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-')
+}
+
+/**
+ * 从教务会话生成周次锚点：必须使用 status.checkedAt 所在周的周一（绝不用当前时间），
+ * 防止跨周加载上周缓存的 currentWeek 时把旧周次错误绑定到新一周的周一。
+ */
+export function anchorFromSession(
+  status: { currentWeek?: number | null; checkedAt?: string; verified?: boolean } | null | undefined
+): WeekAnchor | null {
+  if (!status || status.verified === false) return null
+  const cw = Number(status.currentWeek)
+  if (!Number.isInteger(cw) || cw < 1 || cw > 25) return null
+  if (!status.checkedAt) return null
+  const checkedDate = new Date(status.checkedAt)
+  if (!Number.isFinite(checkedDate.getTime())) return null
+  return { week: cw, monday: localMondayString(checkedDate) }
+}
+
+/** 按锚点与当前本地日期推算真实教学周（跨周一零点自动推进） */
+export function computeCurrentWeek(anchor: WeekAnchor, now: Date = new Date()): number {
+  const currentMonday = new Date(`${localMondayString(now)}T00:00:00`)
+  const anchorMonday = new Date(`${anchor.monday}T00:00:00`)
+  if (!Number.isFinite(anchorMonday.getTime())) return Math.max(1, Math.min(20, anchor.week || 1))
+  const weeksFromAnchor = Math.round((currentMonday.getTime() - anchorMonday.getTime()) / 604_800_000)
+  return Math.max(1, Math.min(20, anchor.week + weeksFromAnchor))
+}
+
 function parseWeekParts(weeks: string): Array<{ from: number; to: number; parity: 'all' | 'odd' | 'even' }> {
   const normalized = String(weeks || '').normalize('NFKC').trim()
   if (!normalized) return []

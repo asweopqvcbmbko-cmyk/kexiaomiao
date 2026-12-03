@@ -72,6 +72,9 @@ import {
   periodTime,
   sessionsForWeek,
   scheduleExtras,
+  anchorFromSession,
+  computeCurrentWeek,
+  type WeekAnchor,
   weekdayName,
   type ConflictGroup,
 } from './adapters'
@@ -84,9 +87,11 @@ type Tab = AppTab
 type Sub = null | 'schedule' | 'chargers' | 'card' | 'exam'
 
 const READ_KEY = 'haust-kxm-read-v1'
-const WEEK_KEY = 'haust-kxm-week'
 const VIEW_KEY = 'haust-kxm-sched-view'
-const ANCHOR_KEY = 'haust-kxm-anchor'
+const ANCHOR_KEY = 'haust-kxm-anchor-v2'
+const LEGACY_ANCHOR_KEY = 'haust-kxm-anchor'
+const LEGACY_WEEK_KEY = 'haust-kxm-week'
+const DEFAULT_ANCHOR: WeekAnchor = { week: 10, monday: '2026-11-02' }
 
 const NAV: Array<[Tab, string, string]> = [
   ['home', '首页', 'home'],
@@ -113,16 +118,16 @@ const todayWeekday = () => {
   const d = new Date().getDay()
   return d === 0 ? 7 : d
 }
-function mondayOf(d: Date) {
-  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-  const wd = x.getDay() === 0 ? 7 : x.getDay()
-  x.setDate(x.getDate() - (wd - 1))
-  return x
-}
-function loadAnchor(): { week: number; monday: string } {
-  const saved = lsGet<{ week: number; monday: string } | null>(ANCHOR_KEY, null)
-  if (saved && Number(saved.week) >= 1 && saved.monday) return saved
-  return { week: 10, monday: '2026-11-02' }
+function loadAnchor(): WeekAnchor {
+  try {
+    localStorage.removeItem(LEGACY_ANCHOR_KEY)
+    localStorage.removeItem(LEGACY_WEEK_KEY)
+  } catch (_) {}
+  const saved = lsGet<WeekAnchor | null>(ANCHOR_KEY, null)
+  if (saved && Number.isInteger(Number(saved.week)) && Number(saved.week) >= 1 && /^\d{4}-\d{2}-\d{2}$/.test(saved.monday || '')) {
+    return { week: Number(saved.week), monday: saved.monday }
+  }
+  return DEFAULT_ANCHOR
 }
 
 function NoticeImage({ src, alt, referer }: { src: string; alt: string; referer?: string }) {
@@ -461,10 +466,11 @@ export default function App() {
   }, [])
 
   /* ---------------- 交互状态 ---------------- */
-  const [week, setWeek] = useState(() => Number(lsGet(WEEK_KEY, 10)) || 10)
+  const [anchor, setAnchor] = useState(loadAnchor)
+  const [week, setWeek] = useState(() => computeCurrentWeek(loadAnchor()))
+  const weekTouchedRef = useRef(false)
   const [view, setView] = useState<'day' | 'week'>(() => (lsGet<string>(VIEW_KEY, 'day') === 'week' ? 'week' : 'day'))
   const [day, setDay] = useState(todayWeekday)
-  const [anchor, setAnchor] = useState(loadAnchor)
   const [readIds, setReadIds] = useState<string[]>(() => lsGet(READ_KEY, [] as string[]))
 
   const [modal, setModal] = useState<
@@ -1036,27 +1042,19 @@ export default function App() {
     }
   }, [refreshAll, refreshAircon, refreshDorm])
 
-  /* 周次锚点：拿到教务当前周就刷新；日期按「锚点周 + 偏移」推算 */
+  /* 周次锚点：仅用已验活且带 checkedAt 的教务会话校准，锚定到 checkedAt 所在周的周一 */
   useEffect(() => {
-    const cw = status?.currentWeek
-    if (!cw) return
-    const monday = mondayOf(new Date())
-    const localMonday = [monday.getFullYear(), monday.getMonth() + 1, monday.getDate()]
-      .map((part) => String(part).padStart(2, '0')).join('-')
-    const next = { week: cw, monday: localMonday }
+    const next = anchorFromSession(status)
+    if (!next) return
     setAnchor((prev) => (prev.week === next.week && prev.monday === next.monday ? prev : next))
-    setWeek((w) => {
-      if (w === 10 && cw !== 10) return cw
-      return w
-    })
-  }, [status?.currentWeek])
+    if (!weekTouchedRef.current) {
+      setWeek(computeCurrentWeek(next))
+    }
+  }, [status?.currentWeek, status?.checkedAt, status?.verified])
 
   useEffect(() => {
     lsSet(ANCHOR_KEY, anchor)
   }, [anchor])
-  useEffect(() => {
-    lsSet(WEEK_KEY, week)
-  }, [week])
 
   /* ---------------- 派生数据 ---------------- */
   /** 课表到底有没有拉到（区分「真没课」和「没登录/没拉下来」） */
@@ -1069,10 +1067,7 @@ export default function App() {
   const scheduleExtraItems = useMemo(() => scheduleExtras(table, week), [table, week])
   const conflicts = useMemo(() => conflictGroups(sessions), [sessions])
   const todayWd = todayWeekday()
-  const currentMonday = mondayOf(new Date())
-  const anchorMonday = new Date(`${anchor.monday}T00:00:00`)
-  const weeksFromAnchor = Math.round((currentMonday.getTime() - anchorMonday.getTime()) / 604_800_000)
-  const currentWeek = status?.currentWeek ?? Math.max(1, Math.min(20, anchor.week + weeksFromAnchor))
+  const currentWeek = computeCurrentWeek(anchor)
   const todaySessions = useMemo(
     () => sessionsForWeek(table, currentWeek).filter((s) => s.day === todayWd).sort((a, b) => a.start - b.start),
     [table, currentWeek, todayWd]
@@ -1880,9 +1875,16 @@ export default function App() {
           refreshing={refreshing}
           onRefresh={manualRefresh}
           onBack={() => setSub(null)}
-          onWeek={(d) => setWeek((w) => Math.min(20, Math.max(1, w + d)))}
-          onSelectWeek={(w) => setWeek(Math.min(20, Math.max(1, w)))}
+          onWeek={(d) => {
+            weekTouchedRef.current = true
+            setWeek((w) => Math.min(20, Math.max(1, w + d)))
+          }}
+          onSelectWeek={(w) => {
+            weekTouchedRef.current = true
+            setWeek(Math.min(20, Math.max(1, w)))
+          }}
           onReset={() => {
+            weekTouchedRef.current = false
             setWeek(currentWeek)
             setDay(todayWd)
           }}

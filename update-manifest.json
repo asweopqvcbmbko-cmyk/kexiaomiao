@@ -1,5 +1,5 @@
 {
-    "updatedAt":  "2026-12-02T16:35:00Z",
+    "updatedAt":  "2026-12-03T03:14:00Z",
     "schemaVersion":  1,
     "beta":  {
                  "mirrors":  [
@@ -17,17 +17,17 @@
              },
     "stable":  {
                    "mirrors":  [
-                                   "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.7/kexiaomiao-v0.2.7.apk",
-                                   "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.7/kexiaomiao-v0.2.7.apk"
+                                   "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.8/kexiaomiao-v0.2.8.apk",
+                                   "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.8/kexiaomiao-v0.2.8.apk"
                                ],
-                   "apkUrl":  "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.7/kexiaomiao-v0.2.7.apk",
-                   "size":  3528748,
-                   "notes":  "1. 实验课正式入表：有固定上课时间的实验课现已直接显示在对应周次的日/周课表网格及首页「今日课表」中，配有独立配色与「实验」角标，点击卡片可查看所属课程、实验项目、批次、指导教师与实验室地点\n2. 周六周日课程完整显示：修复部分周末课程与单双周/中文周次课程未显示的问题；当周包含周末课程或实验课时，周视图会自动展开为 7 天，手动切换「5 天 / 7 天」后也会自动记住偏好（若锁定 5 天但当周周末有课，按钮上会有圆点提示）\n3. 实践与开放实验按周整理：无固定节次的集中实践或开放实验仅在对应周次下方清晰呈现，不再与已入表实验课重复堆砌，并支持按需展开查看其他周安排",
-                   "publishedAt":  "2026-12-02T16:35:00Z",
-                   "sha256":  "2b0164d6cdefd984d16adb007752ff987a8439bf088ed0a09a0bbe7cbd059e95",
+                   "apkUrl":  "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.8/kexiaomiao-v0.2.8.apk",
+                   "size":  3528916,
+                   "notes":  "1. 修复课表跨周日期差一周的问题：彻底解决跨周打开应用时本周日期与教学周错位 1 周的情况，升级后自动校准恢复正确周次，周一零点自动推进至新一周\n2. 打开课表默认直达本周：每次重新启动应用后默认展示当前真实教学周，不再停留在上次翻看过的历史周次（单次使用期间仍会记住你的翻周位置）",
+                   "publishedAt":  "2026-12-03T03:14:00Z",
+                   "sha256":  "f7896a8501f2cf8bbcd496958bafcb7256d79401025aa95369162ab7e296ca9d",
                    "channel":  "stable",
-                   "versionName":  "0.2.7",
-                   "versionCode":  34
+                   "versionName":  "0.2.8",
+                   "versionCode":  35
                },
     "changelog":  [
                       {
@@ -101,6 +101,12 @@
                           "versionCode":  34,
                           "versionName":  "0.2.7",
                           "notes":  "1. 实验课正式入表：有固定上课时间的实验课现已直接显示在对应周次的日/周课表网格及首页「今日课表」中，配有独立配色与「实验」角标，点击卡片可查看所属课程、实验项目、批次、指导教师与实验室地点\n2. 周六周日课程完整显示：修复部分周末课程与单双周/中文周次课程未显示的问题；当周包含周末课程或实验课时，周视图会自动展开为 7 天，手动切换「5 天 / 7 天」后也会自动记住偏好（若锁定 5 天但当周周末有课，按钮上会有圆点提示）\n3. 实践与开放实验按周整理：无固定节次的集中实践或开放实验仅在对应周次下方清晰呈现，不再与已入表实验课重复堆砌，并支持按需展开查看其他周安排"
+                      },
+                      {
+                          "channel":  "stable",
+                          "versionCode":  35,
+                          "versionName":  "0.2.8",
+                          "notes":  "1. 修复课表跨周日期差一周的问题：彻底解决跨周打开应用时本周日期与教学周错位 1 周的情况，升级后自动校准恢复正确周次，周一零点自动推进至新一周\n2. 打开课表默认直达本周：每次重新启动应用后默认展示当前真实教学周，不再停留在上次翻看过的历史周次（单次使用期间仍会记住你的翻周位置）"
                       }
                   ]
 }
