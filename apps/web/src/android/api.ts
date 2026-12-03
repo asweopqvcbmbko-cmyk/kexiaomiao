@@ -12,6 +12,7 @@ import { chaoxing, eams, notices, card, chargers } from './lib/exports'
 import { browser, engine, overlay } from './engine'
 import { CapacitorHttp, ExceptionCode, registerPlugin } from '@capacitor/core'
 import { retireStudyData } from './retired-study-data'
+import { createEngineQueue, canOpenInAppOverlay, type EnginePriority } from './lib/engine-queue'
 import { createAirconElectricityService } from './lib/aircon-electricity'
 import { CWPAY_APP_REFERER, CWPAY_CAS_LOGIN_URL, CWPAY_ORIGIN, createDormElectricityService } from './lib/dorm-electricity'
 import type { NoticeHttpClient } from './lib/notices'
@@ -211,16 +212,14 @@ const isEamsLanding = (url: string) => /\/eams\/(loginExt|.*login[^/]*\.action)/
 const CAS_LOGIN = /^https:\/\/cas(?:-haust-edu-cn-s)?\.haust\.edu\.cn\/cas\/login(?:[?#]|$)/
 const isCasPage = (url: string) => CAS_LOGIN.test(url)
 
-/* ---------------- 串行锁 ---------------- */
-/** 隐藏 WebView 只有一个，所有靠它取数的调用都必须串行（桌面版是 withEngine） */
-let chain: Promise<any> = Promise.resolve()
-function withEngine<T>(fn: () => Promise<T>): Promise<T> {
-  const run = chain.then(fn, fn)
-  chain = run.then(
-    () => undefined,
-    () => undefined
-  )
-  return run
+/* ---------------- 串行优先级锁 ---------------- */
+/** 隐藏 WebView 只有一个，所有靠它取数的调用都必须串行；用户主动交互优先于后台低优先级预热 */
+const engineQueue = createEngineQueue()
+let authOverlayActive = false
+let openInAppOpening = false
+
+function withEngine<T>(fn: () => Promise<T>, priority: EnginePriority = 'normal'): Promise<T> {
+  return engineQueue.enqueue(fn, priority)
 }
 
 /* ---------------- 本地缓存 ---------------- */
@@ -870,14 +869,18 @@ async function recoverSession(): Promise<boolean> {
   return !!st.loggedIn
 }
 
-function recoverNoticeSession(version: number): Promise<boolean> {
+function recoverNoticeSession(version: number, priority: EnginePriority = 'low'): Promise<boolean> {
   return single('notices:recover:' + version, () => withEngine(async () => {
     checkNoticeSession(version)
+    // 后台低优先级预热若发现有更高优先级的前台任务排队且已有票据，则让路不阻塞前台
+    if (priority === 'low' && engineQueue.hasPendingHigherThan('low') && await hasNoticePortalCookie().catch(() => false)) {
+      return true
+    }
     // The notice request already rejected the session, including any cookie still in the jar.
     const session = await ensureSession({ forceRelogin: true, verifyPortal: true })
     checkNoticeSession(version)
     return session.portalReady === true
-  })).catch(() => false)
+  }, priority)).catch(() => false)
 }
 
 const AIRCON_DEVICE_KEY = 'haust.settings.aircon-device-id'
@@ -1207,7 +1210,17 @@ function cachedChaoxingCourses<T extends ChaoxingActivitiesResult | ChaoxingProg
 
 function prepareStudyData() {
   // The legacy migration clears Chaoxing cookies. Run it before opening a new session.
-  return studyMigration ??= retireStudyData().catch(() => {})
+  // If any step partially fails, clear the memoized promise so a future attempt retries only the unfinished step(s).
+  if (!studyMigration) {
+    studyMigration = retireStudyData()
+      .then((done) => {
+        if (!done) studyMigration = undefined
+      })
+      .catch(() => {
+        studyMigration = undefined
+      })
+  }
+  return studyMigration
 }
 
 const CHAOXING_HOSTS = [
@@ -1375,6 +1388,7 @@ async function loginChaoxingSilently(request: Extract<AuthRequest, { platform: '
 
 export const androidApi = {
   nativeAuth: (request: AuthRequest, options: AuthOptions): Promise<AuthResult> => withEngine(async () => {
+    authOverlayActive = true
     try {
       options.signal.throwIfAborted()
       return request.platform === 'school'
@@ -1388,8 +1402,10 @@ export const androidApi = {
           : { reason: 'network' as const, message: '无法完成登录，请检查网络后重试' }
       if (!options.signal.aborted) options.onProgress({ type: 'failure', ...failure })
       return { ok: false, ...failure }
+    } finally {
+      authOverlayActive = false
     }
-  }),
+  }, 'high'),
   saveImageToGallery: (dataUrl: string, filename?: string) => browser.saveImageToGallery({ dataUrl, filename }),
   chaoxingCourseCache: () => ({
     activities: read<ChaoxingActivitiesResult>('chaoxing.activities'),
@@ -1617,20 +1633,25 @@ export const androidApi = {
 
   login: (options?: SchoolLogin) =>
     withEngine(() => changeSchoolSession(async () => {
-      // 用户主动点击登录时重置熔断标记，允许重新走一次手动/自动登录
-      autoLoginTripped = false
-      writeLastAutoLoginAt(0)
-      writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
-      try { localStorage.removeItem(AIRCON_FAIL_TS_KEY) } catch (_) {}
-      if (options?.username) {
-        const prev = await readCred().catch(() => null)
-        if (prev?.username && prev.username !== options.username) {
-          await clearSchoolCookies().catch(() => false)
-          clearAccountCache()
+      authOverlayActive = true
+      try {
+        // 用户主动点击登录时重置熔断标记，允许重新走一次手动/自动登录
+        autoLoginTripped = false
+        writeLastAutoLoginAt(0)
+        writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
+        try { localStorage.removeItem(AIRCON_FAIL_TS_KEY) } catch (_) {}
+        if (options?.username) {
+          const prev = await readCred().catch(() => null)
+          if (prev?.username && prev.username !== options.username) {
+            await clearSchoolCookies().catch(() => false)
+            clearAccountCache()
+          }
         }
+        return await statusNow(true, undefined, options, options?.remember)
+      } finally {
+        authOverlayActive = false
       }
-      return statusNow(true, undefined, options, options?.remember)
-    })),
+    }), 'high'),
 
   refreshCourses: () =>
     single('courses', () =>
@@ -1953,18 +1974,25 @@ export const androidApi = {
       target = notices.toWebVpnUrl(target) || target
     }
     if (!/^https:\/\//.test(target)) return false
+    if (!canOpenInAppOverlay({ opening: openInAppOpening, authOverlayBusy: authOverlayActive })) {
+      log('openInApp busy', { opening: openInAppOpening, authOverlayActive })
+      return false
+    }
+    openInAppOpening = true
     try {
       const host = new URL(target).hostname
       if (/(?:-haust-edu-cn-s|webvpn)\.haust\.edu\.cn$/i.test(host)) {
         const hasTicket = await hasNoticePortalCookie().catch(() => false)
         if (!hasTicket) {
-          await recoverNoticeSession(noticeSessionVersion).catch(() => false)
+          await recoverNoticeSession(noticeSessionVersion, 'high').catch(() => false)
         }
       }
       await browser.open({ url: target, title, ...(downloadSubDir ? { downloadSubDir } : {}) })
       return true
     } catch (_) {
       return false
+    } finally {
+      openInAppOpening = false
     }
   },
 

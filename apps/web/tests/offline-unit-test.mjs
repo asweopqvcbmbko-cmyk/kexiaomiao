@@ -1930,6 +1930,75 @@ async function runTests() {
   assert.equal(anchorFromSession({ currentWeek: 13, checkedAt: sunNight.toISOString(), verified: false }), null)
   assert.equal(anchorFromSession({ currentWeek: null, checkedAt: thuMorning.toISOString(), verified: true }), null)
 
+  console.log('60. Testing Phase 1 stability: priority engine queue, openInApp busy guard, and per-step retireStudyData...')
+  const { createEngineQueue, canOpenInAppOverlay, runRetirementSteps } = await import('../src/android/lib/engine-queue.ts')
+  const eq = createEngineQueue()
+  const order = []
+  let releaseFirst
+  const firstHold = new Promise((resolve) => { releaseFirst = resolve })
+
+  const p1 = eq.enqueue(async () => {
+    order.push('in-flight')
+    await firstHold
+    return 'done-1'
+  }, 'low')
+  assert.equal(eq.isBusy(), true)
+
+  const pLow = eq.enqueue(async () => { order.push('low'); return 'low' }, 'low')
+  const pNorm1 = eq.enqueue(async () => { order.push('norm-1'); throw new Error('isolated-boom') }, 'normal')
+  const pNorm2 = eq.enqueue(async () => { order.push('norm-2'); return 'norm-2' }, 'normal')
+  const pHigh = eq.enqueue(async () => { order.push('high'); return 'high' }, 'high')
+
+  assert.equal(eq.hasPendingHigherThan('low'), true)
+  assert.equal(eq.pendingCount('normal'), 3)
+  assert.equal(eq.pendingCount('low'), 4)
+
+  releaseFirst()
+  assert.equal(await p1, 'done-1')
+  assert.equal(await pHigh, 'high')
+  await assert.rejects(pNorm1, /isolated-boom/)
+  assert.equal(await pNorm2, 'norm-2')
+  assert.equal(await pLow, 'low')
+  assert.deepEqual(order, ['in-flight', 'high', 'norm-1', 'norm-2', 'low'])
+  assert.equal(eq.isBusy(), false)
+  assert.equal(eq.hasPendingHigherThan('low'), false)
+
+  assert.equal(canOpenInAppOverlay({ opening: false, authOverlayBusy: false }), true)
+  assert.equal(canOpenInAppOverlay({ opening: true, authOverlayBusy: false }), false)
+  assert.equal(canOpenInAppOverlay({ opening: false, authOverlayBusy: true }), false)
+
+  const memStore = new Map()
+  const retireStorage = {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => { memStore.set(k, String(v)) }
+  }
+  const runs = { reminders: 0, credentials: 0, cookies: 0 }
+  let failCookies = true
+  const makeSteps = () => [
+    ['reminders', async () => { runs.reminders += 1 }],
+    ['credentials', async () => { runs.credentials += 1 }],
+    ['cookies', async () => {
+      runs.cookies += 1
+      if (failCookies) throw new Error('cookie jar busy')
+    }]
+  ]
+  const firstPass = await runRetirementSteps(retireStorage, makeSteps())
+  assert.equal(firstPass, false)
+  assert.equal(retireStorage.getItem('haust.storage.retirement.v1'), null)
+  assert.deepEqual(runs, { reminders: 1, credentials: 1, cookies: 1 })
+
+  // Second pass retries ONLY cookies; reminders & credentials are already marked done
+  failCookies = false
+  const secondPass = await runRetirementSteps(retireStorage, makeSteps())
+  assert.equal(secondPass, true)
+  assert.equal(retireStorage.getItem('haust.storage.retirement.v1'), 'complete')
+  assert.deepEqual(runs, { reminders: 1, credentials: 1, cookies: 2 })
+
+  // Third pass is a complete no-op
+  const thirdPass = await runRetirementSteps(retireStorage, makeSteps())
+  assert.equal(thirdPass, true)
+  assert.deepEqual(runs, { reminders: 1, credentials: 1, cookies: 2 })
+
   console.log('ALL OFFLINE UNIT TESTS PASSED')
 }
 

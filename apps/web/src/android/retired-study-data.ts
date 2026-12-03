@@ -1,10 +1,16 @@
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { registerPlugin } from '@capacitor/core'
 import { browser } from './engine'
+import { runRetirementSteps } from './lib/engine-queue'
 
 const credentials = registerPlugin<{ purgeRetiredCredentials(): Promise<void> }>('SchoolCredentials')
 const reminderKey = 'haust.xxt.reminders.scheduled.v1'
-const migrationKey = 'haust.storage.retirement.v1'
+
+const RETIRED_COOKIE_HOSTS = [
+  'chaoxing.com', 'i.chaoxing.com', 'passport2.chaoxing.com', 'mooc1.chaoxing.com',
+  'mooc2-ans.chaoxing.com', 'mooc1-api.chaoxing.com', 'notice.chaoxing.com',
+  'mobilelearn.chaoxing.com', 'im.chaoxing.com'
+].join(',')
 
 export function removeRetiredWebData() {
   for (const key of [
@@ -24,16 +30,13 @@ export async function cancelRetiredReminders() {
   localStorage.removeItem(reminderKey)
 }
 
-export async function retireStudyData() {
-  if (localStorage.getItem(migrationKey) === 'complete') return
-  const results = await Promise.allSettled([
-    cancelRetiredReminders(),
-    credentials.purgeRetiredCredentials(),
-    browser.clearCookiesForHosts({ hosts: [
-      'chaoxing.com', 'i.chaoxing.com', 'passport2.chaoxing.com', 'mooc1.chaoxing.com',
-      'mooc2-ans.chaoxing.com', 'mooc1-api.chaoxing.com', 'notice.chaoxing.com',
-      'mobilelearn.chaoxing.com', 'im.chaoxing.com'
-    ].join(',') }).then(({ ok }) => { if (!ok) throw new Error('Retired cookies could not be cleared') })
+export async function retireStudyData(): Promise<boolean> {
+  return runRetirementSteps(localStorage, [
+    ['reminders', cancelRetiredReminders],
+    ['credentials', () => credentials.purgeRetiredCredentials()],
+    ['cookies', async () => {
+      const { ok } = await browser.clearCookiesForHosts({ hosts: RETIRED_COOKIE_HOSTS })
+      if (!ok) throw new Error('Retired cookies could not be cleared')
+    }]
   ])
-  if (results.every(result => result.status === 'fulfilled')) localStorage.setItem(migrationKey, 'complete')
 }

@@ -1336,7 +1336,9 @@ export default function App() {
       return
     }
     if (!url) return
-    void data.openInApp(url, title || '学习通任务', downloadSubDir)
+    void data.openInApp(url, title || '学习通任务', downloadSubDir).then((opened) => {
+      if (!opened) toast('内置浏览器正忙，请稍候再试')
+    })
   }, [toast])
 
   const launchChaoxingApp = useCallback(async () => {
@@ -1659,7 +1661,10 @@ export default function App() {
         isNativePlatform() &&
         (n.source === 'jwc' || /(?:-haust-edu-cn-s|webvpn|jwc)\.haust\.edu\.cn/i.test(originalUrl || ''))
       const openOriginalInApp = () => {
-        if (originalUrl) void data.openInApp(originalUrl, n.source === 'jwc' ? '教务处通知原文' : '通知原文')
+        if (!originalUrl) return
+        void data.openInApp(originalUrl, n.source === 'jwc' ? '教务处通知原文' : '通知原文').then((opened) => {
+          if (!opened) toast('内置浏览器正忙，请稍候再试')
+        })
       }
       return (
         <Modal title="通知正文" onClose={() => { noticeRequestId.current += 1; setModal(null) }}>
@@ -1698,9 +1703,15 @@ export default function App() {
                   <button
                     className="link"
                     style={{ textAlign: 'right' }}
-                    onClick={() => void ((useInAppNotice || /(?:-haust-edu-cn-s|webvpn|jwc)\.haust\.edu\.cn/i.test(att.url || ''))
-                      ? data.openInApp(att.url, att.name || '附件')
-                      : data.openExternal(att.url))}
+                    onClick={() => {
+                      if (useInAppNotice || /(?:-haust-edu-cn-s|webvpn|jwc)\.haust\.edu\.cn/i.test(att.url || '')) {
+                        void data.openInApp(att.url, att.name || '附件').then((opened) => {
+                          if (!opened) toast('内置浏览器正忙，请稍候再试')
+                        })
+                      } else {
+                        void data.openExternal(att.url)
+                      }
+                    }}
                   >
                     {att.name || '下载附件'}
                   </button>
