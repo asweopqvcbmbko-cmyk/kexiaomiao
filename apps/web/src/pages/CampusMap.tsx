@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Map as MapLibreMap, Marker as MapLibreMarker, StyleSpecification } from 'maplibre-gl'
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Icon } from '../icons'
 import { PageHeader, SectionHead } from '../components/ui'
@@ -224,6 +225,7 @@ export function CampusMap(props: {
     ;(async () => {
       try {
         const maplibregl = await import('maplibre-gl')
+        maplibregl.setWorkerUrl(maplibreWorkerUrl)
         if (disposed || !containerRef.current) return
         const map = new maplibregl.Map({
           container: containerRef.current,
