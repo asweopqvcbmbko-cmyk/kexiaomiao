@@ -1909,23 +1909,26 @@ async function runTests() {
 
   console.log('59. Testing cross-week session anchor and currentWeek calculation (Issue #2)...')
   const { anchorFromSession, computeCurrentWeek, localMondayString } = await import('../src/adapters.ts')
-  assert.equal(localMondayString(new Date('2026-11-29T22:30:00+08:00')), '2026-11-23')
-  assert.equal(localMondayString(new Date('2026-11-30T00:05:00+08:00')), '2026-11-30')
+  const sunNight = new Date(2026, 10, 29, 22, 30, 0)
+  const monEarly = new Date(2026, 10, 30, 0, 5, 0)
+  const thuMorning = new Date(2026, 11, 3, 9, 51, 0)
+  assert.equal(localMondayString(sunNight), '2026-11-23')
+  assert.equal(localMondayString(monEarly), '2026-11-30')
 
   // Last Sunday cached week 13 must anchor to 2026-11-23 and advance to week 14 on Monday 11-30
   const staleSundayAnchor = anchorFromSession({
     currentWeek: 13,
-    checkedAt: '2026-11-29T22:30:00+08:00',
+    checkedAt: sunNight.toISOString(),
     verified: true
   })
   assert.deepEqual(staleSundayAnchor, { week: 13, monday: '2026-11-23' })
-  assert.equal(computeCurrentWeek(staleSundayAnchor, new Date('2026-11-30T00:05:00+08:00')), 14)
-  assert.equal(computeCurrentWeek(staleSundayAnchor, new Date('2026-12-03T09:51:00+08:00')), 14)
+  assert.equal(computeCurrentWeek(staleSundayAnchor, monEarly), 14)
+  assert.equal(computeCurrentWeek(staleSundayAnchor, thuMorning), 14)
 
   // Unverified or missing checkedAt session must NOT overwrite anchor
   assert.equal(anchorFromSession({ currentWeek: 13, checkedAt: '', verified: false }), null)
-  assert.equal(anchorFromSession({ currentWeek: 13, checkedAt: '2026-11-29T22:30:00+08:00', verified: false }), null)
-  assert.equal(anchorFromSession({ currentWeek: null, checkedAt: '2026-12-03T09:51:00+08:00', verified: true }), null)
+  assert.equal(anchorFromSession({ currentWeek: 13, checkedAt: sunNight.toISOString(), verified: false }), null)
+  assert.equal(anchorFromSession({ currentWeek: null, checkedAt: thuMorning.toISOString(), verified: true }), null)
 
   console.log('ALL OFFLINE UNIT TESTS PASSED')
 }
