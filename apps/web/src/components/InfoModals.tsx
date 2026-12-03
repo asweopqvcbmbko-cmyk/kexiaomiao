@@ -27,12 +27,14 @@ export function CourseModal({
   course,
   week,
   conflictsOf,
+  onLocateRoom,
   onClose,
   onConflict
 }: {
   course: Session
   week: number
   conflictsOf: Array<{ id: string; name: string }>
+  onLocateRoom?: (room: string) => void
   onClose: () => void
   onConflict: () => void
 }) {
@@ -99,6 +101,15 @@ export function CourseModal({
             {conflictsOf.map((x) => x.name).join('、')}
           </span>
           <Icon name="arrow" />
+        </button>
+      ) : null}
+      {c.room && onLocateRoom ? (
+        <button
+          className="softbtn"
+          style={{ width: '100%', marginTop: 12 }}
+          onClick={() => onLocateRoom(c.room!)}
+        >
+          <Icon name="pin" /> 在 3D 校园地图中定位楼栋
         </button>
       ) : null}
       <button className="primary" onClick={onClose}>

@@ -474,6 +474,7 @@ export default function App() {
   const [view, setView] = useState<'day' | 'week'>(() => (lsGet<string>(VIEW_KEY, 'day') === 'week' ? 'week' : 'day'))
   const [day, setDay] = useState(todayWeekday)
   const [readIds, setReadIds] = useState<string[]>(() => lsGet(READ_KEY, [] as string[]))
+  const [mapFocusRoom, setMapFocusRoom] = useState<string | null>(null)
 
   const [modal, setModal] = useState<
     | null
@@ -1644,6 +1645,11 @@ export default function App() {
           course={c}
           week={week}
           conflictsOf={sessions.filter((s) => s.id !== c.id && c.conflictIds.includes(s.id))}
+          onLocateRoom={(room) => {
+            setModal(null)
+            setMapFocusRoom(room)
+            go('map')
+          }}
           onClose={() => setModal(null)}
           onConflict={() => setModal({ kind: 'conflict', id: c.id })}
         />
@@ -2030,6 +2036,8 @@ export default function App() {
           chargerFree={chView?.free ?? null}
           chargerTotal={chView?.total ?? null}
           refreshing={refreshing || !!syncStage}
+          focusRoom={mapFocusRoom}
+          onConsumeFocus={() => setMapFocusRoom(null)}
           onRefresh={manualRefresh}
           onOpenSchedule={() => setSub('schedule')}
           onOpenCharger={() => setSub('chargers')}
@@ -2152,7 +2160,7 @@ export default function App() {
         </aside>
         <main className={`content${sub === 'schedule' ? ' schedule-page' : ''}`} id="content">
           <PullToRefresh
-            disabled={!!modal || !!sub || tab === 'profile'}
+            disabled={!!modal || !!sub || tab === 'profile' || tab === 'map'}
             refreshing={tab === 'dashboard' ? chaoxingLoading : refreshing}
             onRefresh={() => (tab === 'dashboard' ? refreshChaoxing({ force: true }) : manualRefresh())}
           >
