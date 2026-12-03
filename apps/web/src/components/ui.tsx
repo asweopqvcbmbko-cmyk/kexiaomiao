@@ -10,7 +10,8 @@ export function PageHeader({
   onRefresh,
   action,
   extra,
-  onBack
+  onBack,
+  onAi
 }: {
   title: string
   sub: string
@@ -21,6 +22,7 @@ export function PageHeader({
   action?: { icon: string; label: string; onClick: () => void; dot?: boolean }
   extra?: ReactNode
   onBack?: () => void
+  onAi?: () => void
 }) {
   return (
     <header className="topbar">
@@ -37,6 +39,11 @@ export function PageHeader({
       </div>
       <div className="actions">
         {extra}
+        {onAi && (
+          <button className="iconbtn ai-trigger" aria-label="科小喵 AI 助手" onClick={onAi}>
+            <Icon name="sparkles" />
+          </button>
+        )}
         <button
           className={`iconbtn refresh ${refreshing ? 'spin' : ''}`}
           aria-label={refreshing ? '正在刷新' : '刷新数据'}

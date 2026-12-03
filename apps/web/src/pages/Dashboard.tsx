@@ -356,6 +356,7 @@ export function Dashboard(props: {
   onLogout?: () => void
   onOpenItem: (url: string, title: string, downloadSubDir?: string) => void
   onLaunchApp: () => void
+  onAi?: () => void
 }) {
   const [section, setSection] = useState<Section>('todo')
   const [todoFilter, setTodoFilter] = useState<TodoFilter>('all')
@@ -721,10 +722,11 @@ export function Dashboard(props: {
   return (
     <div className="dashboard">
       <PageHeader
-        title="仪表盘"
+        title="学习"
         sub={subtitle}
         refreshing={props.loading || courseLoading}
         onRefresh={() => courseSection && canLoad ? void load(courseSection, ignored, true) : props.onRefresh()}
+        onAi={props.onAi}
         extra={
           <div className="dash-actions">
             {(props.supported || props.demoMode) && (
@@ -742,7 +744,7 @@ export function Dashboard(props: {
       />
 
       {settingsOpen && (
-        <Modal title="仪表盘设置" onClose={() => setSettingsOpen(false)}>
+        <Modal title="学习设置" onClose={() => setSettingsOpen(false)}>
           <div className="dash-settings">
             {props.supported && !props.demoMode && props.onToggleExamSafeMode && (
               <div className="dash-exam-safe-box">

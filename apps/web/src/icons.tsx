@@ -37,7 +37,9 @@ const paths: Record<string, string> = {
   cap: 'm2 9 10-6 10 6-10 6zM6 12v6q6 5 12 0v-6M22 9v8',
   warning: 'm12 3 10 18H2zM12 9v5M12 17v1',
   cat: 'M4 9 3 3l6 3h6l6-3-1 6q5 12-8 12T4 9ZM8 12v1M16 12v1m-6 3 2 1 2-1',
-  sync: 'm4 8 4-4M4 8h5M4 8a8 8 0 0 1 15-2m1 10-4 4m4-4h-5m5 0a8 8 0 0 1-15 2'
+  sync: 'm4 8 4-4M4 8h5M4 8a8 8 0 0 1 15-2m1 10-4 4m4-4h-5m5 0a8 8 0 0 1-15 2',
+  map: 'M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20zM9 4v13.5M15 6.5V20',
+  sparkles: 'M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7zM18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z'
 }
 
 export function Icon({ name, className }: { name: string; className?: string }) {

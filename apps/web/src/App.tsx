@@ -34,6 +34,7 @@ import {
 } from './android/lib/chaoxing'
 import { Schedule } from './pages/Schedule'
 import { Profile, type ProfileSubPage } from './pages/Profile'
+import { CampusMap } from './pages/CampusMap'
 import { CardPage, ChargersPage, ExamPage, NoticesPage } from './pages/Subs'
 import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsDormElectricity, supportsNativeAuth } from './api'
 import {
@@ -95,9 +96,10 @@ const DEFAULT_ANCHOR: WeekAnchor = { week: 10, monday: '2026-11-02' }
 
 const NAV: Array<[Tab, string, string]> = [
   ['home', '首页', 'home'],
-  ['dashboard', '仪表盘', 'grid'],
+  ['dashboard', '学习', 'book'],
+  ['map', '地图', 'map'],
   ['notices', '通知', 'bell'],
-  ['profile', '设置', 'settings']
+  ['profile', '我的', 'user']
 ]
 
 function lsGet<T>(key: string, dflt: T): T {
@@ -488,6 +490,7 @@ export default function App() {
     | { kind: 'schoolLogin'; returnToNotice?: NoticeItem }
     | { kind: 'chaoxingLogin' }
     | { kind: 'logoutChaoxing' }
+    | { kind: 'globalAi'; context: string }
   >(null)
   const [updateSettings, setUpdateSettings] = useState<UpdateSettings>(() => readUpdateSettings())
   const [appVersion, setAppVersion] = useState<AppVersionInfo>({ versionCode: 11, versionName: '0.1.10' })
@@ -1807,6 +1810,23 @@ export default function App() {
         />
       )
     }
+    if (modal.kind === 'globalAi') {
+      return (
+        <Modal title="科小喵 AI 助手" onClose={() => setModal(null)}>
+          <div className="ai-preview-pill">
+            <Icon name="sparkles" />
+            <span>已识别当前上下文：{modal.context}</span>
+          </div>
+          <p className="bodycopy" style={{ marginTop: 12 }}>
+            科小喵 AI 将在第五阶段正式上线，支持自带 API Key（OpenAI 兼容协议：DeepSeek、硅基流动、通义千问、Kimi、Ollama 等），并可通过上下文胶囊按需附带当前页的脱敏课表、待办或通知正文。
+          </p>
+          <p className="prototype">所有密钥均加密保存在本机，直连你配置的模型服务，不经任何第三方中转。</p>
+          <button className="primary" onClick={() => setModal(null)}>
+            知道了
+          </button>
+        </Modal>
+      )
+    }
     return null
   }
 
@@ -1844,6 +1864,7 @@ export default function App() {
           onOpen={openNotice}
           onMarkAllRead={markAllNoticesRead}
           onLogin={onLoginTap}
+          onAi={() => setModal({ kind: 'globalAi', context: `校园通知（${unread} 条未读）` })}
         />
       )
     if (sub === 'chargers')
@@ -1979,6 +2000,7 @@ export default function App() {
           hasTable={hasTable}
           courseError={courseError}
           onLogin={onLoginTap}
+          onAi={() => setModal({ kind: 'globalAi', context: `今日课表（${todaySessions.length} 节课）` })}
         />
       )
     if (tab === 'dashboard')
@@ -1998,6 +2020,21 @@ export default function App() {
           onLogout={() => setModal({ kind: 'logoutChaoxing' })}
           onOpenItem={openChaoxingItem}
           onLaunchApp={() => void launchChaoxingApp()}
+          onAi={() => setModal({ kind: 'globalAi', context: '学习待办与课程资料' })}
+        />
+      )
+    if (tab === 'map')
+      return (
+        <CampusMap
+          todaySessions={todaySessions}
+          chargerFree={chView?.free ?? null}
+          chargerTotal={chView?.total ?? null}
+          refreshing={refreshing || !!syncStage}
+          onRefresh={manualRefresh}
+          onOpenSchedule={() => setSub('schedule')}
+          onOpenCharger={() => setSub('chargers')}
+          onOpenExternal={(url) => void data.openExternal(url)}
+          onAi={() => setModal({ kind: 'globalAi', context: '开元校区地图与楼栋' })}
         />
       )
     return (
@@ -2065,6 +2102,7 @@ export default function App() {
         onSubPageChange={setProfileSubPage}
         appVersionName={appVersion.versionName}
         hasUpdate={!!availableUpdate}
+        onAi={() => setModal({ kind: 'globalAi', context: '账号与模型设置' })}
       />
     )
   })()

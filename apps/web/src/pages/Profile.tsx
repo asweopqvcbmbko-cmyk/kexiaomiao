@@ -52,6 +52,7 @@ type ProfileProps = {
   onLogoutChaoxing?: () => void
   subPage?: ProfileSubPage
   onSubPageChange?: (page: ProfileSubPage) => void
+  onAi?: () => void
 }
 
 type Row = {
@@ -600,10 +601,17 @@ export function Profile(props: ProfileProps) {
     )
   }
 
-  /* ── 设置主页面（iOS Inset Grouped 风格） ── */
+  /* ── 我的主页面（iOS Inset Grouped 风格） ── */
   return (
     <div key="root" className={`profile-system pf-page ${pageAnimClass}`}>
-      <h1 className="pf-title">设置</h1>
+      <div className="pf-root-head">
+        <h1 className="pf-title">我的</h1>
+        {props.onAi && (
+          <button type="button" className="iconbtn ai-trigger" aria-label="科小喵 AI 助手" onClick={props.onAi}>
+            <Icon name="sparkles" />
+          </button>
+        )}
+      </div>
 
       <div className="pf-search" role="search" aria-label="搜索设置项">
         <Icon name="search" />

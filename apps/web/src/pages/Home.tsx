@@ -44,6 +44,7 @@ type HomeProps = {
   onOpenSchedule: () => void
   onExam: () => void
   onLogin: () => void
+  onAi?: () => void
 }
 
 type Group = { start: string; end: string; sessions: Sess[] }
@@ -183,6 +184,7 @@ export function Home(props: HomeProps) {
         sub={`${props.dateText} · 第 ${props.week} 教学周`}
         refreshing={props.refreshing}
         onRefresh={props.onRefresh}
+        onAi={props.onAi}
       />
 
       {props.syncMessage ? (
