@@ -54,6 +54,8 @@ export async function driveChaoxingAuth(
   await driveAuth(browser, run, options, entryUrl, '超星学习通', async ({ execute, readUrl, setRisk }) => {
     let submitted = false
     let smsRequested = false
+    let smsSendAttempts = 0
+    let lastSmsSendAt = 0
     let tabClicked = false
     let qrRefresh = false
     let qrImage: string | undefined
@@ -147,12 +149,19 @@ export async function driveChaoxingAuth(
             onProgress({ type: 'stage', message: '正在提交短信验证码…' })
             buttonDeadline = Date.now() + 20_000
           }
-          if (!smsRequested || (smsCode && !submitted)) {
+          const shouldRetrySmsSend =
+            smsRequested && !page.smsSent && !smsCode && risk === 'none' &&
+            smsSendAttempts < 3 && Date.now() - lastSmsSendAt >= 2600
+          if (!smsRequested || shouldRetrySmsSend || (smsCode && !submitted)) {
             const result = await execute(authPageScript(false, smsCode ? 'sms_submit' : 'sms_send', {
               account: request.account, code: smsCode
             }))
             if (result === 'submitted') {
               smsRequested = true
+              if (!smsCode) {
+                smsSendAttempts += 1
+                lastSmsSendAt = Date.now()
+              }
               submitted = !!smsCode
               if (submitted) submissionDeadline = Date.now() + 25_000
               else buttonDeadline = Date.now() + 25_000

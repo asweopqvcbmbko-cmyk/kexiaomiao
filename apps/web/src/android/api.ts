@@ -1882,6 +1882,9 @@ export const androidApi = {
         localStorage.removeItem(k)
       } catch (_) {}
     })
+    try {
+      await browser.clearWebCache?.()
+    } catch (_) {}
     return true
   },
   clearCred: () => withEngine(() => changeSchoolSession(async () => {
@@ -1959,7 +1962,7 @@ export const androidApi = {
   },
 
   openExternal: async (url: string) => {
-    if (!/^(https?:\/\/|androidamap:\/\/|geo:)/.test(url || '')) return false
+    if (!/^(https?:\/\/|androidamap:\/\/|baidumap:\/\/|geo:)/.test(url || '')) return false
     try {
       await browser.openExternal({ url })
       return true

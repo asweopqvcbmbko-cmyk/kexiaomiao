@@ -2099,11 +2099,43 @@ public class SchoolBrowserPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    /** 用系统浏览器或外部 App 打开链接（通知原文、高德地图 App 导航等） */
+    /** 清理 WebView 磁盘缓存与残留更新包（不触碰 Cookie 与登录凭据） */
+    @PluginMethod
+    public void clearWebCache(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().clearCache(true);
+                }
+                if (hidden != null) {
+                    hidden.clearCache(true);
+                }
+                java.io.File updatesDir = new java.io.File(getContext().getCacheDir(), "updates");
+                java.io.File[] files = updatesDir.listFiles();
+                if (files != null) {
+                    for (java.io.File f : files) {
+                        if (f.isFile()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            f.delete();
+                        }
+                    }
+                }
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("ok", false);
+                call.resolve(ret);
+            }
+        });
+    }
+
+    /** 用系统浏览器或外部 App 打开链接（通知原文、高德/百度地图 App 导航等） */
     @PluginMethod
     public void openExternal(PluginCall call) {
         String url = call.getString("url");
-        if (url == null || !(url.startsWith("http://") || url.startsWith("https://") || url.startsWith("androidamap://") || url.startsWith("geo:"))) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://") || url.startsWith("androidamap://") || url.startsWith("baidumap://") || url.startsWith("geo:"))) {
             call.reject("bad url");
             return;
         }

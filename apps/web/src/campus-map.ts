@@ -117,7 +117,7 @@ export const KAIYUAN_POIS: CampusBuilding[] = [
     name: '菁园11号楼快递点',
     category: 'express',
     height: 10,
-    center: [112.41402, 34.59693],
+    center: [112.414053, 34.596929],
     badge: '京东/顺丰',
     desc: '代收：京东（地址写科大 / 菁园）、顺丰（地址写菁园）。',
     isPoi: true
@@ -147,7 +147,7 @@ export const KAIYUAN_POIS: CampusBuilding[] = [
     name: '开元校区北门',
     category: 'gate',
     height: 8,
-    center: [112.41520, 34.60755],
+    center: [112.415912, 34.610098],
     desc: '开元大道 263 号主校门，机动车与访客预约主出入口。',
     isPoi: true
   },
@@ -156,7 +156,7 @@ export const KAIYUAN_POIS: CampusBuilding[] = [
     name: '开元校区小北门',
     category: 'gate',
     height: 8,
-    center: [112.41055, 34.60740],
+    center: [112.411445, 34.607468],
     desc: '紧邻嘉园生活区，步行、骑行与外卖快捷通道。',
     isPoi: true
   },
@@ -165,7 +165,7 @@ export const KAIYUAN_POIS: CampusBuilding[] = [
     name: '开元校区西门',
     category: 'gate',
     height: 8,
-    center: [112.40830, 34.60220],
+    center: [112.409011, 34.60046],
     desc: '靠近菁园与嘉园西侧，人员快捷出入口。',
     isPoi: true
   },
@@ -184,7 +184,7 @@ export const KAIYUAN_POIS: CampusBuilding[] = [
     name: '菁园失物招领（农科1号楼116）',
     category: 'other',
     height: 10,
-    center: [112.411957, 34.59926],
+    center: [112.414462, 34.599767],
     badge: '失物招领',
     desc: '位于农科 1 号楼 116 室，开放时间：周一至周日 8:00–18:00。',
     isPoi: true
@@ -204,7 +204,7 @@ export const KAIYUAN_POIS: CampusBuilding[] = [
     name: '网络信息中心服务大厅',
     category: 'other',
     height: 12,
-    center: [112.41502, 34.60472],
+    center: [112.415134, 34.608489],
     badge: '校园网',
     desc: '位于开元校区图书馆二楼，可现场办理校园网缴费、账号与一卡通相关业务。',
     isPoi: true
@@ -258,14 +258,30 @@ export function getBuildingGuideTip(name: string): string | undefined {
   return undefined
 }
 
-/** 园区与地标参考中心点（用于充电桩按真实地名精确落点） */
+/** 园区与地标参考中心点（用于充电桩兜底落点） */
 export const KAIYUAN_AREA_CENTERS: Record<string, [number, number]> = {
-  小北门: [112.41055, 34.60740],
-  德园: [112.41845, 34.60505],
+  小北门: [112.411539, 34.607693],
+  德园: [112.420378, 34.61027],
   嘉园: [112.4104, 34.6054],
-  菁园: [112.4133, 34.5975],
+  菁园: [112.413342, 34.597393],
   乾园: [112.4218, 34.6024],
-  开元: [112.4152, 34.6024]
+  开元: [112.415295, 34.602624]
+}
+
+/** 智惠充电各实测站点精确坐标（优先于按楼栋名猜测，支持标点校准台拖拽微调） */
+export const KAIYUAN_CHARGER_CENTERS: Record<string, [number, number]> = {
+  乾园1号楼: [112.42082, 34.60305],
+  乾园8号楼: [112.422179, 34.60178],
+  嘉园4号楼: [112.409512, 34.60618],
+  菁园1号楼: [112.411856, 34.597912],
+  菁园12号楼: [112.414658, 34.598374],
+  德园1号楼: [112.420791, 34.611819],
+  德园2号楼: [112.420031, 34.611343],
+  致远楼1: [112.41195, 34.60162],
+  致远楼2: [112.41230, 34.60162],
+  小北门大功率1: [112.410467, 34.607294],
+  小北门大功率2: [112.410655, 34.607429],
+  小北门大功率3: [112.410835, 34.607584]
 }
 
 export const KAIYUAN_CAMPUS = kaiyuanData as unknown as CampusData
@@ -370,4 +386,24 @@ export function buildExternalNavUrl(targetName: string, center?: [number, number
     return `https://uri.amap.com/marker?position=${center[0]},${center[1]}&name=${q}&src=kexiaomiao&callnative=1`
   }
   return `https://uri.amap.com/search?keyword=${q}&city=410300&callnative=1`
+}
+
+/** 构造百度地图 App 直连步行导航深链（coord_type=wgs84 自动纠偏） */
+export function buildBaiduAppUrl(targetName: string, center?: [number, number]): string {
+  const name = `河南科技大学开元校区 ${targetName}`
+  if (center && Number.isFinite(center[0]) && Number.isFinite(center[1])) {
+    const dest = encodeURIComponent(`latlng:${center[1]},${center[0]}|name:${name}`)
+    return `baidumap://map/direction?destination=${dest}&coord_type=wgs84&mode=walking&src=andr.haust.kexiaomiao`
+  }
+  return `baidumap://map/place/search?query=${encodeURIComponent(name)}&region=${encodeURIComponent('洛阳市')}&src=andr.haust.kexiaomiao`
+}
+
+/** 构造零 Key 百度地图网页兜底导航链接（未安装百度地图 App 或桌面端使用） */
+export function buildBaiduWebNavUrl(targetName: string, center?: [number, number]): string {
+  const name = `河南科技大学开元校区 ${targetName}`
+  if (center && Number.isFinite(center[0]) && Number.isFinite(center[1])) {
+    const dest = encodeURIComponent(`latlng:${center[1]},${center[0]}|name:${name}`)
+    return `https://api.map.baidu.com/direction?destination=${dest}&coord_type=wgs84&mode=walking&output=html&src=webapp.haust.kexiaomiao`
+  }
+  return `https://map.baidu.com/search/${encodeURIComponent(name)}/`
 }

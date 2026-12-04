@@ -157,7 +157,7 @@ export function authPageScript(
         text: body.slice(0, 6500),
         error: all('[role=alert],#msg,#errorMsg,#errMsg,#errorTip,#err-txt,#err-txt2,#phoneMsg,#pwdMsg,#vercodeMsg,.err-tip,.err-txt,.error,.error-msg,.errorMsg,.login-error,.layui-layer-content,.toast,.tips-error')
           .map(textOf).filter(Boolean).join('\\n'),
-        complex: all('.geetest_panel,.geetest_popup_wrap,.geetest_box,.geetest_holder,.geetest_slider,.cx_captcha_wrap,.cx-captcha,.cx_captcha,.cxCaptcha,.captcha-box,.nc_wrapper,.slider-captcha,[id*="slider" i],[class*="drag-verify" i],iframe[src*="captcha" i],iframe[src*="geetest" i]')
+        complex: all('#captcha .cx_captcha_wrap,.cx_captcha_wrap,.cx_captcha_pop,.cx-captcha,.cx_captcha,.cxCaptcha,[class*="cx_captcha" i],.geetest_panel,.geetest_popup_wrap,.geetest_box,.geetest_holder,.geetest_slider,.captcha-box,.nc_wrapper,.slider-captcha,[id*="slider" i],[class*="drag-verify" i],iframe[src*="captcha" i],iframe[src*="geetest" i]')
           .some((el) => el.clientHeight >= 25 && el.clientWidth >= 80),
         captcha: !!captcha,
         image: !!captchaImage,
@@ -165,7 +165,8 @@ export function authPageScript(
         qr: toImage(qrImage),
         qrVisible: !!qrImage || /使用学习通APP扫码|请使用学习通扫码|二维码已(?:失效|过期)|已扫码|扫码成功/.test(qrMsg + ' ' + body),
         qrText: (qrMsg ? qrMsg + '\\n' : '') + body,
-        smsSent: /短信(?:验证码)?(?:已发送|发送成功)|验证码已发送/.test(body) ||
+        smsSent: (!school && all('#showcountdown').length > 0) ||
+          /短信(?:验证码)?(?:已发送|发送成功)|验证码已发送/.test(body) ||
           smsControls.some((text) => /^(?:重新获取|重新发送|获取验证码)?[（(]?\\d{1,2}\\s*(?:s|秒)[）)]?(?:后重发|后重新获取)?$/i.test(compact(text)))
       });
     }
@@ -187,6 +188,12 @@ export function authPageScript(
       const send = (!school && all('#sendCodeBtn')[0]) || control(/^(?:免费)?(?:获取|发送|重新获取|重新发送)(?:短信)?验证码$/);
       const phone = (!school && all('#phone')[0]) || accounts.find((el) => el.type === 'tel' || /phone|mobile|手机号/i.test(hints(el))) || account;
       if (send && phone) {
+        if (!school && send.id === 'sendCodeBtn') {
+          const w = typeof window !== 'undefined' ? window : {};
+          const captchaScriptReady = typeof w.initCXCaptcha === 'function' ? !!w.capInstance : true;
+          const phoneReady = typeof w.phoneCode === 'undefined' || !document.readyState || document.readyState === 'complete';
+          if (!captchaScriptReady || !phoneReady) return 'waiting';
+        }
         set(phone, fields.account);
         send.click();
         return 'submitted';

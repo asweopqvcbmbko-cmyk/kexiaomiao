@@ -46,6 +46,27 @@ public class AppUpdaterPlugin extends Plugin {
     private final AtomicBoolean downloadCancelled = new AtomicBoolean(false);
 
     @Override
+    public void load() {
+        super.load();
+        // 应用启动后静默清理历史残留的更新安装包（.apk / .part），避免长期占用手机存储空间
+        executor.execute(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "updates");
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile() && (f.getName().endsWith(".apk") || f.getName().endsWith(".part"))) {
+                            //noinspection ResultOfMethodCallIgnored
+                            f.delete();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    @Override
     protected void handleOnDestroy() {
         downloadCancelled.set(true);
         executor.shutdownNow();

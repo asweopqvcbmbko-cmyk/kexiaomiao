@@ -40,7 +40,7 @@ export function UpdateSettingsModal({
         <label className="update-switch-row">
           <span className="update-switch-copy">
             <b>自动检查更新</b>
-            <small>每天首次打开应用时检查云端新版本</small>
+            <small>每次打开应用时检查云端新版本并弹窗提醒</small>
           </span>
           <input
             type="checkbox"

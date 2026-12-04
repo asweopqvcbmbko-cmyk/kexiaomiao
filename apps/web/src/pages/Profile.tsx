@@ -159,7 +159,7 @@ const privacySections = [
   }
 ]
 
-const depthOf = (page: ProfileSubPage) => (page === 'root' ? 0 : page === 'about' ? 1 : 2)
+const depthOf = (page: ProfileSubPage) => (page === 'root' ? 0 : page === 'about' || page === 'support' ? 1 : 2)
 
 export function Profile(props: ProfileProps) {
   const [internalPage, setInternalPage] = useState<ProfileSubPage>('root')
@@ -305,6 +305,13 @@ export function Profile(props: ProfileProps) {
           tone: 'teal' as const,
           onClick: props.onOpenGuide
         }] : []),
+        {
+          title: '支持开发者',
+          value: '致谢',
+          icon: 'heart',
+          tone: 'pink' as const,
+          onClick: () => navigate('support')
+        },
         { title: '重新查看新手引导', icon: 'book', tone: 'blue', onClick: props.onReplayOnboarding }
       ]
     },
@@ -416,8 +423,8 @@ export function Profile(props: ProfileProps) {
           <button
             type="button"
             className="pf-circle-back"
-            aria-label="返回关于应用"
-            onClick={() => navigate('about')}
+            aria-label="返回设置"
+            onClick={() => navigate('root')}
           >
             <Icon name="left" />
           </button>
@@ -599,9 +606,7 @@ export function Profile(props: ProfileProps) {
 
         <SettingsGroup rows={[
           { title: '隐私许可', tone: 'green', onClick: () => navigate('privacy') },
-          { title: '开源许可', value: 'MIT License', tone: 'violet' },
-          { title: '支持开发者', tone: 'pink', onClick: () => navigate('support') },
-          { title: '软件更新与日志', tone: 'sky', onClick: props.onOpenUpdateSettings }
+          { title: '开源许可', value: 'MIT License', tone: 'violet' }
         ]} />
 
         <SettingsGroup title="项目致谢" rows={credits} />

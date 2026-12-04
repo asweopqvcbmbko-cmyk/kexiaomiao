@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { BUNDLED_CHANGELOG } from './data/changelog-snapshot.ts'
 import {
   UPDATE_GITHUB_REPO,
   buildApkDownloadUrls,
@@ -92,6 +93,63 @@ type AppUpdaterNativePlugin = {
 }
 
 const AppUpdaterNative = registerPlugin<AppUpdaterNativePlugin>('AppUpdater')
+
+let cachedCloudChangelog: ChangelogEntry[] | null = null
+
+export function filterAndSortChangelog(entries: ChangelogEntry[], includeBeta: boolean): ChangelogEntry[] {
+  const seen = new Set<string>()
+  return entries
+    .filter((entry) => {
+      if (!entry?.versionName || !entry?.notes) return false
+      const isBeta = entry.channel === 'beta' || /-beta/i.test(entry.versionName)
+      if (!includeBeta && isBeta) return false
+      const key = `${entry.versionCode}:${entry.versionName}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .sort((a, b) => (b.versionCode || 0) - (a.versionCode || 0))
+}
+
+export async function fetchChangelogHistory(options: {
+  includeBeta: boolean
+  repo?: string
+  forceRefresh?: boolean
+}): Promise<{ entries: ChangelogEntry[]; fromCloud: boolean }> {
+  if (!options.forceRefresh && cachedCloudChangelog) {
+    return { entries: filterAndSortChangelog(cachedCloudChangelog, options.includeBeta), fromCloud: true }
+  }
+  const repo = options.repo || UPDATE_GITHUB_REPO
+  if (isUpdateRepoConfigured(repo)) {
+    try {
+      const urls = buildManifestUrls(repo)
+      let manifest: UpdateManifest | null = null
+      if (Capacitor.isNativePlatform()) {
+        const { body } = await AppUpdaterNative.fetchManifest({ urls })
+        manifest = JSON.parse(body) as UpdateManifest
+      } else {
+        for (const u of urls) {
+          try {
+            const resp = await fetch(u, { cache: 'no-cache' })
+            if (resp.ok) {
+              manifest = (await resp.json()) as UpdateManifest
+              break
+            }
+          } catch {
+            /* try next mirror */
+          }
+        }
+      }
+      if (manifest && Array.isArray(manifest.changelog) && manifest.changelog.length > 0) {
+        cachedCloudChangelog = manifest.changelog
+        return { entries: filterAndSortChangelog(manifest.changelog, options.includeBeta), fromCloud: true }
+      }
+    } catch {
+      /* fallback to bundled snapshot */
+    }
+  }
+  return { entries: filterAndSortChangelog(BUNDLED_CHANGELOG, options.includeBeta), fromCloud: false }
+}
 
 /** 复用原生 AppUpdater.fetchManifest 通道（OkHttp 多路加速，无 CORS 限制） */
 export async function fetchManifestViaNative(urls: string[]): Promise<{ body: string; url: string }> {

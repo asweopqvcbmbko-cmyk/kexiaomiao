@@ -336,7 +336,7 @@ function parseExamWindowMs(text: string): { startMs: number; endMs: number | nul
   return { startMs, endMs }
 }
 
-/** 仅当考试真正进入「开考前 30 分钟 ～ 考试结束」或明确处于进行中时返回 true；未开始考试不触发 */
+/** 仅当短窗口限时考试进入「开考前 30 分钟 ～ 考试结束」（总时长 ≤ 6 小时或距截止 ≤ 3 小时）时返回 true；长达数天的开放测评/未开始考试不触发 */
 export function isChaoxingExamInProgress(
   exam: Pick<ChaoxingExam, 'status' | 'timeLeft' | 'finished' | 'expired'>,
   now = Date.now()
@@ -350,7 +350,13 @@ export function isChaoxingExamInProgress(
   if (windowMs) {
     const preWindowStart = windowMs.startMs - 30 * 60 * 1000
     if (now < preWindowStart) return false
-    if (windowMs.endMs !== null && now > windowMs.endMs) return false
+    if (windowMs.endMs !== null) {
+      if (now > windowMs.endMs) return false
+      const durationMs = windowMs.endMs - windowMs.startMs
+      const remainingMs = windowMs.endMs - now
+      // 开放窗口超过 6 小时且距离截止仍超过 3 小时，视为长周期测评/随堂测，不误判为正在机考
+      if (durationMs > 6 * 60 * 60 * 1000 && remainingMs > 3 * 60 * 60 * 1000) return false
+    }
     return true
   }
 
@@ -361,7 +367,11 @@ export function isChaoxingExamInProgress(
   }
 
   if (EXAM_NOT_STARTED_RE.test(combined)) return false
-  if (EXAM_IN_PROGRESS_RE.test(status) || /剩余/.test(timeLeft)) return true
+  if (EXAM_IN_PROGRESS_RE.test(status) || /剩余/.test(timeLeft)) {
+    const leftMins = parseLeftTimeMinutes(timeLeft)
+    if (leftMins !== null && leftMins > 180) return false
+    return true
+  }
   return false
 }
 

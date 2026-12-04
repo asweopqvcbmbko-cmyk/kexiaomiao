@@ -746,43 +746,52 @@ b, strong { font-weight: 650; }
   padding: var(--safe-top) max(20px, env(safe-area-inset-right)) calc(24px + var(--safe-bottom)) max(20px, env(safe-area-inset-left));
   background: radial-gradient(ellipse at 60% 0%, var(--tint), transparent 60%), var(--bg);
   color: var(--text);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif);
+  -webkit-font-smoothing: antialiased;
 }
 .native-login-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 68px;
+  min-height: 60px;
   max-width: 920px;
   margin: 0 auto;
 }
 .native-login-top span,
 .native-login-qr-status {
-  padding: 7px 12px;
+  padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--card);
   color: var(--brand);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 560;
+  letter-spacing: 0.01em;
 }
 .native-login-back {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--card);
   color: var(--text);
 }
-.native-login-back svg { width: 22px; height: 22px; }
-.native-login-content { width: min(100%, 420px); margin: clamp(12px, 6vh, 70px) auto 0; }
-.native-login h1 { margin: 0 0 24px; font-size: clamp(27px, 7vw, 38px); letter-spacing: -.045em; }
+.native-login-back svg { width: 20px; height: 20px; }
+.native-login-content { width: min(100%, 420px); margin: clamp(12px, 5vh, 56px) auto 0; }
+.native-login h1 {
+  margin: 0 0 20px;
+  font-size: clamp(23px, 5.8vw, 28px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
 .native-login h1:focus { outline: none; }
 .native-login-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 .native-login-form, .native-login-qr, .auth-captcha { display: grid; gap: 14px; }
 .native-login-form, .native-login-qr {
-  padding: clamp(16px, 4vw, 24px);
+  padding: clamp(16px, 4vw, 22px);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--card);
@@ -799,36 +808,51 @@ b, strong { font-weight: 650; }
   background: var(--raised);
 }
 .native-login-segments button {
-  min-height: 42px;
+  min-height: 40px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 .native-login-segments [aria-pressed=true] { background: var(--card); color: var(--brand); box-shadow: var(--shadow); font-weight: 600; }
-.native-login-form label, .auth-captcha label { display: grid; gap: 7px; font-size: 14px; font-weight: 600; }
+.native-login-form label, .auth-captcha label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
 .native-login-form input:not([type=checkbox]), .auth-captcha input {
   width: 100%;
   min-width: 0;
-  min-height: 48px;
+  min-height: 46px;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--raised);
   color: var(--text);
   font: inherit;
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 450;
+  letter-spacing: 0;
 }
-.native-login-input-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.native-login-input-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .native-login-input-action button {
-  padding: 0 10px;
+  padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--raised);
   color: var(--brand);
   font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .native-login-form .native-login-remember { display: flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 13px; }
 .native-login-remember input {

@@ -561,10 +561,10 @@ export default function App() {
   useEffect(() => {
     if (onboardingOpen || autoCheckedRef.current || !supportsAppUpdater()) return
     autoCheckedRef.current = true
-    if (!shouldAutoCheckToday(updateSettings)) return
+    if (!updateSettings.autoCheck) return
     const timer = window.setTimeout(() => {
       void runUpdateCheck({ silent: true })
-    }, 2200)
+    }, 1800)
     return () => window.clearTimeout(timer)
   }, [onboardingOpen, runUpdateCheck, updateSettings])
 
@@ -912,7 +912,7 @@ export default function App() {
       return true
     }
     if (tab === 'profile' && profileSubPage !== 'root') {
-      setProfileSubPage(profileSubPage === 'about' ? 'root' : 'about')
+      setProfileSubPage(profileSubPage === 'about' || profileSubPage === 'support' ? 'root' : 'about')
       window.scrollTo({ top: 0 })
       return true
     }

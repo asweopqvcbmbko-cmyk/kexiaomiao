@@ -1504,3 +1504,73 @@ button.pf-row:active {
     transition: none !important;
   }
 }
+
+/* ── 应用内历史发布日志时间线 ── */
+.pf-upd-history-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pf-upd-history-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.pf-upd-history-meta small {
+  font-size: 0.75rem;
+  color: rgba(205, 214, 255, 0.82);
+}
+
+.pf-upd-history-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pf-upd-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.pf-upd-history-head b {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: -0.01em;
+}
+
+.pf-upd-history-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-upd-history-tags em {
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.pf-upd-history-tags em.is-current {
+  background: rgba(124, 117, 255, 0.34);
+  border: 1px solid rgba(168, 163, 255, 0.45);
+  color: #eef0ff;
+}
+
+.pf-upd-history-tags em.is-beta {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+}

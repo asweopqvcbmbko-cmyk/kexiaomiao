@@ -284,6 +284,7 @@ export function KaiyuanMap(props: {
   viewMode: MapViewMode
   resetSeq: number
   bottomPaddingPx: number
+  paused?: boolean
   onSelect: (building: CampusBuilding) => void
   onTapEmpty?: () => void
 }) {
@@ -300,11 +301,13 @@ export function KaiyuanMap(props: {
   const selectedIdRef = useRef<string | null>(null)
   const prevSelectedIdRef = useRef<string | null>(null)
   const bottomPadRef = useRef(props.bottomPaddingPx)
+  const pausedRef = useRef(!!props.paused)
   const onSelectRef = useRef(props.onSelect)
   const onTapEmptyRef = useRef(props.onTapEmpty)
 
   selectedIdRef.current = props.selected?.id ?? null
   bottomPadRef.current = props.bottomPaddingPx
+  pausedRef.current = !!props.paused
   onSelectRef.current = props.onSelect
   onTapEmptyRef.current = props.onTapEmpty
 
@@ -356,6 +359,11 @@ export function KaiyuanMap(props: {
             [KAIYUAN_CAMPUS.bounds[0][0] - 0.004, KAIYUAN_CAMPUS.bounds[0][1] - 0.004],
             [KAIYUAN_CAMPUS.bounds[1][0] + 0.004, KAIYUAN_CAMPUS.bounds[1][1] + 0.004]
           ],
+          // 限制高分屏像素比上限至 2x 并关闭 MSAA / 瓦片淡入，显著降低中低端机 GPU 填充率卡顿与显存缓存占用
+          pixelRatio: Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 2),
+          fadeDuration: 0,
+          maxTileCacheSize: 8,
+          canvasContextAttributes: { antialias: false, powerPreference: 'high-performance' },
           attributionControl: false
         })
 
@@ -542,15 +550,33 @@ export function KaiyuanMap(props: {
 
     let cancelled = false
     let rafId = 0
+    let throttleTimer = 0
+    let lastLayoutAt = 0
+
+    const runLayout = () => {
+      rafId = 0
+      if (cancelled || mapRef.current !== map || pausedRef.current) return
+      lastLayoutAt = performance.now()
+      layoutLabels(map, markersRef.current, props.alwaysShowLabels, bottomPadRef.current)
+    }
 
     const scheduleLayout = () => {
-      if (rafId || cancelled) return
-      rafId = requestAnimationFrame(() => {
-        rafId = 0
-        if (!cancelled && mapRef.current === map) {
-          layoutLabels(map, markersRef.current, props.alwaysShowLabels, bottomPadRef.current)
-        }
-      })
+      if (cancelled || pausedRef.current) return
+      if (rafId) return
+      rafId = requestAnimationFrame(runLayout)
+    }
+
+    const scheduleThrottledLayout = () => {
+      if (cancelled || pausedRef.current) return
+      const elapsed = performance.now() - lastLayoutAt
+      if (elapsed >= 140) {
+        scheduleLayout()
+      } else if (!throttleTimer) {
+        throttleTimer = window.setTimeout(() => {
+          throttleTimer = 0
+          scheduleLayout()
+        }, 140 - elapsed)
+      }
     }
 
     markersRef.current.forEach(({ marker }) => marker.remove())
@@ -598,24 +624,27 @@ export function KaiyuanMap(props: {
     }
     scheduleLayout()
 
-    map.on('move', scheduleLayout)
-    map.on('zoom', scheduleLayout)
+    map.on('move', scheduleThrottledLayout)
+    map.on('zoom', scheduleThrottledLayout)
     map.on('moveend', scheduleLayout)
+    map.on('zoomend', scheduleLayout)
     return () => {
       cancelled = true
       if (rafId) cancelAnimationFrame(rafId)
-      map.off('move', scheduleLayout)
-      map.off('zoom', scheduleLayout)
+      if (throttleTimer) window.clearTimeout(throttleTimer)
+      map.off('move', scheduleThrottledLayout)
+      map.off('zoom', scheduleThrottledLayout)
       map.off('moveend', scheduleLayout)
+      map.off('zoomend', scheduleLayout)
     }
   }, [props.places, props.alwaysShowLabels, props.showBadges, mapReady])
 
-  // 抽屉高度切换时同步刷新标签可见边界
+  // 抽屉高度切换或恢复可见时同步刷新标签可见边界
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !mapReady) return
+    if (!map || !mapReady || props.paused) return
     layoutLabels(map, markersRef.current, props.alwaysShowLabels, props.bottomPaddingPx)
-  }, [props.bottomPaddingPx, props.alwaysShowLabels, mapReady])
+  }, [props.bottomPaddingPx, props.alwaysShowLabels, props.paused, mapReady])
 
   return (
     <div className="km-stage">

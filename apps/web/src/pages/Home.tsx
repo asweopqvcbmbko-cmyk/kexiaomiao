@@ -5,8 +5,11 @@ import {
   BUILDING_CATEGORY_LABEL,
   KAIYUAN_AREA_CENTERS,
   KAIYUAN_BUILDINGS,
+  KAIYUAN_CHARGER_CENTERS,
   KAIYUAN_POIS,
   buildAmapAppUrl,
+  buildBaiduAppUrl,
+  buildBaiduWebNavUrl,
   buildExternalNavUrl,
   getBuildingGuideTip,
   matchRoomToBuilding,
@@ -155,7 +158,20 @@ function buildChargerPois(rows: NonNullable<ReturnType<typeof chargerView>>['row
   }
   const usedCoords = new Map<string, number>()
   return rows.map((row, idx) => {
-    // 智惠充电后台经纬度大量为乱填/复制值，必须 100% 按真实楼栋/地标名精确落点
+    // 优先使用标点校准台实测坐标，避免智惠充电后台乱填经纬度或按楼栋名猜测偏移
+    const exactCenter = KAIYUAN_CHARGER_CENTERS[row.name]
+    if (exactCenter) {
+      return {
+        id: `poi-charger-${idx}-${row.name}`,
+        name: `${row.name}充电桩`,
+        category: 'charger',
+        height: 10,
+        center: exactCenter,
+        badge: `${row.free}/${row.total}`,
+        desc: `实时空闲 ${row.free} / 共 ${row.total} 桩（${row.charging} 桩充电中，${row.devices} 台设备）。`,
+        isPoi: true
+      }
+    }
     const matched = matchRoomToBuilding(row.name)
     let baseCenter: [number, number] = matched?.center ?? KAIYUAN_AREA_CENTERS.开元
     if (!matched) {
@@ -337,6 +353,14 @@ export function Home(props: HomeProps) {
     const ok = await props.onOpenExternal(buildAmapAppUrl(name, center))
     if (ok === false) {
       await props.onOpenExternal(buildExternalNavUrl(name, center))
+    }
+  }
+
+  const navigateWithBaiduApp = async (name: string, center?: [number, number]) => {
+    if (!props.onOpenExternal) return
+    const ok = await props.onOpenExternal(buildBaiduAppUrl(name, center))
+    if (ok === false) {
+      await props.onOpenExternal(buildBaiduWebNavUrl(name, center))
     }
   }
 
@@ -615,6 +639,7 @@ export function Home(props: HomeProps) {
           viewMode={viewMode}
           resetSeq={resetSeq}
           bottomPaddingPx={selectedPlace ? 220 : 120}
+          paused={sheetOpen}
           onSelect={(place) => {
             haptic('light')
             setSelectedPlace(place)
@@ -863,14 +888,33 @@ export function Home(props: HomeProps) {
             ) : null}
             <div className="cm-hero-actions">
               {props.onOpenExternal ? (
-                <button
-                  type="button"
-                  className="softbtn"
-                  onClick={() => void navigateWithAmapApp(selectedPlace.name, selectedPlace.center)}
-                >
-                  <Icon name="external" /> 高德地图导航
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="softbtn"
+                    onClick={() => void navigateWithAmapApp(selectedPlace.name, selectedPlace.center)}
+                  >
+                    <Icon name="external" /> 高德导航
+                  </button>
+                  <button
+                    type="button"
+                    className="softbtn"
+                    onClick={() => void navigateWithBaiduApp(selectedPlace.name, selectedPlace.center)}
+                  >
+                    <Icon name="external" /> 百度导航
+                  </button>
+                </>
               ) : null}
+              <button
+                type="button"
+                className="softbtn"
+                onClick={() => {
+                  haptic('light')
+                  props.onOpenSchedule()
+                }}
+              >
+                <Icon name="cal" /> 打开课表
+              </button>
               {selectedPlace.category === 'charger' ? (
                 <button type="button" className="softbtn" onClick={props.onOpenChargers}>
                   <Icon name="bolt" /> 全部充电桩

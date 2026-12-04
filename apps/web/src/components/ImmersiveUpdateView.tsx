@@ -5,16 +5,20 @@ import appIconUrl from '../assets/app-icon.png'
 import {
   cancelActiveDownload,
   downloadAndInstallRelease,
+  fetchChangelogHistory,
+  filterAndSortChangelog,
   formatBytes,
   openUnknownSourcesSettings,
   retryInstallApk,
   type AppVersionInfo,
+  type ChangelogEntry,
   type DownloadProgress,
   type ReleaseAsset,
   type UpdateSettings
 } from '../updater'
+import { BUNDLED_CHANGELOG } from '../data/changelog-snapshot'
 
-export type ImmersiveUpdateStep = 'overview' | 'notes' | 'settings'
+export type ImmersiveUpdateStep = 'overview' | 'notes' | 'settings' | 'history'
 
 export function ImmersiveUpdateView({
   open,
@@ -54,6 +58,11 @@ export function ImmersiveUpdateView({
   const [progress, setProgress] = useState<DownloadProgress | null>(null)
   const [downloadedPath, setDownloadedPath] = useState('')
   const [errMsg, setErrMsg] = useState('')
+  const [historyEntries, setHistoryEntries] = useState<ChangelogEntry[]>(() =>
+    filterAndSortChangelog(BUNDLED_CHANGELOG, settings.includeBeta)
+  )
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyFromCloud, setHistoryFromCloud] = useState(false)
   const closeTimerRef = useRef<number | null>(null)
 
   const clearCloseTimer = useCallback(() => {
@@ -78,6 +87,23 @@ export function ImmersiveUpdateView({
     setClosing(false)
     setErrMsg('')
   }, [open, initialStep, clearCloseTimer])
+
+  useEffect(() => {
+    if (!open || step !== 'history') return
+    let active = true
+    setHistoryEntries(filterAndSortChangelog(BUNDLED_CHANGELOG, settings.includeBeta))
+    setHistoryLoading(true)
+    void fetchChangelogHistory({ includeBeta: settings.includeBeta }).then((res) => {
+      if (!active) return
+      setHistoryEntries(res.entries)
+      setHistoryFromCloud(res.fromCloud)
+      setHistoryLoading(false)
+    }).catch(() => {
+      if (!active) return
+      setHistoryLoading(false)
+    })
+    return () => { active = false }
+  }, [open, step, settings.includeBeta])
 
   const goStep = useCallback((next: ImmersiveUpdateStep, dir: 'forward' | 'back') => {
     haptic('light')
@@ -173,7 +199,14 @@ export function ImmersiveUpdateView({
   }
 
   const pct = progress?.percent != null && progress.percent >= 0 ? progress.percent : 0
-  const topTitle = step === 'notes' ? '更新说明' : step === 'settings' ? '自动更新设置' : '软件更新'
+  const topTitle =
+    step === 'notes'
+      ? '更新说明'
+      : step === 'settings'
+        ? '自动更新设置'
+        : step === 'history'
+          ? '历史发布日志'
+          : '软件更新'
 
   const renderPrimaryAction = () => {
     if (phase === 'downloading') {
@@ -293,12 +326,7 @@ export function ImmersiveUpdateView({
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    const url = 'https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases'
-                    if (onOpenExternal) onOpenExternal(url)
-                    else window.open(url, '_blank', 'noopener,noreferrer')
-                  }}
+                  onClick={() => goStep('history', 'forward')}
                 >
                   历史发布日志
                 </button>
@@ -429,13 +457,66 @@ export function ImmersiveUpdateView({
           </div>
         )}
 
+        {step === 'history' && (
+          <div className="pf-upd-notes-wrap">
+            <div className="pf-upd-notes-card pf-upd-history-card">
+              <div className="pf-upd-history-meta">
+                <span>
+                  {settings.includeBeta ? '正式版 + Beta 通道' : '正式版发布记录'} · 共 {historyEntries.length} 个版本
+                </span>
+                <small>{historyLoading ? '正在同步云端…' : historyFromCloud ? '云端最新' : '本地快照'}</small>
+              </div>
+              <div className="pf-upd-history-list">
+                {historyEntries.map((entry, idx) => {
+                  const isCurrent = entry.versionCode === currentVersion.versionCode || entry.versionName === currentVersion.versionName
+                  const isBeta = entry.channel === 'beta' || /-beta/i.test(entry.versionName)
+                  const lines = entry.notes
+                    .split(/\r?\n/)
+                    .map((line) => line.replace(/^[-*•]\s*/, '').trim())
+                    .filter(Boolean)
+                  return (
+                    <article key={`${entry.versionCode}-${entry.versionName}`} className="pf-upd-history-item">
+                      <div className="pf-upd-history-head">
+                        <b>v{entry.versionName}</b>
+                        <div className="pf-upd-history-tags">
+                          {isCurrent ? <em className="is-current">当前版本</em> : null}
+                          <em className={isBeta ? 'is-beta' : ''}>{isBeta ? 'Beta' : '正式版'}</em>
+                        </div>
+                      </div>
+                      <ul className="pf-upd-notes-list">
+                        {lines.map((line, lIdx) => (
+                          <li key={lIdx}>{line}</li>
+                        ))}
+                      </ul>
+                      {idx < historyEntries.length - 1 ? <div className="pf-upd-notes-divider" /> : null}
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="pf-upd-notes-footer">
+              <button
+                type="button"
+                className="pf-upd-cta-glass"
+                onClick={() => {
+                  const url = 'https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases'
+                  if (onOpenExternal) onOpenExternal(url)
+                  else window.open(url, '_blank', 'noopener,noreferrer')
+                }}
+              >
+                在 GitHub Releases 查看归档
+              </button>
+            </div>
+          </div>
+        )}
+
         {step === 'settings' && (
           <div className="pf-upd-settings-wrap">
             <div className="pf-upd-notes-card">
               <label className="pf-upd-switch-row">
                 <span>
                   <b>自动检查更新</b>
-                  <small>每天首次打开应用时静默检查云端新版本</small>
+                  <small>每次打开应用时静默检查云端新版本并弹窗提醒</small>
                 </span>
                 <input
                   type="checkbox"

@@ -179,7 +179,7 @@ export function NoticesPage(props: {
           <button className="notice-search-cancel" type="button" onClick={closeSearch}>取消</button>
         </div>
       )}
-      {props.authRequired ? (
+      {!props.refreshing && props.authRequired ? (
         <div className="demo-banner" role="status" style={{ marginBottom: 14 }}>
           <span className="demo-banner-text">校园网认证已过期，当前显示离线缓存；已缓存正文仍可直接阅读</span>
           {props.onLogin ? (
@@ -188,7 +188,7 @@ export function NoticesPage(props: {
             </button>
           ) : null}
         </div>
-      ) : props.stale ? (
+      ) : !props.refreshing && props.stale ? (
         <div className="card" style={{ padding: '12px 16px', marginBottom: 14, fontSize: 12 }}>当前显示的是本地离线缓存，刚才刷新失败。</div>
       ) : null}
 
