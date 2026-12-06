@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "published": true,
-  "updatedAt": "2026-11-28T05:00:16Z",
+  "updatedAt": "2026-12-06T02:50:58Z",
   "title": "感谢你的投喂喵～",
   "subtitle": "未来也会持续更新优化！",
   "entries": [
@@ -20,6 +20,11 @@
       "name": "落",
       "amount": 10,
       "date": "2026-11-28"
+    },
+    {
+      "name": "匿名同学",
+      "amount": 5,
+      "date": "2026-12-06"
     }
   ]
 }
