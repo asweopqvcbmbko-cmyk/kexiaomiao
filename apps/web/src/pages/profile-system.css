@@ -1574,3 +1574,183 @@ button.pf-row:active {
   background: rgba(245, 158, 11, 0.25);
   color: #fde68a;
 }
+
+/* ── 反馈交流操作按钮 & 赞赏引导弹窗 ── */
+.pf-qr-action-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.pf-qr-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--pf-field);
+  color: var(--pf-text);
+  border: 1px solid var(--pf-divider);
+  font-size: 0.94rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  transition: transform 200ms var(--pf-press), background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.pf-qr-copy-btn svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2;
+}
+
+.pf-qr-copy-btn.is-copied {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.36);
+  color: #16a34a;
+}
+
+[data-theme="dark"] .pf-qr-copy-btn.is-copied {
+  color: #4ade80;
+}
+
+.pf-qr-copy-btn:active {
+  transform: scale(0.965);
+}
+
+.pf-qr-save-btn-blue {
+  background: linear-gradient(135deg, #4b86ff 0%, #3b63f6 100%);
+  box-shadow:
+    0 6px 18px rgba(59, 99, 246, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.pf-qr-save-btn-blue:active {
+  box-shadow: 0 3px 10px rgba(59, 99, 246, 0.22);
+}
+
+.pf-dialog-scrim {
+  --pf-press: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --pf-card: #ffffff;
+  --pf-field: #e7ebf2;
+  --pf-text: #151822;
+  --pf-secondary: #687082;
+  --pf-divider: rgba(15, 23, 42, 0.08);
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: max(20px, var(--safe-top, 20px)) 20px max(20px, var(--safe-bottom, 20px));
+  background: rgba(10, 14, 24, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: pf-dialog-fade 180ms ease-out both;
+}
+
+[data-theme="dark"] .pf-dialog-scrim {
+  --pf-card: #16171b;
+  --pf-field: #22242b;
+  --pf-text: #f3f4f8;
+  --pf-secondary: #989dad;
+  --pf-divider: rgba(255, 255, 255, 0.1);
+}
+
+@keyframes pf-dialog-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.pf-dialog {
+  width: min(360px, 100%);
+  padding: 22px 20px 18px;
+  border-radius: 24px;
+  background: var(--pf-card);
+  color: var(--pf-text);
+  border: 1px solid var(--pf-divider);
+  box-shadow: 0 22px 54px rgba(10, 14, 28, 0.28);
+  display: grid;
+  gap: 10px;
+  animation: pf-dialog-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pf-dialog-pop {
+  from { opacity: 0; transform: scale(0.94) translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
+}
+
+.pf-dialog-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  margin: 0 auto 2px;
+  display: grid;
+  place-items: center;
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+}
+
+[data-theme="dark"] .pf-dialog-badge {
+  color: #4ade80;
+}
+
+.pf-dialog-badge svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.3;
+}
+
+.pf-dialog-title {
+  margin: 0;
+  text-align: center;
+  font-size: 1.06rem;
+  font-weight: 720;
+  letter-spacing: -0.01em;
+}
+
+.pf-dialog-body {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.62;
+  color: var(--pf-secondary);
+}
+
+.pf-dialog-body strong {
+  color: var(--pf-text);
+  font-weight: 660;
+}
+
+.pf-dialog-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pf-dialog-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 660;
+  transition: transform 180ms var(--pf-press), opacity 150ms ease, background-color 150ms ease;
+}
+
+.pf-dialog-btn:active {
+  transform: scale(0.97);
+}
+
+.pf-dialog-btn.is-primary {
+  background: linear-gradient(135deg, #4b86ff 0%, #3b63f6 100%);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(59, 99, 246, 0.26);
+}
+
+.pf-dialog-btn.is-secondary {
+  background: var(--pf-field);
+  color: var(--pf-text);
+}

@@ -2025,6 +2025,73 @@ async function runTests() {
   assert.equal(matchRoomToBuilding('体育(1)')?.name, '体育馆')
   assert.match(buildExternalNavUrl('博园', [112.415, 34.603]), /^https:\/\/uri\.amap\.com\/marker\?position=112\.415,34\.603/)
 
+  console.log('62. Testing idle classrooms slot merger, free-run calculator, and building matcher...')
+  const {
+    getDefaultSlotIndex,
+    findWeekForDate,
+    mergeClassroomDaySlots,
+    describeFreeRun,
+    matchBuildingOption,
+    extractClassroomFloor,
+    compactClassroomName,
+    normalizeApiDate,
+    sortBuildings
+  } = await import('../src/android/lib/classrooms.ts')
+  assert.equal(getDefaultSlotIndex(new Date(2026, 11, 9, 8, 30)), 0)
+  assert.equal(getDefaultSlotIndex(new Date(2026, 11, 9, 10, 20)), 1)
+  assert.equal(getDefaultSlotIndex(new Date(2026, 11, 9, 14, 15)), 2)
+  assert.equal(getDefaultSlotIndex(new Date(2026, 11, 9, 16, 10)), 3)
+  assert.equal(getDefaultSlotIndex(new Date(2026, 11, 9, 19, 5)), 4)
+  assert.equal(getDefaultSlotIndex(new Date(2026, 11, 9, 21, 0)), 0)
+
+  const matchedWeek = findWeekForDate(
+    [
+      { weekOfSemester: '14', startDay: '2026-12-07', endDay: '2026-12-13' },
+      { weekOfSemester: '15', startDay: '2026-12-14', endDay: '2026-12-20' }
+    ],
+    '2026-12-09'
+  )
+  assert.deepEqual(matchedWeek, {
+    weekOfSemester: '14',
+    startDay: '2026-12-07',
+    endDay: '2026-12-13',
+    weekday: 3
+  })
+
+  const mergedRooms = mergeClassroomDaySlots(
+    [
+      [{ building: '公教1', classroom: '1-201', campus: '开元校区', roomType: '多媒体', seat: 120 }],
+      [
+        { building: '公教1', classroom: '1-201', campus: '开元校区', roomType: '多媒体', seat: 120 },
+        { building: '公教1', classroom: '1-101', campus: '开元校区', roomType: '普通', seat: 60 }
+      ],
+      [{ building: '公教1', classroom: '1-201', campus: '开元校区', roomType: '多媒体', seat: 120 }],
+      [],
+      [{ building: '公教1', classroom: '1-101', campus: '开元校区', roomType: '普通', seat: 60 }]
+    ],
+    '开元校区',
+    '公教1'
+  )
+  assert.equal(mergedRooms.length, 2)
+  assert.equal(mergedRooms[0].classroom, '1-101')
+  assert.deepEqual(mergedRooms[0].freeSlots, [false, true, false, false, true])
+  assert.equal(mergedRooms[1].classroom, '1-201')
+  assert.deepEqual(mergedRooms[1].freeSlots, [true, true, true, false, false])
+
+  assert.equal(describeFreeRun([true, true, true, true, true], 1).label, '全天空闲')
+  assert.equal(describeFreeRun([true, true, true, false, false], 1).label, '第 1–6 节连空 · 至 15:40')
+  assert.equal(describeFreeRun([false, true, false, false, true], 1).label, '第 3–4 节空闲 · 至 11:50')
+
+  assert.equal(matchBuildingOption(['公教1', '公教2', '工科2号楼'], '公教1教学楼'), '公教1')
+  assert.equal(matchBuildingOption(['公教1', '公教2', '工科2号楼'], '开元工科2'), '工科2号楼')
+  assert.deepEqual(extractClassroomFloor('公教1-305'), { order: 3, label: '3 楼' })
+  assert.deepEqual(extractClassroomFloor('B102'), { order: 0, label: '地下层' })
+  assert.equal(compactClassroomName('开元公教1号楼', '开元公教1-402多媒体*'), '402')
+  assert.deepEqual(sortBuildings(['开元工科5号楼', '开元公教2号楼', '开元公教1号楼']), ['开元公教1号楼', '开元公教2号楼', '开元工科5号楼'])
+  assert.equal(normalizeApiDate(new Date(2026, 11, 7).getTime()), '2026-12-07')
+  assert.equal(normalizeApiDate(String(new Date(2026, 11, 13).getTime())), '2026-12-13')
+  assert.equal(normalizeApiDate('2026-12-09T00:00:00Z'), '2026-12-09')
+
   console.log('ALL OFFLINE UNIT TESTS PASSED')
 }
 

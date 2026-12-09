@@ -35,6 +35,7 @@ import {
 } from './android/lib/chaoxing'
 import { Schedule } from './pages/Schedule'
 import { Profile, type ProfileSubPage } from './pages/Profile'
+import { ClassroomsPage } from './pages/Classrooms'
 import { CardPage, ChargersPage, ExamPage, NoticesPage } from './pages/Subs'
 import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsDormElectricity, supportsNativeAuth } from './api'
 import {
@@ -85,7 +86,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'chargers' | 'card' | 'exam'
+type Sub = null | 'schedule' | 'chargers' | 'card' | 'exam' | 'classrooms'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -474,6 +475,7 @@ export default function App() {
   const [day, setDay] = useState(todayWeekday)
   const [readIds, setReadIds] = useState<string[]>(() => lsGet(READ_KEY, [] as string[]))
   const [mapFocusRoom, setMapFocusRoom] = useState<string | null>(null)
+  const [classroomInitBuilding, setClassroomInitBuilding] = useState<string | undefined>(undefined)
 
   const [modal, setModal] = useState<
     | null
@@ -912,7 +914,11 @@ export default function App() {
       return true
     }
     if (tab === 'profile' && profileSubPage !== 'root') {
-      setProfileSubPage(profileSubPage === 'about' || profileSubPage === 'support' ? 'root' : 'about')
+      setProfileSubPage(
+        profileSubPage === 'about' || profileSubPage === 'support' || profileSubPage === 'feedback'
+          ? 'root'
+          : 'about'
+      )
       window.scrollTo({ top: 0 })
       return true
     }
@@ -1873,6 +1879,24 @@ export default function App() {
           </Empty>
         </>
       )
+    if (sub === 'classrooms')
+      return (
+        <ClassroomsPage
+          initialBuilding={classroomInitBuilding}
+          loggedIn={!!status?.loggedIn}
+          onBack={() => {
+            setClassroomInitBuilding(undefined)
+            setSub(null)
+          }}
+          onLogin={onLoginTap}
+          onLocateBuilding={(room) => {
+            setClassroomInitBuilding(undefined)
+            setMapFocusRoom(room)
+            setSub(null)
+            setTab('home')
+          }}
+        />
+      )
     if (sub === 'card')
       return <CardPage view={cdView} refreshing={refreshing} onRefresh={manualRefresh} onBack={() => setSub(null)} />
     if (sub === 'exam')
@@ -1977,6 +2001,10 @@ export default function App() {
             })
           }}
           onOpenChargers={() => setSub('chargers')}
+          onOpenClassrooms={(buildingName) => {
+            setClassroomInitBuilding(buildingName)
+            setSub('classrooms')
+          }}
           onOpenCard={() => setSub('card')}
           onBindRoom={() => {
             if (demoMode) {

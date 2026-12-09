@@ -3189,15 +3189,17 @@ b, strong { font-weight: 650; }
   }
   .home-morph-close svg { width: 15px; height: 15px; }
 
-  /* 地图态底部悬浮区：无半截抽屉，仅显示浮卡 + 同元素变形主胶囊 */
+  /* 地图态底部悬浮区：右下角竖排胶囊 + 底部居中「上滑查看卡片」提示胶囊 */
   .home-map-dock {
     position: fixed;
     left: 14px;
     right: 14px;
-    bottom: calc(var(--nav-h) + var(--safe-bottom) + 18px);
+    bottom: calc(var(--nav-h) + var(--safe-bottom) + 14px);
     z-index: 11;
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 10px;
+    pointer-events: none;
     transition: transform 280ms var(--ik-spring), opacity 200ms ease;
     will-change: transform, opacity;
   }
@@ -3207,31 +3209,35 @@ b, strong { font-weight: 650; }
     pointer-events: none;
   }
   .home-map-selected-float {
+    pointer-events: auto;
     box-shadow: 0 10px 30px rgba(24, 30, 56, 0.16);
   }
-  /* 底部三枚独立胶囊（快递 / 澡堂 / 充电桩）原位平滑变形展开 */
+  /* 右下角竖向排列胶囊（快递 / 澡堂 / 充电桩 / 空教室），点击原位展开整行地点选项 */
   .home-poi-dock {
     display: flex;
-    align-items: center;
-    gap: 7px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
     width: 100%;
+    pointer-events: none;
   }
-  .home-poi-dock.has-expanded { gap: 0; }
+  .home-poi-dock.has-expanded { gap: 0; align-items: stretch; }
   .home-poi-capsule {
     position: relative;
-    flex: 1 1 0;
-    min-width: 0;
-    height: 42px;
+    flex: none;
+    min-width: max-content;
+    height: 40px;
     border-radius: 999px;
     background: #ffffff;
     border: 1px solid rgba(15, 23, 42, 0.08);
     box-shadow: 0 6px 20px rgba(24, 30, 56, 0.15), 0 1.5px 4px rgba(24, 30, 56, 0.07);
     overflow: hidden;
     cursor: pointer;
+    pointer-events: auto;
     transition:
-      flex 340ms var(--ik-spring),
+      width 300ms var(--ik-spring),
       opacity 200ms ease,
-      height 300ms var(--ik-spring),
+      height 260ms var(--ik-spring),
       border-width 200ms ease,
       box-shadow 240ms ease;
   }
@@ -3241,26 +3247,26 @@ b, strong { font-weight: 650; }
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
   }
   .home-poi-capsule.is-open {
-    flex: 1 1 100%;
-    height: 48px;
+    width: 100%;
+    min-width: 100%;
+    height: 46px;
     cursor: default;
     box-shadow: 0 10px 28px rgba(24, 30, 56, 0.2);
   }
   .home-poi-capsule.is-away {
-    flex: 0 0 0;
-    width: 0;
+    height: 0;
+    min-width: 0;
     opacity: 0;
     border-width: 0;
     pointer-events: none;
   }
   .hpc-trigger {
-    position: absolute;
-    inset: 0;
+    height: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    padding: 0 8px;
+    padding: 0 11px;
     white-space: nowrap;
     transition: opacity 150ms ease, transform 220ms var(--ik-spring);
   }
@@ -3341,9 +3347,10 @@ b, strong { font-weight: 650; }
   .hmd-close svg { width: 15px; height: 15px; }
 
   .home-dock-sheet-btn {
+    align-self: center;
     flex: none;
-    height: 42px;
-    padding: 0 13px;
+    height: 38px;
+    padding: 0 18px;
     border-radius: 999px;
     background: linear-gradient(180deg, var(--ik-iris-top), var(--ik-iris));
     color: #ffffff;
@@ -3351,18 +3358,30 @@ b, strong { font-weight: 650; }
     font-weight: 650;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    gap: 5px;
+    pointer-events: auto;
     box-shadow: var(--ik-shadow-iris);
     overflow: hidden;
-    transition: width 280ms var(--ik-spring), padding 280ms var(--ik-spring), opacity 180ms ease;
+    transition: height 220ms var(--ik-spring), padding 220ms var(--ik-spring), opacity 180ms ease, transform 180ms var(--ik-spring);
+  }
+  .home-dock-sheet-btn:active {
+    transform: scale(0.96);
   }
   .home-dock-sheet-btn.is-away {
-    width: 0;
+    height: 0;
     padding: 0;
     opacity: 0;
     pointer-events: none;
   }
-  .home-dock-sheet-btn svg { width: 14px; height: 14px; }
+  .home-dock-sheet-btn svg { width: 15px; height: 15px; }
+  .home-sheet-up-arrow {
+    animation: home-up-nudge 2s ease-in-out infinite;
+  }
+  @keyframes home-up-nudge {
+    0%, 100% { transform: translateY(1px); }
+    50% { transform: translateY(-2px); }
+  }
 
   /* 120fps 纯 GPU translate3d 全屏一体化抽屉（固定 100dvh，零 height 重排） */
   .home-sheet-wrap {

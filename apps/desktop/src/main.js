@@ -18,6 +18,7 @@ const session = require('./lib/session')
 const eams = require('./lib/adapters/eams')
 const notices = require('./lib/adapters/notices')
 const card = require('./lib/adapters/card')
+const classrooms = require('./lib/adapters/classrooms')
 const chargers = require('./lib/chargers')
 const { Store } = require('./lib/store')
 const credentials = require('./lib/credentials')
@@ -331,11 +332,48 @@ function registerIpc() {
     }
   })
 
+  ipcMain.handle('haust:classroomMeta', async (_e, campus) => {
+    try {
+      return await classrooms.fetchClassroomMeta(engine, campus)
+    } catch (err) {
+      return {
+        fetchedAt: new Date().toISOString(),
+        campus: campus || '',
+        campuses: [],
+        buildings: [],
+        weeks: [],
+        units: [],
+        authRequired: err && err.code === 'NO_SESSION',
+        error: (err && err.message) || '无法加载空闲教室校区与教学楼列表'
+      }
+    }
+  })
+
+  ipcMain.handle('haust:classroomFree', async (_e, query) => {
+    try {
+      return await classrooms.fetchClassroomFreeDay(engine, query)
+    } catch (err) {
+      return {
+        fetchedAt: new Date().toISOString(),
+        campus: (query && query.campus) || '',
+        building: (query && query.building) || '',
+        date: (query && query.date) || '',
+        weekOfSemester: (query && query.weekOfSemester) || '',
+        weekday: (query && query.weekday) || 1,
+        rooms: [],
+        authRequired: err && err.code === 'NO_SESSION',
+        error: (err && err.message) || '查询空闲教室失败，请稍后重试'
+      }
+    }
+  })
+
   ipcMain.handle('haust:clearCred', async () => {
+    classrooms.resetClassroomCache()
     return credentials.clear()
   })
 
   ipcMain.handle('haust:clearCache', async () => {
+    classrooms.resetClassroomCache()
     store.clear()
     return true
   })

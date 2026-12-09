@@ -58,6 +58,7 @@ type HomeProps = {
   onOpenDashboard?: () => void
   onOpenNotice: (item: NoticeItem) => void
   onOpenChargers: () => void
+  onOpenClassrooms?: (buildingName?: string) => void
   onOpenCard: () => void
   onBindRoom: () => void
   onBindDormRoom?: () => void
@@ -915,6 +916,18 @@ export function Home(props: HomeProps) {
               >
                 <Icon name="cal" /> 打开课表
               </button>
+              {selectedPlace.category === 'teaching' && props.onOpenClassrooms ? (
+                <button
+                  type="button"
+                  className="softbtn"
+                  onClick={() => {
+                    haptic('light')
+                    props.onOpenClassrooms?.(selectedPlace.name)
+                  }}
+                >
+                  <Icon name="grid" /> 查空教室
+                </button>
+              ) : null}
               {selectedPlace.category === 'charger' ? (
                 <button type="button" className="softbtn" onClick={props.onOpenChargers}>
                   <Icon name="bolt" /> 全部充电桩
@@ -1019,16 +1032,35 @@ export function Home(props: HomeProps) {
             )
           })}
 
-          <button
-            type="button"
-            className={`home-dock-sheet-btn${expandedPoi ? ' is-away' : ''}`}
-            onClick={openFullSheet}
-            aria-label="展开全屏首页卡片"
-          >
-            <Icon name="home" />
-            <span>卡片</span>
-          </button>
+          {props.onOpenClassrooms ? (
+            <button
+              type="button"
+              className={`home-poi-capsule${expandedPoi ? ' is-away' : ''}`}
+              onClick={() => {
+                haptic('light')
+                props.onOpenClassrooms?.()
+              }}
+              aria-label="查询空闲教室"
+            >
+              <div className="hpc-trigger">
+                <span className="fp-icon fp-cyan" aria-hidden="true">
+                  <Icon name="grid" />
+                </span>
+                <span className="hpc-label">空教室</span>
+              </div>
+            </button>
+          ) : null}
         </div>
+
+        <button
+          type="button"
+          className={`home-dock-sheet-btn${expandedPoi ? ' is-away' : ''}`}
+          onClick={openFullSheet}
+          aria-label="上滑或点击查看校园卡片"
+        >
+          <Icon name="chevronUp" className="home-sheet-up-arrow" />
+          <span>上滑查看卡片</span>
+        </button>
       </div>
 
       {/* 4. 120fps 纯 GPU translate3d 一体化全屏首页抽屉（地图态完全隐藏） */}
@@ -1496,6 +1528,26 @@ export function Home(props: HomeProps) {
                         <small className="tile-note">{cardSync ? `同步于 ${cardSync}` : '尚未同步'}</small>
                       </button>
                     </div>
+
+                    {props.onOpenClassrooms ? (
+                      <button
+                        type="button"
+                        className="notice-card home-guide-card"
+                        onClick={() => {
+                          haptic('light')
+                          props.onOpenClassrooms?.()
+                        }}
+                      >
+                        <span className="tile-icon hue-blue">
+                          <Icon name="grid" />
+                        </span>
+                        <span className="notice-copy">
+                          <b>空闲教室查询</b>
+                          <small>按教学楼与节次查自习空教室 · 支持连空筛选与地图导航</small>
+                        </span>
+                        <Icon name="arrow" />
+                      </button>
+                    ) : null}
 
                     {props.onOpenGuide ? (
                       <button

@@ -33,6 +33,8 @@ declare global {
       refreshNotices: () => Promise<{ fetchedAt: string; items: import('./types').NoticeItem[]; stale?: boolean }>
       refreshChargers: () => Promise<import('./types').ChargerData>
       refreshCard: () => Promise<import('./types').CardInfo>
+      classroomMeta?: (campus?: string) => Promise<import('./types').ClassroomMeta>
+      classroomFree?: (query: import('./types').ClassroomDayQuery) => Promise<import('./types').ClassroomQueryResult>
       noticeBody: (item: import('./types').NoticeItem) => Promise<import('./types').NoticeBody>
       fetchNoticeImage?: (url: string, referer?: string) => Promise<string | null>
       cached: () => Promise<{

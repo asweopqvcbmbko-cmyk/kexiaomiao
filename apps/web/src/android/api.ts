@@ -9,6 +9,14 @@
  *   eams / notices / card → 从桌面端逐行移植的解析模块
  */
 import { chaoxing, eams, notices, card, chargers } from './lib/exports'
+import {
+  acquireClassroomTokenViaEngine,
+  fetchClassroomFreeDayFast,
+  fetchClassroomMetaFast,
+  readCachedClassroomToken,
+  resetClassroomCache,
+  type ClassroomTransport
+} from './lib/classrooms'
 import { browser, engine, overlay } from './engine'
 import { CapacitorHttp, ExceptionCode, registerPlugin } from '@capacitor/core'
 import { retireStudyData } from './retired-study-data'
@@ -273,6 +281,7 @@ function keys(): string[] {
 function clearAccountCache() {
   noticeSessionVersion += 1
   dormElectricityService?.resetSession?.()
+  resetClassroomCache()
   ;(readAircon as { reset?: () => void } | undefined)?.reset?.()
   for (const key of ['courses', 'exams', 'card', 'session', 'aircon.jwt']) {
     try {
@@ -1833,6 +1842,114 @@ export const androidApi = {
       })
     ),
 
+  classroomMeta: (campus?: string) =>
+    single(`classroom:meta:${campus || 'default'}`, async () => {
+      const getClassroomToken = async (force = false) => {
+        if (!force) {
+          const cached = readCachedClassroomToken()
+          if (cached) return cached
+        }
+        // 首选复用 30 天免密树维通用 idToken（与空调/宿舍电费同源，0 WebView 阻塞）
+        const idTok = await fetchAirconIdToken().catch(() => ({ token: '' }))
+        if (idTok.token) return idTok.token
+        return single('classroom:token', () =>
+          withEngine(async () => {
+            try {
+              return await acquireClassroomTokenViaEngine(engine)
+            } catch (e: any) {
+              if (e && e.code === 'NO_SESSION' && (await recoverSession())) {
+                return await acquireClassroomTokenViaEngine(engine)
+              }
+              throw e
+            }
+          }, 'high')
+        )
+      }
+      const transport: ClassroomTransport = {
+        getToken: getClassroomToken,
+        httpGet: async (url, headers) => {
+          const resp = await CapacitorHttp.get({
+            url,
+            headers,
+            responseType: 'text',
+            connectTimeout: 10000,
+            readTimeout: 12000
+          })
+          const text = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data ?? null)
+          return { status: resp.status, text }
+        }
+      }
+      try {
+        return await fetchClassroomMetaFast(transport, campus)
+      } catch (e: any) {
+        log('classroomMeta FAIL', e && e.message)
+        return {
+          fetchedAt: new Date().toISOString(),
+          campus: campus || '',
+          campuses: [],
+          buildings: [],
+          weeks: [],
+          units: [],
+          authRequired: e?.code === 'NO_SESSION',
+          error: e?.message || '无法加载空闲教室校区与教学楼列表'
+        }
+      }
+    }),
+
+  classroomFree: (query: import('../types').ClassroomDayQuery) =>
+    single(`classroom:free:${query.campus}:${query.building}:${query.date}:${query.force ? '1' : '0'}`, async () => {
+      const getClassroomToken = async (force = false) => {
+        if (!force) {
+          const cached = readCachedClassroomToken()
+          if (cached) return cached
+        }
+        const idTok = await fetchAirconIdToken().catch(() => ({ token: '' }))
+        if (idTok.token) return idTok.token
+        return single('classroom:token', () =>
+          withEngine(async () => {
+            try {
+              return await acquireClassroomTokenViaEngine(engine)
+            } catch (e: any) {
+              if (e && e.code === 'NO_SESSION' && (await recoverSession())) {
+                return await acquireClassroomTokenViaEngine(engine)
+              }
+              throw e
+            }
+          }, 'high')
+        )
+      }
+      const transport: ClassroomTransport = {
+        getToken: getClassroomToken,
+        httpGet: async (url, headers) => {
+          const resp = await CapacitorHttp.get({
+            url,
+            headers,
+            responseType: 'text',
+            connectTimeout: 10000,
+            readTimeout: 12000
+          })
+          const text = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data ?? null)
+          return { status: resp.status, text }
+        }
+      }
+      try {
+        return await fetchClassroomFreeDayFast(transport, query)
+      } catch (e: any) {
+        log('classroomFree FAIL', e && e.message)
+        return {
+          fetchedAt: new Date().toISOString(),
+          campus: query.campus,
+          building: query.building,
+          date: query.date,
+          weekOfSemester: query.weekOfSemester,
+          weekday: query.weekday,
+          rooms: [],
+          authRequired: e?.code === 'NO_SESSION',
+          error: e?.message || '查询空闲教室失败，请稍后重试'
+        }
+      }
+    }),
+
   refreshChargers: () =>
     single('chargers', async () => {
       try {
@@ -1876,6 +1993,7 @@ export const androidApi = {
 
   clearCache: async () => {
     chaoxingCacheVersion += 1
+    resetClassroomCache()
     keys().forEach((k) => {
       if (k === K(legacyCred)) return
       try {

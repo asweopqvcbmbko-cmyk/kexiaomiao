@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('haust', {
   refreshNotices: () => ipcRenderer.invoke('haust:refreshNotices'),
   refreshChargers: () => ipcRenderer.invoke('haust:refreshChargers'),
   refreshCard: () => ipcRenderer.invoke('haust:refreshCard'),
+  classroomMeta: (campus) => ipcRenderer.invoke('haust:classroomMeta', campus),
+  classroomFree: (query) => ipcRenderer.invoke('haust:classroomFree', query),
   noticeBody: (item) => ipcRenderer.invoke('haust:noticeBody', item),
   cached: () => ipcRenderer.invoke('haust:cached'),
   credStatus: () => ipcRenderer.invoke('haust:credStatus'),

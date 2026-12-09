@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import { haptic } from '../haptics'
 import { data, supportsSaveImageToGallery } from '../api'
@@ -12,11 +13,15 @@ import {
   type SponsorsManifest
 } from '../sponsors'
 import appIconUrl from '../assets/app-icon.png'
+import qqGroupQrImg from '../assets/qq-group-qr.jpg'
 import type { Theme } from '../theme'
 import type { SessionStatus } from '../types'
 import './profile-system.css'
 
-export type ProfileSubPage = 'root' | 'about' | 'privacy' | 'support'
+export type ProfileSubPage = 'root' | 'about' | 'privacy' | 'support' | 'feedback'
+
+const QQ_GROUP_NAME = '科小喵校园助手交流群'
+const QQ_GROUP_NUMBER = '1091433495'
 
 const themeLabels: Record<Theme, string> = {
   light: '浅色',
@@ -159,7 +164,8 @@ const privacySections = [
   }
 ]
 
-const depthOf = (page: ProfileSubPage) => (page === 'root' ? 0 : page === 'about' || page === 'support' ? 1 : 2)
+const depthOf = (page: ProfileSubPage) =>
+  (page === 'root' ? 0 : page === 'about' || page === 'support' || page === 'feedback' ? 1 : 2)
 
 export function Profile(props: ProfileProps) {
   const [internalPage, setInternalPage] = useState<ProfileSubPage>('root')
@@ -167,6 +173,10 @@ export function Profile(props: ProfileProps) {
   const [query, setQuery] = useState('')
   const [savingQr, setSavingQr] = useState(false)
   const [qrSaved, setQrSaved] = useState(false)
+  const [sponsorGuideOpen, setSponsorGuideOpen] = useState(false)
+  const [savingGroupQr, setSavingGroupQr] = useState(false)
+  const [groupQrSaved, setGroupQrSaved] = useState(false)
+  const [groupCopied, setGroupCopied] = useState(false)
   const [sponsorsState, setSponsorsState] = useState<{
     manifest: SponsorsManifest
     hasCache: boolean
@@ -182,6 +192,8 @@ export function Profile(props: ProfileProps) {
   })
   const sponsorsReqId = useRef(0)
   const qrSavedTimer = useRef<number | null>(null)
+  const groupQrSavedTimer = useRef<number | null>(null)
+  const groupCopiedTimer = useRef<number | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const subHeading = useRef<HTMLHeadingElement>(null)
   const aboutTrigger = useRef<HTMLButtonElement>(null)
@@ -189,6 +201,8 @@ export function Profile(props: ProfileProps) {
   useEffect(() => () => {
     sponsorsReqId.current += 1
     if (qrSavedTimer.current !== null) window.clearTimeout(qrSavedTimer.current)
+    if (groupQrSavedTimer.current !== null) window.clearTimeout(groupQrSavedTimer.current)
+    if (groupCopiedTimer.current !== null) window.clearTimeout(groupCopiedTimer.current)
   }, [])
 
   const page = props.subPage ?? internalPage
@@ -253,26 +267,39 @@ export function Profile(props: ProfileProps) {
     else window.open(url, '_blank', 'noopener,noreferrer')
   }
 
+  useEffect(() => {
+    if (!sponsorGuideOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSponsorGuideOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [sponsorGuideOpen])
+
+  const saveImageAssetToGallery = async (assetUrl: string, filePrefix: string) => {
+    const resp = await fetch(assetUrl)
+    const blob = await resp.blob()
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(new Error('read failed'))
+      reader.readAsDataURL(blob)
+    })
+    return data.saveImageToGallery(dataUrl, filePrefix)
+  }
+
   const saveQrToGallery = async () => {
     if (!REWARD_QR_IMAGE || savingQr) return
     haptic('light')
     setSavingQr(true)
     try {
-      const resp = await fetch(REWARD_QR_IMAGE)
-      const blob = await resp.blob()
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result || ''))
-        reader.onerror = () => reject(new Error('read failed'))
-        reader.readAsDataURL(blob)
-      })
-      const res = await data.saveImageToGallery(dataUrl, 'KeXiaoMiao-Reward-QR')
+      const res = await saveImageAssetToGallery(REWARD_QR_IMAGE, 'KeXiaoMiao-Reward-QR')
       if (res.saved) {
         haptic('success')
         setQrSaved(true)
         if (qrSavedTimer.current !== null) window.clearTimeout(qrSavedTimer.current)
         qrSavedTimer.current = window.setTimeout(() => setQrSaved(false), 2400)
-        props.onToast?.('赞赏码已保存到相册，可打开微信扫一扫识别')
+        setSponsorGuideOpen(true)
       } else {
         props.onToast?.(res.message || '保存失败，请直接截屏识别')
       }
@@ -280,6 +307,65 @@ export function Profile(props: ProfileProps) {
       props.onToast?.('保存失败，请直接截屏识别')
     } finally {
       setSavingQr(false)
+    }
+  }
+
+  const saveGroupQrToGallery = async () => {
+    if (savingGroupQr) return
+    haptic('light')
+    setSavingGroupQr(true)
+    try {
+      const res = await saveImageAssetToGallery(qqGroupQrImg, 'KeXiaoMiao-QQ-Group-QR')
+      if (res.saved) {
+        haptic('success')
+        setGroupQrSaved(true)
+        if (groupQrSavedTimer.current !== null) window.clearTimeout(groupQrSavedTimer.current)
+        groupQrSavedTimer.current = window.setTimeout(() => setGroupQrSaved(false), 2400)
+        props.onToast?.('群二维码已保存到相册，可打开 QQ 扫一扫加入')
+      } else {
+        props.onToast?.(res.message || '保存失败，请直接截屏识别')
+      }
+    } catch {
+      props.onToast?.('保存失败，请直接截屏识别')
+    } finally {
+      setSavingGroupQr(false)
+    }
+  }
+
+  const copyGroupNumber = async () => {
+    haptic('light')
+    let copied = false
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(QQ_GROUP_NUMBER)
+        copied = true
+      }
+    } catch {
+      copied = false
+    }
+    if (!copied) {
+      try {
+        const el = document.createElement('textarea')
+        el.value = QQ_GROUP_NUMBER
+        el.setAttribute('readonly', '')
+        el.style.position = 'fixed'
+        el.style.opacity = '0'
+        document.body.appendChild(el)
+        el.select()
+        copied = document.execCommand('copy')
+        document.body.removeChild(el)
+      } catch {
+        copied = false
+      }
+    }
+    if (copied) {
+      haptic('success')
+      setGroupCopied(true)
+      if (groupCopiedTimer.current !== null) window.clearTimeout(groupCopiedTimer.current)
+      groupCopiedTimer.current = window.setTimeout(() => setGroupCopied(false), 2400)
+      props.onToast?.(`已复制 QQ 群号 ${QQ_GROUP_NUMBER}`)
+    } else {
+      props.onToast?.(`复制失败，请手动输入群号 ${QQ_GROUP_NUMBER}`)
     }
   }
 
@@ -311,6 +397,13 @@ export function Profile(props: ProfileProps) {
           icon: 'heart',
           tone: 'pink' as const,
           onClick: () => navigate('support')
+        },
+        {
+          title: '反馈交流',
+          value: 'QQ 群',
+          icon: 'chat',
+          tone: 'sky' as const,
+          onClick: () => navigate('feedback')
         },
         { title: '重新查看新手引导', icon: 'book', tone: 'blue', onClick: props.onReplayOnboarding }
       ]
@@ -547,6 +640,117 @@ export function Profile(props: ProfileProps) {
             ) : null}
           </section>
         ) : null}
+
+        {sponsorGuideOpen && typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                className="pf-dialog-scrim"
+                role="presentation"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) setSponsorGuideOpen(false)
+                }}
+              >
+                <div
+                  className="pf-dialog"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="pf-sponsor-guide-title"
+                >
+                  <div className="pf-dialog-badge" aria-hidden="true">
+                    <Icon name="check" />
+                  </div>
+                  <h3 id="pf-sponsor-guide-title" className="pf-dialog-title">赞赏码已保存到相册</h3>
+                  <p className="pf-dialog-body">
+                    打开微信「扫一扫」，从相册选择刚保存的赞赏码即可完成赞赏。
+                  </p>
+                  <p className="pf-dialog-body">
+                    赞助成功后，欢迎加入<strong>{QQ_GROUP_NAME}</strong>（群号 {QQ_GROUP_NUMBER}）——作者会优先关注并重点处理赞助者的 Bug 反馈与功能建议；如果想在致谢榜留名，也可以在群里发个消息备注昵称。
+                  </p>
+                  <div className="pf-dialog-actions">
+                    <button
+                      type="button"
+                      className="pf-dialog-btn is-primary"
+                      onClick={() => {
+                        setSponsorGuideOpen(false)
+                        navigate('feedback')
+                      }}
+                    >
+                      去反馈交流群
+                    </button>
+                    <button
+                      type="button"
+                      className="pf-dialog-btn is-secondary"
+                      onClick={() => {
+                        haptic('light')
+                        setSponsorGuideOpen(false)
+                      }}
+                    >
+                      知道了
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null}
+      </div>
+    )
+  }
+
+  /* ── 反馈交流子页 ── */
+  if (page === 'feedback') {
+    return (
+      <div key="feedback" className={`profile-system pf-page ${pageAnimClass}`}>
+        <header className="pf-subbar">
+          <button
+            type="button"
+            className="pf-circle-back"
+            aria-label="返回设置"
+            onClick={() => navigate('root')}
+          >
+            <Icon name="left" />
+          </button>
+          <h1 ref={subHeading} tabIndex={-1}>反馈交流</h1>
+        </header>
+
+        <section className="pf-card pf-support-note">
+          <h2>{QQ_GROUP_NAME}</h2>
+          <p>
+            遇到 Bug、想提功能建议或使用中有疑问，欢迎加入 QQ 群直接反馈交流。群号：{QQ_GROUP_NUMBER}。
+          </p>
+        </section>
+
+        <section className="pf-card pf-qr-card" aria-label="QQ 交流群二维码">
+          <img className="pf-qr-full-img" src={qqGroupQrImg} alt={`${QQ_GROUP_NAME}二维码`} />
+          <div className="pf-qr-action-bar pf-qr-action-stack">
+            <button
+              type="button"
+              className={`pf-qr-copy-btn${groupCopied ? ' is-copied' : ''}`}
+              onClick={() => void copyGroupNumber()}
+            >
+              <Icon name={groupCopied ? 'check' : 'copy'} />
+              <span>{groupCopied ? `已复制群号 ${QQ_GROUP_NUMBER}` : `复制 QQ 群号 ${QQ_GROUP_NUMBER}`}</span>
+            </button>
+            {supportsSaveImageToGallery() ? (
+              <button
+                type="button"
+                className={`pf-qr-save-btn pf-qr-save-btn-blue${groupQrSaved ? ' is-saved' : ''}`}
+                disabled={savingGroupQr}
+                onClick={() => void saveGroupQrToGallery()}
+              >
+                <Icon name={groupQrSaved ? 'check' : 'download'} />
+                <span>{savingGroupQr ? '正在保存到相册…' : groupQrSaved ? '已保存到系统相册' : '保存群二维码到相册'}</span>
+              </button>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="pf-card pf-support-note">
+          <h2>加入方式</h2>
+          <p>
+            点击「复制 QQ 群号」后打开 QQ 搜索群号即可加入，也可以保存上方二维码到相册，在 QQ「扫一扫」中从相册识别进群。
+          </p>
+        </section>
       </div>
     )
   }

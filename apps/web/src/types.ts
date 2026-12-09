@@ -245,6 +245,56 @@ export type CardInfo = {
   stale?: boolean
 }
 
+export type ClassroomWeek = {
+  weekOfSemester: string
+  startDay: string
+  endDay: string
+}
+
+export type ClassroomMeta = {
+  fetchedAt: string
+  campus: string
+  campuses: string[]
+  buildings: string[]
+  weeks: ClassroomWeek[]
+  units: string[]
+  error?: string
+  authRequired?: boolean
+}
+
+export type ClassroomSlotItem = {
+  building: string
+  classroom: string
+  campus: string
+  roomType: string
+  seat: number
+  freeSlots: [boolean, boolean, boolean, boolean, boolean]
+}
+
+export type ClassroomDayQuery = {
+  campus: string
+  building: string
+  date: string
+  weekOfSemester: string
+  startDateOfWeek: string
+  endDateOfWeek: string
+  weekday: number
+  force?: boolean
+}
+
+export type ClassroomQueryResult = {
+  fetchedAt: string
+  campus: string
+  building: string
+  date: string
+  weekOfSemester: string
+  weekday: number
+  rooms: ClassroomSlotItem[]
+  stale?: boolean
+  error?: string
+  authRequired?: boolean
+}
+
 /** 充电桩：一行 = 一个楼栋（同一栋的多个平台点位已聚合） */
 export type ChargerRow = {
   area: string

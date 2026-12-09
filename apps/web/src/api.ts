@@ -12,6 +12,9 @@ import type {
   CardInfo,
   ChaoxingDashboard,
   ChargerData,
+  ClassroomDayQuery,
+  ClassroomMeta,
+  ClassroomQueryResult,
   CourseTable,
   Exam,
   GalleryResult,
@@ -98,6 +101,16 @@ export const data = {
   chargers: () => guard<ChargerData | null>(haust()?.refreshChargers, null),
   tasks: async (_force = false): Promise<TaskData | null> => null,
   card: () => guard<CardInfo | null>(haust()?.refreshCard, null),
+  classroomMeta: (campus?: string) =>
+    guard<ClassroomMeta | null>(
+      () => (haust()?.classroomMeta ? haust()!.classroomMeta!(campus) : Promise.resolve(null)),
+      null
+    ),
+  classroomFree: (query: ClassroomDayQuery) =>
+    guard<ClassroomQueryResult | null>(
+      () => (haust()?.classroomFree ? haust()!.classroomFree!(query) : Promise.resolve(null)),
+      null
+    ),
   noticeBody: (item: NoticeItem) => guard<NoticeBody | null>(() => (haust()?.noticeBody ? (haust() as Haust).noticeBody(item) : Promise.resolve(null)), null),
   fetchNoticeImage: (url: string, referer?: string) =>
     guard<string | null>(() => (haust()?.fetchNoticeImage ? haust()!.fetchNoticeImage!(url, referer) : Promise.resolve(null)), null),
