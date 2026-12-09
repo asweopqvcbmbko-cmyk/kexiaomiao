@@ -937,130 +937,134 @@ export function Home(props: HomeProps) {
           </section>
         ) : null}
 
-        {/* 底部三枚独立生活设施胶囊（快递 / 澡堂 / 充电桩）+ 右侧「卡片」；点击任意一枚原位平滑变形展开具体选项，带动态滚动边缘渐隐 */}
-        <div
-          ref={poiDockRef}
-          className={`home-poi-dock scroll-fade-x${expandedPoi ? ' has-expanded' : ''}`}
-          data-fade="none"
-          onScroll={(e) => syncScrollFade(e.currentTarget)}
-        >
-          {(
-            [
-              { key: 'express' as const, label: '快递', icon: 'pin', tone: 'fp-apricot', items: expressPois },
-              { key: 'bath' as const, label: '澡堂', icon: 'sun', tone: 'fp-cyan', items: bathPois },
-              {
-                key: 'charger' as const,
-                label: '充电桩',
-                icon: 'bolt',
-                tone: 'fp-teal',
-                badge: chargers ? String(chargers.free) : undefined,
-                items: chargerPois
-              }
-            ]
-          ).map((group) => {
-            const isOpen = expandedPoi === group.key
-            const isCollapsedAway = expandedPoi !== null && !isOpen
-            return (
-              <div
-                key={group.key}
-                className={`home-poi-capsule${isOpen ? ' is-open' : ''}${isCollapsedAway ? ' is-away' : ''}`}
-                onClick={!isOpen ? () => openPoiCategory(group.key) : undefined}
-                role={!isOpen ? 'button' : undefined}
-                tabIndex={!isOpen ? 0 : undefined}
-                aria-label={!isOpen ? `展开${group.label}位置选项` : undefined}
-              >
-                <div className="hpc-trigger">
-                  <span className={`fp-icon ${group.tone}`} aria-hidden="true">
-                    <Icon name={group.icon} />
-                  </span>
-                  <span className="hpc-label">{group.label}</span>
-                  {group.badge ? <strong className="fp-badge fp-badge-teal">{group.badge}</strong> : null}
-                </div>
-
-                <div className="hpc-options">
-                  <button
-                    type="button"
-                    className="hmd-back"
-                    aria-label={`返回分类胶囊`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      closePoiCategory()
-                    }}
-                  >
-                    <Icon name="left" />
-                  </button>
+        {/* 选中建筑/地点时暂时收起右侧胶囊与上滑提示，让建筑卡片稳稳贴在底栏正上方 */}
+        {!selectedPlace ? (
+          <>
+            <div
+              ref={poiDockRef}
+              className={`home-poi-dock scroll-fade-x${expandedPoi ? ' has-expanded' : ''}`}
+              data-fade="none"
+              onScroll={(e) => syncScrollFade(e.currentTarget)}
+            >
+              {(
+                [
+                  { key: 'express' as const, label: '快递', icon: 'pin', tone: 'fp-apricot', items: expressPois },
+                  { key: 'bath' as const, label: '澡堂', icon: 'sun', tone: 'fp-cyan', items: bathPois },
+                  {
+                    key: 'charger' as const,
+                    label: '充电桩',
+                    icon: 'bolt',
+                    tone: 'fp-teal',
+                    badge: chargers ? String(chargers.free) : undefined,
+                    items: chargerPois
+                  }
+                ]
+              ).map((group) => {
+                const isOpen = expandedPoi === group.key
+                const isCollapsedAway = expandedPoi !== null && !isOpen
+                return (
                   <div
-                    ref={(el) => { poiScrollRefs.current[group.key] = el }}
-                    className="hpc-scroll scroll-fade-x"
-                    data-fade="none"
-                    role="toolbar"
-                    aria-label={`${group.label}地点列表`}
-                    onScroll={(e) => syncScrollFade(e.currentTarget)}
+                    key={group.key}
+                    className={`home-poi-capsule${isOpen ? ' is-open' : ''}${isCollapsedAway ? ' is-away' : ''}`}
+                    onClick={!isOpen ? () => openPoiCategory(group.key) : undefined}
+                    role={!isOpen ? 'button' : undefined}
+                    tabIndex={!isOpen ? 0 : undefined}
+                    aria-label={!isOpen ? `展开${group.label}位置选项` : undefined}
                   >
-                    {group.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`hpc-chip${selectedPlace?.id === item.id ? ' is-active' : ''}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          haptic('light')
-                          setSelectedPlace(item)
-                          setFocusHint('')
-                        }}
-                      >
-                        <span>{item.name.replace(/快递点$|充电桩$/, '')}</span>
-                        {item.badge ? <em>{item.badge}</em> : null}
-                      </button>
-                    ))}
-                    {group.key === 'charger' ? (
-                      <button
-                        type="button"
-                        className="hpc-chip is-more"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          haptic('light')
-                          props.onOpenChargers()
-                        }}
-                      >
-                        <span>全部 ›</span>
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            )
-          })}
+                    <div className="hpc-trigger">
+                      <span className={`fp-icon ${group.tone}`} aria-hidden="true">
+                        <Icon name={group.icon} />
+                      </span>
+                      <span className="hpc-label">{group.label}</span>
+                      {group.badge ? <strong className="fp-badge fp-badge-teal">{group.badge}</strong> : null}
+                    </div>
 
-          {props.onOpenClassrooms ? (
+                    <div className="hpc-options">
+                      <button
+                        type="button"
+                        className="hmd-back"
+                        aria-label={`返回分类胶囊`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          closePoiCategory()
+                        }}
+                      >
+                        <Icon name="left" />
+                      </button>
+                      <div
+                        ref={(el) => { poiScrollRefs.current[group.key] = el }}
+                        className="hpc-scroll scroll-fade-x"
+                        data-fade="none"
+                        role="toolbar"
+                        aria-label={`${group.label}地点列表`}
+                        onScroll={(e) => syncScrollFade(e.currentTarget)}
+                      >
+                        {group.items.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="hpc-chip"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              haptic('light')
+                              setSelectedPlace(item)
+                              setFocusHint('')
+                            }}
+                          >
+                            <span>{item.name.replace(/快递点$|充电桩$/, '')}</span>
+                            {item.badge ? <em>{item.badge}</em> : null}
+                          </button>
+                        ))}
+                        {group.key === 'charger' ? (
+                          <button
+                            type="button"
+                            className="hpc-chip is-more"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              haptic('light')
+                              props.onOpenChargers()
+                            }}
+                          >
+                            <span>全部 ›</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+
+              {props.onOpenClassrooms ? (
+                <button
+                  type="button"
+                  className={`home-poi-capsule${expandedPoi ? ' is-away' : ''}`}
+                  onClick={() => {
+                    haptic('light')
+                    props.onOpenClassrooms?.()
+                  }}
+                  aria-label="查询空闲教室"
+                >
+                  <div className="hpc-trigger">
+                    <span className="fp-icon fp-cyan" aria-hidden="true">
+                      <Icon name="grid" />
+                    </span>
+                    <span className="hpc-label">空教室</span>
+                  </div>
+                </button>
+              ) : null}
+            </div>
+
             <button
               type="button"
-              className={`home-poi-capsule${expandedPoi ? ' is-away' : ''}`}
-              onClick={() => {
-                haptic('light')
-                props.onOpenClassrooms?.()
-              }}
-              aria-label="查询空闲教室"
+              className={`home-dock-sheet-btn${expandedPoi ? ' is-away' : ''}`}
+              onClick={openFullSheet}
+              aria-label="上滑或点击查看校园卡片"
             >
-              <div className="hpc-trigger">
-                <span className="fp-icon fp-cyan" aria-hidden="true">
-                  <Icon name="grid" />
-                </span>
-                <span className="hpc-label">空教室</span>
-              </div>
+              <Icon name="chevronUp" className="home-sheet-up-arrow" />
+              <span>上滑查看卡片</span>
             </button>
-          ) : null}
-        </div>
-
-        <button
-          type="button"
-          className={`home-dock-sheet-btn${expandedPoi ? ' is-away' : ''}`}
-          onClick={openFullSheet}
-          aria-label="上滑或点击查看校园卡片"
-        >
-          <Icon name="chevronUp" className="home-sheet-up-arrow" />
-          <span>上滑查看卡片</span>
-        </button>
+          </>
+        ) : null}
       </div>
 
       {/* 4. 120fps 纯 GPU translate3d 一体化全屏首页抽屉（地图态完全隐藏） */}

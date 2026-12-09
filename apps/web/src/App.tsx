@@ -37,13 +37,11 @@ import { Schedule } from './pages/Schedule'
 import { Profile, type ProfileSubPage } from './pages/Profile'
 import { ClassroomsPage } from './pages/Classrooms'
 import { CardPage, ChargersPage, ExamPage, NoticesPage } from './pages/Subs'
-import { GlassLens } from './components/liquid-glass/glass-lens'
 import {
   ReleaseWelcomeModal,
   hasSeenReleaseWelcome,
   markReleaseWelcomeSeen
 } from './components/ReleaseWelcomeModal'
-import { useGlassMode } from './glass-mode'
 import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsDormElectricity, supportsNativeAuth } from './api'
 import {
   COLLEGES, MAX_SUBSCRIBED_COLLEGES, isCollegeSource, readSubscribedColleges, writeSubscribedColleges
@@ -399,7 +397,6 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(boot.savedTab)
   const [sub, setSub] = useState<Sub>(null)
   const [theme, setTheme] = useState<Theme>(() => readTheme())
-  const [glassMode] = useGlassMode()
   const [refreshing, setRefreshing] = useState(false)
   const [syncStage, setSyncStage] = useState<'' | 'logging_in' | 'academic' | 'notices' | 'services'>('')
   const [lastSync, setLastSync] = useState<string>(() => boot.snapshot?.lastSync || '')
@@ -1195,10 +1192,165 @@ export default function App() {
     if (modal?.kind !== 'notice') noticeRequestId.current += 1
   }, [modal])
 
-  const go = (t: Tab) => {
+  const [tabSlideDir, setTabSlideDir] = useState<'left' | 'right' | null>(null)
+  const [navDragPos, setNavDragPos] = useState<number | null>(null)
+  const navBarRef = useRef<HTMLElement | null>(null)
+  const navDragRef = useRef<{
+    startX: number
+    startY: number
+    startIdx: number
+    moved: boolean
+    lastPos: number
+    suppressClickUntil: number
+  }>({ startX: 0, startY: 0, startIdx: 0, moved: false, lastPos: 0, suppressClickUntil: 0 })
+  const pageSwipeRef = useRef<{
+    startX: number
+    startY: number
+    startTime: number
+    active: boolean
+  }>({ startX: 0, startY: 0, startTime: 0, active: false })
+
+  const go = (t: Tab, dir?: 'left' | 'right' | null) => {
+    const curIdx = NAV.findIndex(([k]) => k === tab)
+    const nextIdx = NAV.findIndex(([k]) => k === t)
+    if (dir !== undefined) {
+      setTabSlideDir(dir)
+    } else if (!sub && curIdx >= 0 && nextIdx >= 0 && curIdx !== nextIdx) {
+      setTabSlideDir(nextIdx > curIdx ? 'left' : 'right')
+    } else {
+      setTabSlideDir(null)
+    }
     setSub(null)
     setTab(t)
     window.scrollTo({ top: 0 })
+  }
+
+  const hasHorizontalScrollParent = (target: EventTarget | null, boundary: HTMLElement | null): boolean => {
+    let el = target instanceof HTMLElement ? target : null
+    while (el && el !== boundary) {
+      if (
+        el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA' ||
+        el.tagName === 'SELECT' ||
+        el.hasAttribute('data-no-tab-swipe')
+      ) {
+        return true
+      }
+      if (el.scrollWidth > el.clientWidth + 4) {
+        const ox = window.getComputedStyle(el).overflowX
+        if (ox === 'auto' || ox === 'scroll') return true
+      }
+      el = el.parentElement
+    }
+    return false
+  }
+
+  const handleMainTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (
+      e.touches.length !== 1 ||
+      modal ||
+      sub ||
+      (tab === 'profile' && profileSubPage !== 'root') ||
+      onboardingOpen ||
+      immersiveUpdateOpen ||
+      releaseWelcomeOpen
+    ) {
+      pageSwipeRef.current.active = false
+      return
+    }
+    const target = e.target as HTMLElement | null
+    // 首页地图态保留 3D 地图拖拽；仅在上滑打开卡片抽屉时允许左右滑切页
+    if (tab === 'home' && !target?.closest('.home-sheet-wrap.is-open')) {
+      pageSwipeRef.current.active = false
+      return
+    }
+    if (hasHorizontalScrollParent(target, e.currentTarget)) {
+      pageSwipeRef.current.active = false
+      return
+    }
+    const t = e.touches[0]
+    pageSwipeRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: Date.now(),
+      active: true
+    }
+  }
+
+  const handleMainTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const st = pageSwipeRef.current
+    if (!st.active) return
+    st.active = false
+    const t = e.changedTouches[0]
+    if (!t) return
+    const dx = t.clientX - st.startX
+    const dy = t.clientY - st.startY
+    const dt = Date.now() - st.startTime
+    if (Math.abs(dx) < 56) return
+    if (Math.abs(dx) <= Math.abs(dy) * 1.45) return
+    if (dt > 650 && Math.abs(dx) < 96) return
+
+    const curIdx = NAV.findIndex(([k]) => k === tab)
+    if (curIdx < 0) return
+    const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1
+    if (nextIdx < 0 || nextIdx >= NAV.length) return
+    haptic('light')
+    go(NAV[nextIdx][0], dx < 0 ? 'left' : 'right')
+  }
+
+  const handleNavTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (e.touches.length !== 1 || sub || (tab === 'profile' && profileSubPage !== 'root')) return
+    const t = e.touches[0]
+    const startIdx = Math.max(0, NAV.findIndex(([k]) => k === tab))
+    navDragRef.current = {
+      ...navDragRef.current,
+      startX: t.clientX,
+      startY: t.clientY,
+      startIdx,
+      moved: false,
+      lastPos: startIdx
+    }
+  }
+
+  const handleNavTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    if (e.touches.length !== 1) return
+    const nav = navBarRef.current
+    if (!nav) return
+    const t = e.touches[0]
+    const st = navDragRef.current
+    const dx = t.clientX - st.startX
+    const dy = t.clientY - st.startY
+    if (!st.moved) {
+      if (Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy) * 1.1) return
+      st.moved = true
+    }
+    const rect = nav.getBoundingClientRect()
+    const innerW = Math.max(1, rect.width - 10)
+    const raw = ((t.clientX - rect.left - 5) / innerW) * NAV.length - 0.5
+    const clamped = Math.max(0, Math.min(NAV.length - 1, raw))
+    st.lastPos = clamped
+    setNavDragPos(clamped)
+  }
+
+  const handleNavTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const st = navDragRef.current
+    if (!st.moved) {
+      setNavDragPos(null)
+      return
+    }
+    st.moved = false
+    st.suppressClickUntil = Date.now() + 260
+    const t = e.changedTouches[0]
+    const dx = t ? t.clientX - st.startX : 0
+    let targetIdx = Math.round(st.lastPos)
+    if (targetIdx === st.startIdx && Math.abs(dx) >= 24) {
+      targetIdx = Math.max(0, Math.min(NAV.length - 1, st.startIdx + (dx > 0 ? 1 : -1)))
+    }
+    setNavDragPos(null)
+    if (targetIdx !== st.startIdx) {
+      haptic('light')
+      go(NAV[targetIdx][0], targetIdx > st.startIdx ? 'left' : 'right')
+    }
   }
 
   useEffect(() => {
@@ -2192,39 +2344,51 @@ export default function App() {
             {isConnected() ? '已连接本机数据服务' : '未连接数据服务'}
           </div>
         </aside>
-        <main className={`content${sub === 'schedule' ? ' schedule-page' : ''}${!sub && tab === 'home' ? ' home-map-mode' : ''}`} id="content">
+        <main
+          className={`content${sub === 'schedule' ? ' schedule-page' : ''}${!sub && tab === 'home' ? ' home-map-mode' : ''}`}
+          id="content"
+          onTouchStart={handleMainTouchStart}
+          onTouchEnd={handleMainTouchEnd}
+          onTouchCancel={() => {
+            pageSwipeRef.current.active = false
+          }}
+        >
           <PullToRefresh
             disabled={!!modal || !!sub || tab === 'profile' || tab === 'home'}
             refreshing={tab === 'dashboard' ? chaoxingLoading : refreshing}
             onRefresh={() => (tab === 'dashboard' ? refreshChaoxing({ force: true }) : manualRefresh())}
           >
-            <div className="page" key={`${sub || tab}-${week}-${view}-${day}`}>
+            <div
+              className={`page${!sub && tabSlideDir === 'left' ? ' page-slide-left' : !sub && tabSlideDir === 'right' ? ' page-slide-right' : ''}`}
+              key={sub || tab}
+            >
               {body}
             </div>
           </PullToRefresh>
         </main>
       </div>
       <nav
-        className={`mobile-nav${glassMode === 'refraction' ? ' mobile-nav-liquid' : ''}${sub || (tab === 'profile' && profileSubPage !== 'root') ? ' in-sub' : ''}`}
+        ref={navBarRef}
+        className={`mobile-nav${navDragPos !== null ? ' is-dragging' : ''}${sub || (tab === 'profile' && profileSubPage !== 'root') ? ' in-sub' : ''}`}
         role="tablist"
         aria-label="主导航"
-        data-glass-host={glassMode === 'refraction' ? '' : undefined}
+        onTouchStart={handleNavTouchStart}
+        onTouchMove={handleNavTouchMove}
+        onTouchEnd={handleNavTouchEnd}
+        onTouchCancel={() => {
+          navDragRef.current.moved = false
+          setNavDragPos(null)
+        }}
       >
-        {glassMode === 'refraction' ? (
-          !sub && !(tab === 'profile' && profileSubPage !== 'root') ? (
-            <GlassLens value={tab} />
-          ) : null
-        ) : (
-          <span
-            className="mobile-nav-pill"
-            aria-hidden="true"
-            style={{
-              transform: `translate3d(${Math.max(0, NAV.findIndex(([t]) => t === tab)) * 100}%, 0, 0)`
-            }}
-          />
-        )}
-        {NAV.map(([t, label, icon]) => {
-          const active = !sub && tab === t
+        <span
+          className="mobile-nav-pill"
+          aria-hidden="true"
+          style={{
+            transform: `translate3d(${(navDragPos !== null ? navDragPos : Math.max(0, NAV.findIndex(([t]) => t === tab))) * 100}%, 0, 0)`
+          }}
+        />
+        {NAV.map(([t, label, icon], idx) => {
+          const active = !sub && (navDragPos !== null ? Math.round(navDragPos) === idx : tab === t)
           return (
             <button
               key={t}
@@ -2233,14 +2397,12 @@ export default function App() {
               aria-selected={active}
               className={active ? 'active' : ''}
               onClick={() => {
+                if (Date.now() < navDragRef.current.suppressClickUntil) return
                 if (tab !== t || sub) haptic('light')
                 go(t)
               }}
               aria-current={active ? 'page' : undefined}
             >
-              {glassMode === 'refraction' && active ? (
-                <span aria-hidden="true" data-glass-highlight="" className="mobile-nav-lg-highlight" />
-              ) : null}
               <span className="navicon">
                 <Icon name={icon} />
               </span>

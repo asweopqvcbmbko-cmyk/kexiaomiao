@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import { haptic } from '../haptics'
 
-export const RELEASE_WELCOME_VERSION = '0.3.2'
+export const RELEASE_WELCOME_VERSION = '0.3.3'
 export const RELEASE_WELCOME_SEEN_KEY = `haust.release.welcome.seen.v${RELEASE_WELCOME_VERSION}`
 const QQ_GROUP_NAME = '科小喵校园助手交流群'
 const QQ_GROUP_NUMBER = '1091433495'
