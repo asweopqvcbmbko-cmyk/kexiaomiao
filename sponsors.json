@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "published": true,
-  "updatedAt": "2026-12-06T03:31:03Z",
+  "updatedAt": "2026-12-09T01:31:37Z",
   "title": "感谢你的投喂喵～",
   "subtitle": "未来也会持续更新优化！",
   "entries": [
@@ -26,6 +26,12 @@
       "amount": 5,
       "date": "2026-12-06",
       "note": "扎口扎口"
+    },
+    {
+      "name": "雨与卡布奇诺",
+      "amount": 10,
+      "date": "2026-12-09",
+      "note": "软件做的好耶😘"
     }
   ]
 }
