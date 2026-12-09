@@ -47,7 +47,7 @@ export type ClassroomHttpGet = (
 
 export type EngineLike = {
   load: (url: string) => Promise<string>
-  waitFor: (js: string, timeoutMs?: number) => Promise<boolean>
+  waitFor: (js: string, timeoutMs?: number) => Promise<unknown>
   run: (js: string) => Promise<unknown>
 }
 
@@ -266,6 +266,7 @@ const TOKEN_TTL_MS = 6 * 60 * 60 * 1000
 const META_TTL_MS = 2 * 60 * 60 * 1000
 const DAY_TTL_MS = 15 * 60 * 1000
 
+let cacheVersion = 0
 let cachedToken = ''
 let cachedTokenAt = 0
 const metaCache = new Map<string, { at: number; data: ClassroomMeta }>()
@@ -358,46 +359,44 @@ function writeCachedClassroomDay(key: string, data: ClassroomQueryResult) {
     keys
       .sort((a, b) => (store[a]?.at || 0) - (store[b]?.at || 0))
       .slice(0, keys.length - 8)
-      .forEach((k) => delete store[k])
+      .forEach((k) => {
+        delete store[k]
+        dayCache.delete(k)
+      })
   }
   lsWrite(DAY_STORAGE_KEY, store)
 }
 
 export function resetClassroomCache() {
-  cachedToken = ''
-  cachedTokenAt = 0
+  cacheVersion += 1
+  invalidateToken()
   metaCache.clear()
   dayCache.clear()
-  lsRemove(TOKEN_STORAGE_KEY)
   lsRemove(META_STORAGE_KEY)
   lsRemove(DAY_STORAGE_KEY)
+}
+
+function invalidateToken(rejected?: string) {
+  if (rejected && readCachedClassroomToken() !== rejected) return
+  cachedToken = ''
+  cachedTokenAt = 0
+  lsRemove(TOKEN_STORAGE_KEY)
+}
+
+function checkVersion(version: number) {
+  if (version !== cacheVersion) throw new DOMException('空闲教室会话已重置，请重试', 'AbortError')
 }
 
 function isLoginPageUrl(url: string): boolean {
   return /cas(?:-haust-edu-cn-s)?\.haust\.edu\.cn|authserver\/login|vpn\.haust\.edu\.cn/i.test(url || '')
 }
 
-const WAIT_TOKEN_JS = `(() => {
-  const url = location.href || '';
-  if (/cas(?:-haust-edu-cn-s)?\\.haust\\.edu\\.cn|authserver\\/login/i.test(url)) {
-    const body = document.body ? (document.body.innerText || '') : '';
-    if (/统一身份认证|账号登录|请输入学号|忘记密码/.test(body)) return true;
-  }
-  if (location.hostname === 'idle-classroom.haust.edu.cn') {
-    const q = new URLSearchParams(location.search);
-    if (q.get('token') || q.get('idToken')) return true;
-    try {
-      if (localStorage.getItem('X-Id-Token') || localStorage.getItem('userToken')) return true;
-    } catch (_) {}
-  }
-  return false;
-})()`
-
 const READ_TOKEN_JS = `(() => {
   const url = location.href || '';
   const q = new URLSearchParams(location.search);
-  let tok = q.get('token') || q.get('idToken') || '';
-  if (!tok) {
+  const classroom = location.origin === 'https://idle-classroom.haust.edu.cn';
+  let tok = classroom ? q.get('token') || q.get('idToken') || '' : '';
+  if (classroom && !tok) {
     try {
       tok = localStorage.getItem('X-Id-Token') || localStorage.getItem('userToken') || '';
     } catch (_) {}
@@ -408,30 +407,24 @@ const READ_TOKEN_JS = `(() => {
 })()`
 
 export async function acquireClassroomTokenViaEngine(engine: EngineLike): Promise<string> {
+  const version = cacheVersion
   const landed = await engine.load(IDLE_CLASSROOM_H5_URL)
+  checkVersion(version)
   if (!landed || String(landed).startsWith('load-error')) {
     throw new Error('空闲教室服务连接失败，请检查网络')
   }
-  await engine.waitFor(WAIT_TOKEN_JS, 12000)
+  const noSession = () => Object.assign(new Error('需要登录统一身份认证后才能查询空闲教室'), { code: 'NO_SESSION' })
+  if (isLoginPageUrl(landed)) throw noSession()
 
-  for (let i = 0; i < 4; i++) {
-    const raw = await engine.run(READ_TOKEN_JS)
-    const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw as Record<string, unknown>)
-    const tok = String(parsed?.token || '').trim()
-    if (tok) {
-      saveCachedClassroomToken(tok)
-      return tok
-    }
-    if (parsed?.isLogin || isLoginPageUrl(String(parsed?.url || ''))) {
-      const err = new Error('需要登录统一身份认证后才能查询空闲教室') as Error & { code?: string }
-      err.code = 'NO_SESSION'
-      throw err
-    }
-    await new Promise((r) => setTimeout(r, 600))
-  }
-  const err = new Error('未能获取空闲教室访问令牌，请重新登录后重试') as Error & { code?: string }
-  err.code = 'NO_SESSION'
-  throw err
+  const raw = await engine.waitFor("(() => { const raw = " + READ_TOKEN_JS + "; const data = JSON.parse(raw); " +
+    'return data.token || data.isLogin ? raw : false; })()', 12000)
+  checkVersion(version)
+  const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw as unknown as { token?: string; isLogin?: boolean }
+  if (parsed?.isLogin) throw noSession()
+  const token = String(parsed?.token || '').trim()
+  if (!token) throw new Error('空闲教室页面未返回访问令牌')
+  saveCachedClassroomToken(token)
+  return token
 }
 
 function unwrapPayload<T>(raw: unknown): { ok: boolean; authError: boolean; data: T | null; message?: string } {
@@ -454,62 +447,46 @@ function unwrapPayload<T>(raw: unknown): { ok: boolean; authError: boolean; data
 }
 
 export type ClassroomTransport = {
-  getToken: (forceRefresh?: boolean) => Promise<string>
+  getToken: (forceRefresh?: boolean, rejectedToken?: string) => Promise<string>
   httpGet: ClassroomHttpGet
 }
 
-async function apiGet<T>(transport: ClassroomTransport, pathWithQuery: string, retryAuth = true): Promise<T> {
-  const token = await transport.getToken(false)
-  const url = `${IDLE_CLASSROOM_ORIGIN}${pathWithQuery}`
-  const res = await transport.httpGet(url, {
-    'X-Id-Token': token,
-    Accept: 'application/json'
-  })
-
-  if (res.status === 401 || res.status === 403) {
-    if (retryAuth) {
-      cachedToken = ''
-      cachedTokenAt = 0
-      lsRemove(TOKEN_STORAGE_KEY)
-      await transport.getToken(true)
-      return apiGet<T>(transport, pathWithQuery, false)
-    }
-    const err = new Error('空闲教室认证已过期，请重新登录') as Error & { code?: string }
-    err.code = 'NO_SESSION'
-    throw err
+async function apiGet<T>(transport: ClassroomTransport, pathWithQuery: string): Promise<T> {
+  const version = cacheVersion
+  const request = async (token: string) => {
+    checkVersion(version)
+    const response = await transport.httpGet(IDLE_CLASSROOM_ORIGIN + pathWithQuery, {
+      'X-Id-Token': token,
+      Accept: 'application/json'
+    })
+    checkVersion(version)
+    return response
   }
-  if (res.status < 200 || res.status >= 300) {
-    let serverMsg = ''
+  const unwrap = (res: Awaited<ReturnType<ClassroomHttpGet>>) => {
+    if (res.status === 401 || res.status === 403) return { authError: true, data: null }
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(res.error ? '空闲教室请求失败：' + res.error : '空闲教室接口请求失败（HTTP ' + res.status + '）')
+    }
+    let json: unknown
     try {
-      const body = JSON.parse(String(res.text || 'null'))
-      serverMsg = String(body?.msg || body?.message || '').trim()
-    } catch {}
-    throw new Error(
-      res.error
-        ? `空闲教室请求失败：${res.error}`
-        : serverMsg
-          ? `空闲教室请求失败（HTTP ${res.status}：${serverMsg}）`
-          : `空闲教室接口请求失败（HTTP ${res.status}）`
-    )
-  }
-  let json: unknown = null
-  try {
-    json = JSON.parse(String(res.text || 'null'))
-  } catch {
-    throw new Error('空闲教室返回数据解析失败')
-  }
-  const parsed = unwrapPayload<T>(json)
-  if (!parsed.ok) {
-    if (parsed.authError && retryAuth) {
-      cachedToken = ''
-      cachedTokenAt = 0
-      lsRemove(TOKEN_STORAGE_KEY)
-      await transport.getToken(true)
-      return apiGet<T>(transport, pathWithQuery, false)
+      json = JSON.parse(res.text)
+    } catch {
+      throw new Error('空闲教室返回数据解析失败')
     }
-    const err = new Error(parsed.message || '空闲教室接口返回异常') as Error & { code?: string }
-    if (parsed.authError) err.code = 'NO_SESSION'
-    throw err
+    const parsed = unwrapPayload<T>(json)
+    if (!parsed.ok && !parsed.authError) throw new Error(parsed.message || '空闲教室接口返回异常')
+    return parsed
+  }
+  const token = await transport.getToken(false)
+  let parsed = unwrap(await request(token))
+  if (parsed.authError) {
+    invalidateToken(token)
+    const replacement = await transport.getToken(true, token)
+    parsed = unwrap(await request(replacement))
+    if (parsed.authError) {
+      invalidateToken(replacement)
+      throw Object.assign(new Error('空闲教室认证已过期，请重新登录'), { code: 'NO_SESSION' })
+    }
   }
   return parsed.data as T
 }
@@ -519,12 +496,15 @@ export async function fetchClassroomMetaFast(
   requestedCampus?: string
 ): Promise<ClassroomMeta> {
   const cacheKey = requestedCampus || '__default__'
+  const version = cacheVersion
+  readCachedClassroomMeta(requestedCampus)
   const hit = metaCache.get(cacheKey)
   if (hit && Date.now() - hit.at < META_TTL_MS) {
     return hit.data
   }
   const campusesRaw = await apiGet<unknown>(transport, '/api/idleclassroom/campus')
-  const campuses = (Array.isArray(campusesRaw) ? campusesRaw : [])
+  if (!Array.isArray(campusesRaw)) throw new Error('空闲教室校区列表格式异常')
+  const campuses = campusesRaw
     .map((c) => String(c || '').trim())
     .filter(Boolean)
 
@@ -540,13 +520,14 @@ export async function fetchClassroomMetaFast(
   if (campus) {
     const enc = encodeURIComponent(campus)
     const [bRaw, wRaw] = await Promise.all([
-      apiGet<unknown>(transport, `/api/idleclassroom/building/${enc}`).catch(() => []),
-      apiGet<unknown>(transport, `/api/idleclassroom/week/${enc}`).catch(() => [])
+      apiGet<unknown>(transport, `/api/idleclassroom/building/${enc}`),
+      apiGet<unknown>(transport, `/api/idleclassroom/week/${enc}`)
     ])
+    if (!Array.isArray(bRaw) || !Array.isArray(wRaw)) throw new Error('空闲教室楼栋或教学周格式异常')
     buildings = sortBuildings(
-      (Array.isArray(bRaw) ? bRaw : []).map((b) => String(b || '').trim()).filter(Boolean)
+      bRaw.map((b) => String(b || '').trim()).filter(Boolean)
     )
-    weeks = (Array.isArray(wRaw) ? wRaw : [])
+    weeks = wRaw
       .map((w: any) => ({
         weekOfSemester: String(w?.weekOfSemester ?? ''),
         startDay: normalizeApiDate(w?.startDay),
@@ -563,6 +544,7 @@ export async function fetchClassroomMetaFast(
     weeks,
     units: CLASSROOM_SLOTS.map((s) => `${s.startUnit}-${s.endUnit}`)
   }
+  checkVersion(version)
   writeCachedClassroomMeta(cacheKey, result)
   return result
 }
@@ -603,14 +585,16 @@ async function fetchSlotRecordsFast(
   }
 
   const first = await fetchPage(1)
-  const list: RawClassroomRecord[] = Array.isArray(first?.records) ? [...first.records] : []
+  if (!Array.isArray(first?.records)) throw new Error('空闲教室时段数据格式异常')
+  const list = [...first.records]
   const totalPages = Math.min(Number(first?.pages || 1), 6)
   if (totalPages > 1) {
     const restPages = await Promise.all(
       Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2))
     )
     for (const next of restPages) {
-      if (Array.isArray(next?.records)) list.push(...next.records)
+      if (!Array.isArray(next?.records)) throw new Error('空闲教室分页数据格式异常')
+      list.push(...next.records)
     }
   }
   return list
@@ -630,13 +614,14 @@ export async function fetchClassroomFreeDayFast(
   }
 ): Promise<ClassroomQueryResult> {
   const key = `${params.campus}|${params.building}|${params.date}`
+  const version = cacheVersion
+  readCachedClassroomDay(params.campus, params.building, params.date)
   const hit = dayCache.get(key)
   if (!params.force && hit && Date.now() - hit.at < DAY_TTL_MS) {
     return hit.data
   }
 
   // 先确保已有有效 token，然后 5 个大节走原生 HTTP 真正并发请求
-  await transport.getToken(false)
   const slotLists = await Promise.all(
     CLASSROOM_SLOTS.map((slot) =>
       fetchSlotRecordsFast(transport, {
@@ -662,6 +647,7 @@ export async function fetchClassroomFreeDayFast(
     weekday: params.weekday,
     rooms
   }
+  checkVersion(version)
   writeCachedClassroomDay(key, result)
   return result
 }

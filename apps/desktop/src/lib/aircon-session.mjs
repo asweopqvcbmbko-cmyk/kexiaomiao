@@ -29,6 +29,8 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
   let activatedAt = 0
   let sessionVersion = 0
   let queue = Promise.resolve()
+  const inFlight = new Map()
+  const switched = () => ({ status: 401, data: { msg: '账号会话已切换，请重试' } })
 
   function mergeCookies(url, values) {
     const lines = Array.isArray(values) ? values : values
@@ -73,7 +75,7 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
     return /(?:^|;\s*)(?:JSESSIONID|SESSION)=[^;]+/.test(header)
   }
 
-  async function get(input, navigation = false) {
+  async function get(input, navigation = false, version = sessionVersion) {
     let url = safeUrl(input)
     for (let hop = 0; hop < 6; hop++) {
       const headers = {
@@ -89,6 +91,7 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
       const cookie = cookieHeader(url)
       if (cookie) headers.Cookie = cookie
       const response = await transport(url.toString(), headers)
+      if (version !== sessionVersion) return switched()
       mergeCookies(url, response.setCookies)
       if (!REDIRECTS.has(response.status)) return response
       if (!response.location) throw new Error('CloudPayment redirect has no location')
@@ -97,7 +100,7 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
     throw new Error('Too many CloudPayment redirects')
   }
 
-  async function initialize() {
+  async function initialize(version) {
     activatedAt = 0
     cookies.clear()
     const activateUrl = new URL(ACTIVATE)
@@ -108,12 +111,16 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
     if (bootstrapBrowser) {
       try {
         const booted = await bootstrapBrowser(PROJECT, USER_AGENT, ACTIVATE)
+        if (version !== sessionVersion) return switched()
         const header = typeof booted === 'string' ? booted : String(booted?.cookies || '')
         if (typeof booted === 'object' && booted) {
           if (booted.error === 'NO_SAVED_CREDENTIAL') {
             return { status: 401, data: { msg: '请先登录教务并勾选“保存密码”，再查询空调电费' } }
           }
-          if (booted.error && booted.error.startsWith('CAS_TOKEN_ERROR:')) {
+          if (booted.error?.startsWith('CAS_TOKEN_NETWORK:')) {
+            return { status: 503, data: { msg: booted.error.replace('CAS_TOKEN_NETWORK:', '') } }
+          }
+          if (booted.error?.startsWith('CAS_TOKEN_ERROR:') || booted.error === 'ACCOUNT_MISMATCH') {
             return { status: 401, data: { msg: booted.error.replace('CAS_TOKEN_ERROR:', '') } }
           }
           const parts = [booted.mode, booted.httpStatus ? `HTTP ${booted.httpStatus}` : '', booted.error].filter(Boolean)
@@ -127,12 +134,14 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
       }
     }
 
+    if (version !== sessionVersion) return switched()
     let project = { status: 0, data: '', error: '' }
     try {
-      project = await get(PROJECT, true)
+      project = await get(PROJECT, true, version)
     } catch (err) {
       project = { status: 0, data: '', error: err?.message || 'network' }
     }
+    if (version !== sessionVersion) return switched()
     const projectOk = project.status >= 200 && project.status < 300 && !isSessionError(project)
     if (!projectOk || !hasSessionCookie(cookieHeader(activateUrl))) {
       return {
@@ -155,13 +164,14 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
 
     let activation
     try {
-      activation = await get(ACTIVATE)
+      activation = await get(ACTIVATE, false, version)
     } catch (err) {
       return {
         status: 503,
         data: { msg: `云缴费会话激活失败（checkRoomCount: ${err?.message || 'network'}）` }
       }
     }
+    if (version !== sessionVersion) return switched()
     if (activation.status < 200 || activation.status >= 300 || isSessionError(activation)) {
       return {
         status: activation.status || 503,
@@ -177,14 +187,16 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
     return null
   }
 
-  async function tryWebViewFallback(url, fallbackResult) {
+  async function tryWebViewFallback(url, fallbackResult, version) {
+    if (version !== sessionVersion) return switched()
     if (typeof webViewFallback !== 'function') return fallbackResult
     try {
       const res = await webViewFallback(PROJECT, ACTIVATE, url.toString(), USER_AGENT)
+      if (version !== sessionVersion) return switched()
       if (res && res.status >= 200 && res.status < 300) return { status: res.status, data: res.data }
       return res && res.data ? { status: res.status || 503, data: res.data } : fallbackResult
     } catch (_) {
-      return fallbackResult
+      return version === sessionVersion ? fallbackResult : switched()
     }
   }
 
@@ -194,48 +206,54 @@ export function createCloudPaymentSession(transport, bootstrapBrowser, webViewFa
       return Promise.reject(new Error('Unsupported CloudPayment query'))
     }
     const requestVersion = sessionVersion
+    const key = url.href
+    if (inFlight.has(key)) return inFlight.get(key)
     const run = queue.then(async () => {
       if (requestVersion !== sessionVersion) {
-        return { status: 401, data: { msg: '账号会话已切换，请重试' } }
+        return switched()
       }
       if (!activatedAt || Date.now() - activatedAt >= SESSION_TTL || !hasSessionCookie(cookieHeader(url))) {
-        const failure = await initialize()
-        if (requestVersion !== sessionVersion) return { status: 401, data: { msg: '账号会话已切换，请重试' } }
-        if (failure) return tryWebViewFallback(url, { status: failure.status, data: failure.data })
+        const failure = await initialize(requestVersion)
+        if (requestVersion !== sessionVersion) return switched()
+        if (failure) return tryWebViewFallback(url, { status: failure.status, data: failure.data }, requestVersion)
       }
       let response
       try {
-        response = await get(url)
+        response = await get(url, false, requestVersion)
       } catch (err) {
-        return tryWebViewFallback(url, { status: 503, data: { msg: `电控请求失败（${err?.message || 'network'}）` } })
+        return tryWebViewFallback(url, { status: 503, data: { msg: `电控请求失败（${err?.message || 'network'}）` } }, requestVersion)
       }
       if (requestVersion !== sessionVersion) {
-        return { status: 401, data: { msg: '账号会话已切换，请重试' } }
+        return switched()
       }
       if (isSessionError(response)) {
-        const failure = await initialize()
-        if (requestVersion !== sessionVersion) return { status: 401, data: { msg: '账号会话已切换，请重试' } }
-        if (failure) return tryWebViewFallback(url, { status: failure.status, data: failure.data })
+        const failure = await initialize(requestVersion)
+        if (requestVersion !== sessionVersion) return switched()
+        if (failure) return tryWebViewFallback(url, { status: failure.status, data: failure.data }, requestVersion)
         try {
-          response = await get(url)
+          response = await get(url, false, requestVersion)
         } catch (err) {
-          return tryWebViewFallback(url, { status: 503, data: { msg: `电控重试失败（${err?.message || 'network'}）` } })
+          return tryWebViewFallback(url, { status: 503, data: { msg: `电控重试失败（${err?.message || 'network'}）` } }, requestVersion)
         }
         if (requestVersion !== sessionVersion) {
-          return { status: 401, data: { msg: '账号会话已切换，请重试' } }
+          return switched()
         }
         if (isSessionError(response)) {
           activatedAt = 0
-          return tryWebViewFallback(url, { status: response.status, data: response.data })
+          return tryWebViewFallback(url, { status: response.status, data: response.data }, requestVersion)
         }
       }
       return { status: response.status, data: response.data }
     })
+    inFlight.set(key, run)
+    const clear = () => { if (inFlight.get(key) === run) inFlight.delete(key) }
+    void run.then(clear, clear)
     queue = run.catch(() => undefined)
     return run
   }
   request.reset = () => {
     sessionVersion += 1
+    inFlight.clear()
     activatedAt = 0
     cookies.clear()
   }

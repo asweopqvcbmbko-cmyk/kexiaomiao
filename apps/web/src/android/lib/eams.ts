@@ -28,24 +28,11 @@ const PAGE_INFO_JS = String.raw`(() => {
   });
 })()`
 
-// 刚打开时只有"学期日历"两个小表（学年学期还显示 Loading…），
-// 必须等真正带"任课教师"表头的课表渲染出来，否则会解析到空数据。
-const WAIT_COURSE_JS = `(() => {
-  const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
-  const ok = [...document.querySelectorAll('table')].some((t) => {
-    if (!t.rows[0]) return false;
-    const head = [...t.rows[0].cells].map((c) => norm(c.innerText));
-    return head.some((h) => h === '任课教师') && head.some((h) => h === '学分');
-  });
-  return ok;
-})()`
-
-const WAIT_EXAM_JS = `(() => [...document.querySelectorAll('table')].some((t) => (t.innerText || '').indexOf('考试批次') >= 0))()`
-
 const COURSE_JS = String.raw`(() => {
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const tables = [...document.querySelectorAll('table')];
   const text = document.body.innerText || '';
+  const login = /请(?:先|重新)登录|登录已(?:失效|过期)/.test(text) || !!document.querySelector('input[type="password"]');
 
   const termMatch = text.match(/20\d\d-20\d\d学年\s*\d\s*学期/);
   const term = termMatch ? termMatch[0].replace(/\s+/g, '') : '';
@@ -148,6 +135,7 @@ const COURSE_JS = String.raw`(() => {
   });
 
   const courses = [];
+  let invalidRow = false;
   if (theoryTb) {
     let cur = null;
     let curLastWeeks = '';
@@ -179,6 +167,8 @@ const COURSE_JS = String.raw`(() => {
         const parsed = parseSlots(cells.slice(11), cur.weeks);
         cur.slots = parsed.slots;
         curLastWeeks = parsed.lastWeeks || cur.weeks;
+      } else if (cells.length >= 12 && cells.some(Boolean)) {
+        invalidRow = true;
       } else if (cur) {
         const parsed = parseSlots(cells, curLastWeeks || cur.weeks);
         if (parsed.slots.length) cur.slots = cur.slots.concat(parsed.slots);
@@ -272,6 +262,8 @@ const COURSE_JS = String.raw`(() => {
   );
 
   return JSON.stringify({
+    login,
+    recognized: !!theoryTb && !invalidRow && (courses.length > 0 || theoryTb.rows.length === 1 || /暂无(?:课表|课程|数据)|无课程安排/.test(theoryTb.innerText)),
     term: term,
     courses: courses,
     labs: rowsToObjects(labFound),
@@ -387,13 +379,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * 两次 load 之间留个间隔：教务对背靠背请求有反刷（返回「请不要过快点击」空页面）。
  */
 async function loadTablePage(engine, infoUrl, tableUrl) {
-  const landed = await engine.load(infoUrl)
-  assertSession(landed)
   let info = { ids: '', semester: '' }
-  try {
-    const raw = await engine.run(PAGE_INFO_JS)
-    info = (typeof raw === 'string' ? JSON.parse(raw) : raw) || info
-  } catch (_) {}
+  const current = await engine.url?.() || ''
+  const readInfo = async (script) => {
+    try {
+      const raw = await engine.run(script)
+      return typeof raw === 'string' ? JSON.parse(raw) : raw
+    } catch { return null }
+  }
+  if (tableUrl === EXAM_TABLE_URL && classifySchoolPage(current) === 'eams') {
+    // The exam entry reads this same semester cookie and needs no course role ID.
+    const semester = await readInfo(String.raw`(() => location.origin === "https://jwgl-haust-edu-cn-s.haust.edu.cn"
+      && document.readyState !== "loading" && !document.querySelector('input[type="password"]')
+      ? JSON.stringify((document.cookie.match(/(?:^|;\s*)semester\.id=(\d+)/) || [])[1] || "") : "")()`)
+    if (/^\d+$/.test(semester || '')) info.semester = semester
+  }
+  if (!info.semester) {
+    if (current.split(/[?#]/)[0] === infoUrl) info = await readInfo(PAGE_INFO_JS) || info
+    if (!info.semester || (tableUrl === COURSE_TABLE_URL && !info.ids)) {
+      assertSession(await engine.load(infoUrl, 15000))
+      info = await readInfo(PAGE_INFO_JS) || { ids: '', semester: '' }
+      await sleep(700)
+    }
+  }
   const q = []
   q.push('ignoreHead=1')
   if (info.semester) q.push('semester.id=' + encodeURIComponent(info.semester))
@@ -403,13 +411,12 @@ async function loadTablePage(engine, infoUrl, tableUrl) {
     if (info.ids) q.push('ids=' + encodeURIComponent(info.ids))
   }
   const url = tableUrl + '?' + q.join('&')
-  await sleep(700)
-  let landed2 = await engine.load(url)
+  let landed2 = await engine.load(url, 15000)
   assertSession(landed2)
   // 撞反刷：等一下再试一次（只重试一次）
   if (await tooFast(engine)) {
     await sleep(2500)
-    landed2 = await engine.load(url)
+    landed2 = await engine.load(url, 15000)
     assertSession(landed2)
   }
   return { url: landed2, info }
@@ -428,37 +435,17 @@ async function tooFast(engine) {
 async function fetchCourseTable(engine) {
   const { url, info } = await loadTablePage(engine, COURSE_URL, COURSE_TABLE_URL)
 
-  await engine.waitFor(WAIT_COURSE_JS, 30000)
-  let data = null
-  try {
-    const raw = await engine.run(COURSE_JS)
-    data = typeof raw === 'string' ? JSON.parse(raw) : raw
-  } catch (err) {
-    data = { courses: [], labs: [], practice: [], term: '', error: String(err && err.message) }
+  const raw = await engine.waitFor("(() => { const raw = " + COURSE_JS + "; const data = JSON.parse(raw); " +
+    'return data.recognized || data.login ? raw : false; })()', 8000, 300)
+  const data = typeof raw === 'string' ? JSON.parse(raw) : raw
+  if (data?.login) {
+    throw Object.assign(new Error('教务登录已失效'), { code: 'NO_SESSION' })
   }
-  if (data) data.pageUrl = url
-  if (data) data.ids = info && info.ids
-
-  if (!data.courses || !data.courses.length) {
-    // 再等 6 秒重试一次（偶发渲染慢）
-    await new Promise((r) => setTimeout(r, 6000))
-    try {
-      const raw2 = await engine.run(COURSE_JS)
-      const data2 = typeof raw2 === 'string' ? JSON.parse(raw2) : raw2
-      if (data2.courses && data2.courses.length) data = data2
-    } catch (_) {}
+  if (!data?.recognized || !Array.isArray(data.courses)) {
+    return { fetchedAt: new Date().toISOString(), pageUrl: url, ids: info.ids, courses: [], labs: [], practice: [], term: '', error: '无法识别教务课表' }
   }
-
-  if (!data.courses || !data.courses.length) {
-    try {
-      const diagRaw = await engine.run(DIAG_JS)
-      data.diag = typeof diagRaw === 'string' ? JSON.parse(diagRaw) : diagRaw
-    } catch (e) {
-      data.diag = { error: String(e && e.message) }
-    }
-  }
-
-  return Object.assign({ fetchedAt: new Date().toISOString() }, data)
+  const { recognized, login, ...table } = data
+  return { ...table, fetchedAt: new Date().toISOString(), pageUrl: url, ids: info.ids }
 }
 
 async function fetchExams(engine) {
@@ -467,7 +454,7 @@ async function fetchExams(engine) {
     const raw = ${EXAM_JS};
     const result = JSON.parse(raw);
     return result.recognized || result.login ? raw : false;
-  })()`, 45000)
+  })()`, 8000, 300)
   let data
   try {
     data = typeof raw === 'string' ? JSON.parse(raw) : raw

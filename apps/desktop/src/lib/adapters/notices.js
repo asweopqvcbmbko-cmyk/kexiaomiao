@@ -123,32 +123,31 @@ function withAlias(url) {
   return String(url || '').replace('https://www.haust.edu.cn/', 'https://www-haust-edu-cn-s.haust.edu.cn/')
 }
 
+function noticeLanding(url) {
+  if (!url || String(url).startsWith('load-error')) throw new Error('通知网页加载失败')
+  const { hostname, pathname } = new URL(url)
+  if (/^cas(?:-haust-edu-cn-s)?\.haust\.edu\.cn$/.test(hostname) ||
+      (/^(?:web)?vpn\.haust\.edu\.cn$/.test(hostname) && /^\/(?:auth\.htm|login(?:\.html?)?)?\/?$/.test(pathname))) {
+    throw Object.assign(new Error('校园网认证已过期'), { code: 'NO_SESSION' })
+  }
+}
+
 async function fetchList(engine) {
   const items = []
 
-  // 1) 全校通知 + 校园新闻
-  await engine.load(PORTAL_URL)
-  try {
-    const raw = await engine.run(PORTAL_LIST_JS)
-    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw
-    for (const it of arr || []) items.push(it)
-  } catch (_) {}
-
-  // 2) 教务处
-  await engine.load(JWC_LIST)
-  try {
-    const raw = await engine.run(JWC_LIST_JS)
-    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw
-    for (const it of arr || []) items.push(it)
-  } catch (_) {}
-
-  // 3) 材料学院
-  await engine.load(CL_LIST)
-  try {
-    const raw = await engine.run(CL_LIST_JS)
-    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw
-    for (const it of arr || []) items.push(it)
-  } catch (_) {}
+  const failures = []
+  for (const [url, script] of [[PORTAL_URL, PORTAL_LIST_JS], [JWC_LIST, JWC_LIST_JS], [CL_LIST, CL_LIST_JS]]) {
+    try {
+      noticeLanding(await engine.load(url, 10000))
+      const raw = await engine.run(script)
+      const rows = typeof raw === 'string' ? JSON.parse(raw) : raw
+      if (!Array.isArray(rows)) throw new Error('无法识别通知列表')
+      items.push(...rows)
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  if (failures.length === 3) throw failures.find(error => error.code === 'NO_SESSION') || failures[0]
 
   items.sort((a, b) => String(b.date).localeCompare(String(a.date)))
 
@@ -173,14 +172,13 @@ async function fetchBody(engine, item) {
   const primary = item.source === 'school' || item.source === 'news' ? withAlias(item.url) : item.url
 
   const tryOnce = async (target) => {
-    const landed = await engine.load(target)
-    if (String(landed).indexOf('load-error') === 0) return { text: '', error: landed }
     try {
+      noticeLanding(await engine.load(target, 10000))
       const raw = await engine.run(BODY_JS)
       const data = typeof raw === 'string' ? JSON.parse(raw) : raw
       return data
     } catch (err) {
-      return { text: '', error: String(err && err.message) }
+      return { text: '', error: String(err && err.message), failure: err?.code === 'NO_SESSION' ? 'auth' : 'network' }
     }
   }
 
@@ -196,7 +194,7 @@ async function fetchBody(engine, item) {
   // 教务处详情页有 Referer 校验：直接 loadURL 会被拦，改成"在列表页里点进去"
   if (item.source === 'jwc' && (!data || !data.text)) {
     try {
-      await engine.load(JWC_LIST)
+      noticeLanding(await engine.load(JWC_LIST, 10000))
       const clicked = await engine.run(
         `(() => { const a = document.querySelector('a[href*="wbnewsid=${String(item.id).replace(
           /[^0-9]/g,
@@ -204,8 +202,10 @@ async function fetchBody(engine, item) {
         )}"]'); if (!a) return false; a.click(); return true; })()`
       )
       if (clicked) {
-        await new Promise((r) => setTimeout(r, 4000))
-        const raw = await engine.run(BODY_JS)
+        const raw = await engine.waitFor(
+          "(() => { const data = " + BODY_JS + "; const body = typeof data === 'string' ? JSON.parse(data) : data; " +
+          'return location.pathname.endsWith("/tzgg.htm") ? false : body?.text ? data : false; })()', 4000, 250
+        )
         const clickedData = typeof raw === 'string' ? JSON.parse(raw) : raw
         if (clickedData && clickedData.text) return clickedData
       }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TouchEvent } from 'react'
 import { Icon } from '../icons'
 import { Empty, Modal, PageHeader } from '../components/ui'
+import { LiquidSegmented } from '../components/LiquidSegmented'
 import { data } from '../api'
 import { buildDemoChaoxingCourses } from '../demoData'
 import { haptic } from '../haptics'
@@ -1020,26 +1021,19 @@ export function Dashboard(props: {
             </div>
           )}
 
-          {/* 宽敞 3 主标签切换栏 */}
-          <div className="dash-tabs" role="tablist" aria-label="学习通视图切换">
-            {(
-              [
-                ['todo', todos.length ? `待办 ${todos.length}` : '待办'],
-                ['materials', downloadHistory.length ? `资料 · ${downloadHistory.length}` : '资料'],
-                ['progress', '进度']
-              ] as Array<[Section, string]>
-            ).map(([tabKey, label]) => (
-              <button
-                key={tabKey}
-                type="button"
-                role="tab"
-                aria-selected={section === tabKey}
-                className={`dash-tab${section === tabKey ? ' selected' : ''}`}
-                onClick={() => setSection(tabKey)}
-              >
-                {label}
-              </button>
-            ))}
+          {/* 宽敞 3 主标签切换栏（原版 Liquid Glass 透镜 / 轻量模式自适应） */}
+          <div style={{ marginBottom: 12 }}>
+            <LiquidSegmented<Section>
+              ariaLabel="学习通视图切换"
+              size="lg"
+              value={section}
+              onChange={setSection}
+              options={[
+                { value: 'todo', label: todos.length ? `待办 ${todos.length}` : '待办' },
+                { value: 'materials', label: downloadHistory.length ? `资料 · ${downloadHistory.length}` : '资料' },
+                { value: 'progress', label: '进度' }
+              ]}
+            />
           </div>
 
           {/* ── 进度视图 ── */}

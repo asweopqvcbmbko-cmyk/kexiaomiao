@@ -1,6 +1,7 @@
 ﻿import { useEffect, useId, useRef, useState, type TouchEvent } from 'react'
 import { Icon } from '../icons'
 import { PageHeader, Empty } from '../components/ui'
+import { LiquidSegmented } from '../components/LiquidSegmented'
 import { periodTime, bellTableLabel, weekdayName, type ConflictGroup, type ScheduleExtraItem, type Sess } from '../adapters'
 import { haptic } from '../haptics'
 import './schedule-modern.css'
@@ -276,10 +277,17 @@ export function Schedule(props: {
                 {hiddenWeekendAlert && <i className="sm-weekends-dot" aria-hidden="true" />}
               </button>
             )}
-            <div className="sm-segment" role="group" aria-label="课表视图" data-view={view}>
-              <span className="sm-segment-thumb" aria-hidden="true" />
-              <button aria-pressed={view === 'day'} onClick={() => selectView('day')}>日</button>
-              <button aria-pressed={view === 'week'} onClick={() => selectView('week')}>周</button>
+            <div style={{ minWidth: 92 }}>
+              <LiquidSegmented<'day' | 'week'>
+                ariaLabel="课表视图"
+                size="sm"
+                value={view}
+                onChange={selectView}
+                options={[
+                  { value: 'day', label: '日' },
+                  { value: 'week', label: '周' }
+                ]}
+              />
             </div>
           </div>
         </div>

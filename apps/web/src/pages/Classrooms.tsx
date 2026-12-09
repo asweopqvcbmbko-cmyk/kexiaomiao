@@ -4,6 +4,7 @@ import { data } from '../api'
 import { Icon } from '../icons'
 import { haptic } from '../haptics'
 import { Empty, PageHeader } from '../components/ui'
+import { LiquidSegmented } from '../components/LiquidSegmented'
 import {
   CLASSROOM_SLOTS,
   compactClassroomName,
@@ -290,23 +291,14 @@ export function ClassroomsPage({
                 <span className="cr-building-caret" aria-hidden="true">▾</span>
               </button>
 
-              <div className="cr-day-seg" role="tablist" aria-label="日期选择">
-                {dateChoices.map((d) => (
-                  <button
-                    key={d.date}
-                    type="button"
-                    role="tab"
-                    aria-selected={d.date === date}
-                    className={d.date === date ? 'is-active' : undefined}
-                    onClick={() => {
-                      if (d.date === date) return
-                      haptic('light')
-                      setDate(d.date)
-                    }}
-                  >
-                    {d.label}
-                  </button>
-                ))}
+              <div className="cr-day-seg-wrap">
+                <LiquidSegmented
+                  ariaLabel="日期选择"
+                  size="sm"
+                  value={date}
+                  onChange={setDate}
+                  options={dateChoices.map((d) => ({ value: d.date, label: d.label }))}
+                />
               </div>
             </div>
 

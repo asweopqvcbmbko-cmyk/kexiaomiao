@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
+import { registerHooks } from 'node:module'
+import desktopClassrooms from '../../desktop/src/lib/adapters/classrooms.js'
+import desktopChargers from '../../desktop/src/lib/chargers/zzsx.js'
+import desktopCard from '../../desktop/src/lib/adapters/card.js'
+import desktopEams from '../../desktop/src/lib/adapters/eams.js'
 import { fetchCard } from '../src/android/lib/card.ts'
 import {
   fetchList,
@@ -38,6 +43,8 @@ import {
   CHAOXING_MANUAL_DONE_TTL_MS,
   ChaoxingRiskError,
   buildChaoxingTodos,
+  createChaoxingCourseLoader,
+  enrichChaoxingDashboard,
   fetchChaoxingActivities,
   fetchChaoxingActivitiesFast,
   fetchChaoxingDashboard,
@@ -81,6 +88,274 @@ import {
 } from '../src/sponsors-remote.ts'
 import { compareSemver, pickBestRelease, shouldAutoCheckToday } from '../src/updater.ts'
 import { hasExistingUserConfig, readChaoxingSnapshot } from '../src/snapshot.ts'
+
+async function testRefreshAdapters() {
+  const heldQueue = (await import('../src/android/lib/engine-queue.ts')).createEngineQueue()
+  const running = Promise.withResolvers()
+  const order = []
+  const active = heldQueue.enqueue(() => running.promise)
+  const ordinary = heldQueue.enqueue(async () => order.push('normal'))
+  const recovery = heldQueue.enqueue(async () => order.push('recovery'), 'low', 'notice-recovery')
+  heldQueue.promote('notice-recovery', 'high')
+  running.resolve()
+  await Promise.all([active, ordinary, recovery])
+  assert.deepEqual(order, ['recovery', 'normal'])
+
+  for (const adapter of [fetchCard, desktopCard.fetchCard]) {
+    const result = await adapter({
+      load: async (url, timeout) => {
+        assert.equal(timeout, 12000)
+        return url
+      },
+      waitFor: async (script, timeout, interval) => {
+        assert.deepEqual([timeout, interval], [8000, 250])
+        const run = (innerText) => vm.runInNewContext(script, { document: { body: { innerText } }, location: { href: desktopCard.URL_INDEX } })
+        assert.equal(run('校园卡余额 -元'), false)
+        return run('校园卡余额 0.00元')
+      },
+      run: async () => assert.fail('a recognized balance must not trigger another eval')
+    })
+    assert.equal(result.balance, '0.00')
+  }
+  const desktopExam = await desktopEams.fetchExams({
+    load: async (url) => url,
+    waitFor: async (script) => vm.runInNewContext(script, {
+      document: { body: { innerText: '暂无考试安排' }, querySelectorAll: () => [], querySelector: () => null }
+    })
+  })
+  assert.deepEqual(desktopExam.exams, [])
+  assert.equal(desktopExam.error, undefined)
+
+  const slowNotice = Promise.withResolvers()
+  const notice = { source: 'news', id: '555', title: '校园通知', url: 'https://news.haust.edu.cn/info/1001/555.htm' }
+  const noticeResult = await fetchBodyFast({
+    getCookies: async () => 'fixture=1',
+    get: async (url) => url === notice.url ? slowNotice.promise : {
+      status: 200, url, data: '<div id="vsb_content"><h1>校园通知</h1><p>备用线路正文</p></div>'
+    }
+  }, notice)
+  assert.match(noticeResult.text, /备用线路正文/)
+  slowNotice.resolve({ status: 500, url: notice.url, data: '' })
+
+  let catalogRequests = 0
+  const firstCatalog = Promise.withResolvers()
+  const catalog = createChaoxingCourseLoader({
+    get: async (url) => {
+      catalogRequests += 1
+      if (catalogRequests === 1) await firstCatalog.promise
+      return { status: 200, url, data: JSON.stringify({ channelList: [] }) }
+    }
+  })
+  const oldCatalog = catalog.load()
+  assert.equal(oldCatalog, catalog.load())
+  catalog.reset()
+  const newCatalog = await catalog.load()
+  firstCatalog.resolve()
+  await oldCatalog
+  assert.equal(await catalog.load(), newCatalog)
+  assert.equal(catalogRequests, 2)
+  await enrichChaoxingDashboard({ works: [], exams: [] }, async () => assert.fail('empty dashboard needs no catalog'))
+
+  const roomState = 'https://h5cloud.17wanxiao.com:18443/CloudPayment/user/getRoomState.do'
+  const paymentRequest = Promise.withResolvers()
+  const paymentStarted = Promise.withResolvers()
+  let payments = 0
+  const payment = createCloudPaymentSession(async (url, headers) => {
+    if (url.includes('selectPayProject')) return { status: 200, data: '', setCookies: 'SESSION=fixture; Path=/CloudPayment' }
+    if (url.includes('checkRoomCount')) return { status: 200, data: '' }
+    payments += 1
+    assert.match(headers.Cookie, /SESSION=fixture/)
+    if (payments === 1) {
+      paymentStarted.resolve()
+      return paymentRequest.promise
+    }
+    return { status: 200, data: 'fresh' }
+  })
+  const oldPayment = payment(roomState)
+  assert.equal(payment(roomState), oldPayment)
+  await paymentStarted.promise
+  payment.reset()
+  const newPayment = payment(roomState)
+  paymentRequest.resolve({ status: 200, data: 'old', setCookies: 'SESSION=old; Path=/CloudPayment' })
+  assert.equal((await oldPayment).status, 401)
+  assert.deepEqual(await newPayment, { status: 200, data: 'fresh' })
+  assert.equal(payments, 2)
+
+  const { createDormElectricityService } = await import('../src/android/lib/dorm-electricity.ts')
+  const csrfStarted = Promise.withResolvers()
+  const oldCsrf = Promise.withResolvers()
+  let csrfCalls = 0
+  const dorm = createDormElectricityService({}, {
+    post: async (url, _body, headers) => {
+      if (url.endsWith('/Csrf')) {
+        if (++csrfCalls === 1) {
+          csrfStarted.resolve()
+          return oldCsrf.promise
+        }
+        return { status: 200, data: 'new-csrf' }
+      }
+      assert.equal(headers['x-csrfToken'], 'new-csrf')
+      return { status: 503, data: '' }
+    },
+    ensureSession: async () => assert.fail('a transport error must not trigger reauthentication')
+  })
+  const dormQuery = { stage: 'areas' }
+  const oldDorm = dorm.listRooms(dormQuery)
+  const joinedDorm = dorm.listRooms(dormQuery)
+  await csrfStarted.promise
+  dorm.resetSession()
+  oldCsrf.resolve({ status: 200, data: 'old-csrf' })
+  for (const result of await Promise.all([oldDorm, joinedDorm])) assert.match(result.message, /会话已重置/)
+  assert.match((await dorm.listRooms(dormQuery)).message, /503/)
+  assert.equal(csrfCalls, 2)
+
+  const slots = { campus: '开元校区', building: '公教1', date: '2026-12-09', weekOfSemester: '14', weekday: 3,
+    startDateOfWeek: '2026-12-07', endDateOfWeek: '2026-12-13', force: true }
+  const classroomBody = JSON.stringify({ code: 200, data: { records: [], pages: 1 } })
+  let desktopLoads = 0
+  let desktopReads = 0
+  const desktopSlots = Promise.withResolvers()
+  const desktopEngine = {
+    load: async (url) => { desktopLoads += 1; return url },
+    waitFor: async () => JSON.stringify({ token: 'desktop-fixture' }),
+    requestClassroom: async () => {
+      if (++desktopReads === 5) desktopSlots.resolve()
+      await desktopSlots.promise
+      return { status: 200, text: classroomBody }
+    }
+  }
+  const desktopRun = desktopClassrooms.fetchClassroomFreeDay(desktopEngine, slots)
+  assert.equal(desktopClassrooms.fetchClassroomFreeDay(desktopEngine, slots), desktopRun)
+  assert.deepEqual((await desktopRun).rooms, [])
+  assert.deepEqual([desktopLoads, desktopReads], [1, 5])
+  desktopClassrooms.resetClassroomCache()
+
+  const chargerPages = []
+  const chargerBatch = Promise.withResolvers()
+  const chargerData = (page) => ({ code: 200, count: 7, data: page === 4 ? [7] : [page * 2 - 1, page * 2] })
+  const chargers = await desktopChargers.fetchRaw({ limit: 2 }, { lat: 0, lng: 0 }, 100, {
+    post: async (_url, { page }, options) => {
+      assert.deepEqual([options.timeoutMs, options.retries], [6500, 2])
+      chargerPages.push(page)
+      if (page === 4) chargerBatch.resolve()
+      if (page > 1) await chargerBatch.promise
+      return chargerData(page)
+    }
+  })
+  assert.deepEqual(chargerPages, [1, 2, 3, 4])
+  assert.deepEqual(chargers.rows, [1, 2, 3, 4, 5, 6, 7])
+
+  // Exercise the actual Android facade with native plugin fixtures and Vite-style TS resolution.
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const store = new Map()
+  const storage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+    key: (index) => [...store.keys()][index] ?? null,
+    get length() { return store.size }
+  }
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  let current = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/homeExt.action'
+  const loads = []
+  let directCalls = 0
+  let nativeReads = 0
+  let chargerReads = 0
+  const rejectedSlots = Promise.withResolvers()
+  const oldSlotsStarted = Promise.withResolvers()
+  const oldSlots = Promise.withResolvers()
+  let blockClassrooms = false
+  const plugins = {
+    SchoolCredentials: { read: async () => ({ username: 'fixture', password: 'synthetic' }) },
+    SchoolBrowser: {
+      currentUrl: async () => ({ url: current }),
+      load: async ({ url }) => { loads.push(url); current = url; return { url } },
+      eval: async ({ js }) => ({ value: vm.runInNewContext(js, {
+        location: new URL(current),
+        URLSearchParams,
+        document: {
+          readyState: 'complete', cookie: 'semester.id=42',
+          body: { innerText: current.includes('stdExamTable') ? '暂无考试安排' : '' },
+          querySelector: () => null, querySelectorAll: () => []
+        },
+        localStorage: { getItem: () => 'classroom-fixture' }
+      }) }),
+      casTokenLogin: async () => { directCalls += 1; return { status: 200, data: '{"idToken":"direct-fixture"}' } },
+      clearWebCache: async () => ({ ok: true })
+    }
+  }
+  globalThis.__haustRefreshFixture = {
+    plugins,
+    http: {
+      get: async ({ headers }) => {
+        nativeReads += 1
+        if (blockClassrooms) {
+          oldSlotsStarted.resolve()
+          await oldSlots.promise
+        }
+        if (headers['X-Id-Token'] === 'direct-fixture') {
+          if (nativeReads === 5) rejectedSlots.resolve()
+          await rejectedSlots.promise
+          return { status: 403, data: '' }
+        }
+        assert.equal(headers['X-Id-Token'], 'classroom-fixture')
+        return { status: 200, data: classroomBody }
+      },
+      request: async ({ data: { page } }) => {
+        chargerReads += 1
+        return { status: 200, data: { code: 200, count: 51, data: Array.from({ length: page === 1 ? 50 : 1 }, (_, i) => ({
+          code: page + '-' + i, address: '菁园12号楼', free: 1, totalLines: 2
+        })) } }
+      }
+    }
+  }
+  const fixtureModule = 'data:text/javascript,' + encodeURIComponent(
+    "const fixture = globalThis.__haustRefreshFixture; export const registerPlugin = name => fixture.plugins[name] || {}; " +
+    "export const CapacitorHttp = fixture.http; export const ExceptionCode = { Unimplemented: 'UNIMPLEMENTED' };"
+  )
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === '@capacitor/core' && context.parentURL?.includes('/src/android/')) {
+        return { url: fixtureModule, shortCircuit: true }
+      }
+      if (specifier.startsWith('.') && !/\.[cm]?[jt]s$/.test(specifier)) {
+        try { return nextResolve(specifier, context) } catch (error) {
+          if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error
+          return nextResolve(specifier + '.ts', context)
+        }
+      }
+      return nextResolve(specifier, context)
+    }
+  })
+  try {
+    const { androidApi } = await import('../src/android/api.ts')
+    const exams = await androidApi.refreshExams()
+    assert.deepEqual(exams.exams, [])
+    assert.equal(loads.length, 1)
+    assert.match(loads[0], /stdExamTable!examTable\.action\?.*semester\.id=42/)
+    const first = androidApi.classroomFree(slots)
+    assert.equal(androidApi.classroomFree(slots), first)
+    assert.deepEqual((await first).rooms, [])
+    assert.deepEqual([directCalls, nativeReads, loads.length], [1, 10, 2])
+    assert.match(loads[1], /idle-classroom/)
+    assert.equal((await androidApi.refreshChargers()).rawDevices, 51)
+    assert.equal(chargerReads, 2)
+
+    blockClassrooms = true
+    const oldClassroom = androidApi.classroomFree(slots)
+    await oldSlotsStarted.promise
+    await androidApi.clearCache()
+    oldSlots.resolve()
+    await assert.rejects(oldClassroom, { name: 'AbortError' })
+    assert.equal(storage.getItem('haust.idle_classroom.day.v3'), null)
+    assert.equal(storage.getItem('haust.idle_classroom.token.v1'), null)
+  } finally {
+    hook.deregister()
+    delete globalThis.__haustRefreshFixture
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage)
+    else delete globalThis.localStorage
+  }
+}
 
 async function runTests() {
   assert.equal(COLLEGES.length, 30)
@@ -140,7 +415,7 @@ async function runTests() {
     () =>
       fetchCard({
         load: async () => 'https://i-haust-edu-cn-s.haust.edu.cn/main.html#/Index',
-        waitFor: async () => true,
+        waitFor: async () => false,
         run: async () =>
           JSON.stringify({
             balance: null,
@@ -155,8 +430,7 @@ async function runTests() {
   // 4. card.ts: 正常返回余额
   const cardRes = await fetchCard({
     load: async () => 'https://i-haust-edu-cn-s.haust.edu.cn/main.html#/Index',
-    waitFor: async () => true,
-    run: async () =>
+    waitFor: async () =>
       JSON.stringify({
         balance: '128.50',
         isLogin: false,
@@ -2091,6 +2365,9 @@ async function runTests() {
   assert.equal(normalizeApiDate(new Date(2026, 11, 7).getTime()), '2026-12-07')
   assert.equal(normalizeApiDate(String(new Date(2026, 11, 13).getTime())), '2026-12-13')
   assert.equal(normalizeApiDate('2026-12-09T00:00:00Z'), '2026-12-09')
+
+  console.log('63. Testing adapter refresh budgets, request coalescing, and account reset races...')
+  await testRefreshAdapters()
 
   console.log('ALL OFFLINE UNIT TESTS PASSED')
 }

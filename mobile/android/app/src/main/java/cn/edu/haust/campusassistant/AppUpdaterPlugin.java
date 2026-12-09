@@ -312,6 +312,13 @@ public class AppUpdaterPlugin extends Plugin {
                 call.reject("安装包文件无效或已过期");
                 return;
             }
+            android.content.pm.PackageInfo archiveInfo =
+                    getContext().getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
+            if (archiveInfo == null || !getContext().getPackageName().equals(archiveInfo.packageName)) {
+                try { file.delete(); } catch (Exception ignored) {}
+                call.reject("安装包签名或包名校验失败，已取消安装");
+                return;
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     && !getContext().getPackageManager().canRequestPackageInstalls()) {
                 JSObject ret = new JSObject();

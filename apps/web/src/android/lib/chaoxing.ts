@@ -492,7 +492,7 @@ function buildReadPageJs(kind: 'work' | 'exam'): string {
         });
       }
     }
-    const recognized = !!listEl || rows.length > 0 || empty;
+    const recognized = rows.length ? items.length === rows.length : empty;
     return JSON.stringify({
       url: location.href,
       title: document.title || '',
@@ -564,7 +564,7 @@ const READ_EXAM_TABLE_JS = String.raw`(() => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function fetchPage<T>(engine: Engine, url: string, kind: 'work' | 'exam' | 'exam-table'): Promise<T[] | null> {
-  const landed = await engine.load(url, kind === 'exam-table' ? 1800 : undefined)
+  const landed = await engine.load(url, kind === 'exam-table' ? 1800 : 12000)
   if (isChaoxingLoginUrl(landed)) return null
   if (landed.startsWith('load-error:')) throw new Error('Unable to load Chaoxing')
 
@@ -603,7 +603,7 @@ async function fetchPage<T>(engine: Engine, url: string, kind: 'work' | 'exam' |
   return page.items
 }
 
-export async function fetchChaoxingDashboard(engine: Engine): Promise<ChaoxingDashboard> {
+export async function fetchChaoxingDashboard(engine: Engine, enrich = true): Promise<ChaoxingDashboard> {
   const authRequired = (): ChaoxingDashboard => ({
     loggedIn: false, authRequired: true, works: [], exams: [], fetchedAt: new Date().toISOString()
   })
@@ -613,18 +613,8 @@ export async function fetchChaoxingDashboard(engine: Engine): Promise<ChaoxingDa
   let workErr: unknown = null
   let examErr: unknown = null
 
-  let fullCourseNames = new Map<string, string>()
   try {
     works = await fetchPage<ChaoxingWork>(engine, CHAOXING_WORK_URL, 'work')
-    if (works !== null) {
-      // 复用已打开的 mooc1-api 同源页顺手拿完整课程名，替换作业页服务端截断的《...》名称
-      try {
-        const rawCourses = await fetchCourseJson(engine, ORIGIN + '/mycourse/backclazzdata?view=json&mcode=')
-        for (const c of parseCourseListJson(rawCourses)) {
-          if (c.courseId && c.courseName) fullCourseNames.set(c.courseId, c.courseName)
-        }
-      } catch (_) {}
-    }
   } catch (err) {
     workErr = err
   }
@@ -647,27 +637,39 @@ export async function fetchChaoxingDashboard(engine: Engine): Promise<ChaoxingDa
     throw workErr || examErr || new ChaoxingParseError('Failed to fetch Chaoxing dashboard')
   }
 
-  const finalWorks = (works || []).map((item) => ({
-    ...item,
-    course: fullCourseNames.get(item.courseId) || item.course
-  }))
-  const finalExams = exams || []
-  const courseNames = new Map<string, string>()
-  for (const item of finalWorks) {
-    if (item.courseId && item.course) courseNames.set(item.courseId, item.course)
+  const failure = works === null && workErr ? workErr : exams === null && examErr ? examErr : undefined
+  const dashboard: ChaoxingDashboard = {
+    loggedIn: true,
+    error: failure ? failure instanceof ChaoxingParseError ? 'parse' : 'network' : undefined,
+    works: works || [],
+    exams: exams || [],
+    fetchedAt: new Date().toISOString()
   }
-  for (const [id, name] of fullCourseNames) {
-    courseNames.set(id, name)
+  return enrichChaoxingDashboard(dashboard, enrich ? () => fetchChaoxingCourses(engine) : undefined)
+}
+
+export async function enrichChaoxingDashboard(
+  dashboard: ChaoxingDashboard,
+  loadCourses?: () => Promise<Pick<ChaoxingCourse, 'courseId' | 'courseName'>[]>
+): Promise<ChaoxingDashboard> {
+  const needsName = (name: string) => !name || /(?:\.{3}|…)[》〉]?$/.test(name)
+  const names = new Map(dashboard.works.filter(item => item.courseId && !needsName(item.course))
+    .map(item => [item.courseId, item.course]))
+  if (loadCourses && [...dashboard.works, ...dashboard.exams].some(
+    item => item.courseId && needsName(item.course || '') && !names.has(item.courseId)
+  )) {
+    try {
+      for (const course of await loadCourses()) names.set(course.courseId, course.courseName)
+    } catch {
+      // Names are optional enrichment. The work and exam results already stand on their own.
+    }
   }
   return {
-    loggedIn: true,
-    error: exams === null && examErr ? examErr instanceof ChaoxingParseError ? 'parse' : 'network' : undefined,
-    works: finalWorks,
-    exams: finalExams.map((item) => ({
-      ...item,
-      course: fullCourseNames.get(item.courseId) || item.course || courseNames.get(item.courseId) || ''
-    })),
-    fetchedAt: new Date().toISOString()
+    ...dashboard,
+    works: dashboard.works.map(item => ({ ...item, course: names.get(item.courseId) || item.course })),
+    exams: dashboard.exams.map(item => ({
+      ...item, course: needsName(item.course || '') ? names.get(item.courseId) || item.course || '' : item.course
+    }))
   }
 }
 
@@ -889,7 +891,11 @@ function normalizeProgress(course: ChaoxingCourse, url: string, counts?: unknown
   }
 }
 
-type CourseBatchOptions = { concurrency?: number; delayMs?: number }
+type CourseBatchOptions = {
+  concurrency?: number
+  delayMs?: number
+  loadCourses?: () => ReturnType<typeof fetchChaoxingCoursesFast>
+}
 
 async function runConcurrentBatches<T, R>(
   items: T[], run: (item: T, checkActive: () => void) => Promise<R>,
@@ -954,10 +960,36 @@ export async function fetchChaoxingCoursesFast(http: ChaoxingHttpClient): Promis
   return readCourseList(raw)
 }
 
+export function createChaoxingCourseLoader(http: ChaoxingHttpClient) {
+  type Courses = Awaited<ReturnType<typeof fetchChaoxingCoursesFast>>
+  let pending: Promise<Courses> | undefined
+  let cached: { data: Courses; at: number } | undefined
+  return {
+    load() {
+      if (cached && Date.now() - cached.at < 15000) return Promise.resolve(cached.data)
+      if (pending) return pending
+      const request = fetchChaoxingCoursesFast(http)
+      pending = request
+      void request.then(data => {
+        if (pending !== request) return
+        cached = { data, at: Date.now() }
+        pending = undefined
+      }, () => {
+        if (pending === request) pending = undefined
+      })
+      return request
+    },
+    reset() {
+      cached = undefined
+      pending = undefined
+    }
+  }
+}
+
 export async function fetchChaoxingActivitiesFast(
   http: ChaoxingHttpClient, ignoredCourses: string[] = [], options?: CourseBatchOptions
 ): Promise<ChaoxingActivitiesResult> {
-  const courses = await fetchChaoxingCoursesFast(http)
+  const courses = await (options?.loadCourses?.() ?? fetchChaoxingCoursesFast(http))
   const selected = filterByIgnoredCourses(courses, ignoredCourses, getCourseNames)
   const cookie = selected.length ? await http.getCookies?.(MOBILE_ORIGIN + '/') : undefined
   const batches = await runConcurrentBatches(selected, async (course) => {
@@ -984,7 +1016,7 @@ function readProgressPage(html: string) {
 export async function fetchChaoxingProgressFast(
   http: ChaoxingHttpClient, ignoredCourses: string[] = [], options?: CourseBatchOptions
 ): Promise<ChaoxingProgressResult> {
-  const courses = await fetchChaoxingCoursesFast(http)
+  const courses = await (options?.loadCourses?.() ?? fetchChaoxingCoursesFast(http))
   const selected = filterByIgnoredCourses(courses, ignoredCourses, getCourseNames)
   const cookie = selected.length ? await http.getCookies?.(STATS_ORIGIN + '/') : undefined
   const progress = await runConcurrentBatches(selected, async (course, checkActive) => {

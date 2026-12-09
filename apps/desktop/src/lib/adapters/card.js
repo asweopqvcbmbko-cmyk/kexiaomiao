@@ -4,11 +4,11 @@
 
 const URL_INDEX = 'https://i-haust-edu-cn-s.haust.edu.cn/main.html#/Index'
 
-const WAIT_JS = `(() => (document.body.innerText || '').indexOf('校园卡') >= 0)()`
-
 const EXTRACT_JS = String.raw`(() => {
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
-  const text = document.body.innerText || '';
+  const text = document.body?.innerText || '';
+  const url = location.href || '';
+  const isLogin = /统一身份认证|统一认证|用户登录|忘记密码/.test(text) || /\/cas\/|loginExt|passport/i.test(url);
   const patterns = [
     /校园卡[\s\S]{0,30}?余额[：:\s]*([\d]+(?:\.[\d]+)?)\s*元/,
     /余额[：:\s]*([\d]+(?:\.[\d]+)?)\s*元/
@@ -24,23 +24,42 @@ const EXTRACT_JS = String.raw`(() => {
   const i = text.indexOf('校园卡');
   return JSON.stringify({
     balance: balance,
+    isLogin: isLogin,
+    url: url,
     context: i >= 0 ? norm(text.slice(i, i + 60)) : ''
   });
 })()`
 
-async function fetchCard(engine) {
-  await engine.load(URL_INDEX)
-  await engine.waitFor(WAIT_JS, 25000)
-  // 卡片数据是异步来的，可能先渲染成 "-元"，多试几次
-  for (let i = 0; i < 12; i++) {
-    const raw = await engine.run(EXTRACT_JS)
-    const data = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (data && data.balance) return Object.assign({ fetchedAt: new Date().toISOString() }, data)
-    await new Promise((r) => setTimeout(r, 1500))
+function isLoginUrl(url) {
+  return /loginExt|cas(?:-haust-edu-cn-s)?\.haust\.edu\.cn|vpn\.haust\.edu\.cn|auth\.htm|passport/i.test(url || '')
+}
+
+function assertSession(url) {
+  if (!url || String(url).startsWith('load-error')) {
+    throw new Error('校园卡页面加载失败 ' + String(url || '').slice(0, 120))
   }
-  const raw = await engine.run(EXTRACT_JS)
+  if (isLoginUrl(url)) {
+    const err = new Error('校园卡登录已失效 ' + String(url || '').slice(0, 140))
+    err.code = 'NO_SESSION'
+    throw err
+  }
+}
+
+async function fetchCard(engine) {
+  const landed = await engine.load(URL_INDEX, 12000)
+  assertSession(landed)
+  const waitForBalance = "(() => { const raw = " + EXTRACT_JS + "; const data = JSON.parse(raw); " +
+    'return data.isLogin || data.balance !== null ? raw : false; })()'
+  const raw = await engine.waitFor(waitForBalance, 8000, 250) || await engine.run(EXTRACT_JS)
   const data = typeof raw === 'string' ? JSON.parse(raw) : raw
-  return Object.assign({ fetchedAt: new Date().toISOString() }, data)
+  if (data?.url) assertSession(data.url)
+  if (data?.isLogin) {
+    throw Object.assign(new Error('校园卡登录已失效'), { code: 'NO_SESSION' })
+  }
+  if (data?.balance == null) {
+    throw Object.assign(new Error('校园卡页面未返回有效余额'), { code: 'CARD_DATA_UNAVAILABLE' })
+  }
+  return { fetchedAt: new Date().toISOString(), balance: data.balance, context: data.context || '' }
 }
 
 module.exports = { fetchCard, URL_INDEX }

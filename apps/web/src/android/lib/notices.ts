@@ -29,7 +29,7 @@ export type NoticeHttpClient = {
   getCookies?(url: string): Promise<string>
 }
 
-type NoticeListOptions = { existingKeys?: Set<string> | string[]; maxInitialPages?: number; collegeIds?: string[] }
+type NoticeListOptions = { existingKeys?: Set<string> | string[]; maxInitialPages?: number; collegeIds?: string[]; onlySources?: string[] }
 type NoticeListItem = NoticeItem & { mirrorUrl?: string }
 type NoticeListResult = {
   fetchedAt: string
@@ -925,6 +925,34 @@ const isAuthResponse = (response: NoticeHttpResponse) => {
 }
 const isOkResponse = (response: NoticeHttpResponse) => response.status >= 200 && response.status < 300
 
+// Give the preferred route a head start, then use the first validated response.
+function firstUsableNotice<T>(routes: Array<() => Promise<T>>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let next = 0
+    let remaining = routes.length
+    let finished = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const failures: unknown[] = []
+    const launch = () => {
+      if (finished || next === routes.length) return
+      if (timer !== undefined) clearTimeout(timer)
+      const index = next++
+      if (next < routes.length) timer = setTimeout(launch, 400)
+      routes[index]().then(value => {
+        finished = true
+        if (timer !== undefined) clearTimeout(timer)
+        resolve(value)
+      }, error => {
+        if (finished) return
+        failures[index] = error
+        if (--remaining === 0) reject(new AggregateError(failures))
+        else launch()
+      })
+    }
+    launch()
+  })
+}
+
 export async function fetchListFast(http: NoticeHttpClient, options: NoticeListOptions = {}): Promise<NoticeListResult> {
   const existingKeys = new Set(options.existingKeys)
   const maxPages = Math.max(1, Math.min(3, Math.floor(options.maxInitialPages || 3)))
@@ -957,11 +985,11 @@ export async function fetchListFast(http: NoticeHttpClient, options: NoticeListO
   }
 
   // Both portal columns share a cookie read and start their requests independently.
-  const portalCookies = Promise.resolve().then(() => http.getCookies?.(PORTAL_ORIGIN + '/'))
+  let portalCookies: Promise<string | undefined> | undefined
   const portalSources: NoticeSource[] = PORTAL_COLUMNS.map((column) => ({
     id: column.tag,
     load: async () => {
-      const cookie = await portalCookies
+      const cookie = await (portalCookies ??= Promise.resolve().then(() => http.getCookies?.(PORTAL_ORIGIN + '/')))
       if (!cookie?.trim()) throw noticeAuthError()
       const pageUrl = (page: number) => PORTAL_ORIGIN + '/portal-api/v3/cms/content/getColumncontents?' +
         new URLSearchParams({
@@ -972,7 +1000,7 @@ export async function fetchListFast(http: NoticeHttpClient, options: NoticeListO
         const response = await http.get(url, {
           headers: { Cookie: cookie, Referer: PORTAL_URL, Accept: 'application/json' }, timeoutMs: 8000
         })
-        if (isAuthResponse(response) || /^\s*</.test(response.data)) throw noticeAuthError()
+        if (isAuthResponse(response) || (/^\s*</.test(response.data) && /统一身份认证|请先登录|登录已过期|wengine_vpn_ticket/.test(response.data))) throw noticeAuthError()
         if (!isOkResponse(response)) throw new Error('Portal request failed')
         const raw = JSON.parse(response.data)
         const data = raw?.data
@@ -1015,14 +1043,13 @@ export async function fetchListFast(http: NoticeHttpClient, options: NoticeListO
       id: 'jwc',
       load: async () => {
         try {
-          return await loadHtml('jwc', JWC_LIST_DIRECT, 5000)
-        } catch (directError) {
-          const cookie = await http.getCookies?.(JWC_LIST).catch(() => '')
-          try {
-            return await loadHtml('jwc', JWC_LIST, 8000, undefined, cookie)
-          } catch (error) {
-            throw directError instanceof WebVpnAuthError ? directError : error
-          }
+          return await firstUsableNotice([
+            () => loadHtml('jwc', JWC_LIST_DIRECT, 5000),
+            async () => loadHtml('jwc', JWC_LIST, 6000, undefined, await http.getCookies?.(JWC_LIST))
+          ])
+        } catch (error) {
+          if (!(error instanceof AggregateError)) throw error
+          throw error.errors.find((failure) => failure instanceof WebVpnAuthError) || error.errors[0]
         }
       }
     },
@@ -1031,13 +1058,14 @@ export async function fetchListFast(http: NoticeHttpClient, options: NoticeListO
       load: () => loadHtml(college.id, college.listUrl, 6000, college)
     }))
   ]
-  const settled = await Promise.allSettled(sources.map((source) => source.load()))
+  const selected = options.onlySources ? sources.filter(({ id }) => options.onlySources?.includes(id)) : sources
+  const settled = await Promise.allSettled(selected.map((source) => source.load()))
   const items: NoticeListItem[] = []
   const failedSources: string[] = []
   let portalAuthRequired = false
   let authRequired = false
   for (const [i, result] of settled.entries()) {
-    const source = sources[i].id
+    const source = selected[i].id
     if (result.status === 'fulfilled') {
       items.push(...result.value)
       continue
@@ -1068,7 +1096,7 @@ export async function fetchBodyFast(http: NoticeHttpClient, item: NoticeListItem
   const authFailure: NoticeBody = { text: '', failure: 'auth', error: '请先登录科大 VPN 后查看这条通知。', pageType: 'login', sourceUrl }
   if (!sourceUrl) return { text: '', failure: 'parse', error: '通知链接不可用。' }
 
-  const attempt = async (url: string, sourceKind: string, mirrored = false, timeoutOverride?: number): Promise<NoticeBody> => {
+  const attempt = async (url: string, sourceKind: string, mirrored = false): Promise<NoticeBody> => {
     const viaVpn = isWebVpnHost(safeDomain(url))
     const referer = item.source === 'jwc' && !mirrored ? (viaVpn ? JWC_LIST : JWC_LIST_DIRECT)
       : publicCollege ? undefined : PORTAL_URL
@@ -1078,7 +1106,7 @@ export async function fetchBodyFast(http: NoticeHttpClient, item: NoticeListItem
         const cookie = await http.getCookies?.(url)
         if (cookie) headers.Cookie = cookie
       }
-      const timeoutMs = timeoutOverride ?? (viaVpn ? 7000 : 4500)
+      const timeoutMs = viaVpn ? 6000 : 4500
       const response = await http.get(url, { headers, timeoutMs })
       if (isAuthResponse(response)) return authFailure
       if (!isOkResponse(response)) return networkFailure
@@ -1103,24 +1131,23 @@ export async function fetchBodyFast(http: NoticeHttpClient, item: NoticeListItem
     const viaVpn = isWebVpnHost(safeDomain(url))
     return item.source === 'jwc' ? (viaVpn ? 'jwc-webvpn' : 'jwc-direct') : (viaVpn ? 'webvpn' : 'original')
   }
-  const primary = await attempt(primaryUrl, kindOf(primaryUrl), false, preferDirect && secondaryUrl ? 3500 : undefined)
-  if (!primary.failure) return primary
-  let finalFailure = primary
-  if (secondaryUrl) {
-    // Always try the alternate path (direct <-> WebVPN): e.g. public college pages that return
-    // "您无权访问此页面" over direct internet succeed via WebVPN with cookies, and vice versa on campus Wi-Fi.
-    const secondary = await attempt(secondaryUrl, kindOf(secondaryUrl))
-    if (!secondary.failure) return secondary
-    if (secondary.failure === 'auth') finalFailure = secondary
-  }
-  if (finalFailure.failure === 'auth' || item.source !== 'jwc') return finalFailure
-  const mirror = item.mirrorUrl && toWebVpnUrl(item.mirrorUrl)
+  const mirror = item.source === 'jwc' && item.mirrorUrl && toWebVpnUrl(item.mirrorUrl)
   const mirrorUrl = mirror && asHttpsUrl(mirror, mirror)?.href
-  if (mirrorUrl) {
-    const result = await attempt(mirrorUrl, 'school-mirror', true)
-    if (!result.failure || result.failure === 'auth') return result
+  const candidates = [...new Set([primaryUrl, secondaryUrl, mirrorUrl].filter((url): url is string => !!url))]
+  try {
+    return await firstUsableNotice(candidates.map((url) => async () => {
+      const mirrored = url === mirrorUrl && url !== primaryUrl && url !== secondaryUrl
+      const result = await attempt(url, mirrored ? 'school-mirror' : kindOf(url), mirrored)
+      if (result.failure) throw result
+      return result
+    }))
+  } catch (error) {
+    if (!(error instanceof AggregateError)) return networkFailure
+    const failures: NoticeBody[] = error.errors
+    return failures.find(({ failure }) => failure === 'auth')
+      || failures.find(({ failure }) => failure === 'parse')
+      || networkFailure
   }
-  return finalFailure
 }
 
 export { fetchList, fetchBody, toWebVpnUrl, toDirectUrl, buildCandidateUrls, PORTAL_URL, JWC_LIST, JWC_LIST_DIRECT }

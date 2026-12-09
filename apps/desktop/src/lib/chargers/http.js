@@ -32,6 +32,15 @@ function postJson(url, body, opt = {}) {
 
     const once = () => {
       attempt += 1
+      let settled = false
+      let timer
+      const finish = (error, value, retryable = true) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (error) fail(error, retryable)
+        else resolve(value)
+      }
       const u = new URL(url)
       const req = https.request(
         {
@@ -47,27 +56,29 @@ function postJson(url, body, opt = {}) {
         (res) => {
           const chunks = []
           res.on('data', (c) => chunks.push(c))
+          res.on('error', finish)
           res.on('end', () => {
             const text = Buffer.concat(chunks).toString('utf8')
             if (res.statusCode < 200 || res.statusCode >= 300) {
-              return fail(new Error(`HTTP ${res.statusCode} ${text.slice(0, 160)}`))
+              return finish(new Error(`HTTP ${res.statusCode} ${text.slice(0, 160)}`), undefined, res.statusCode >= 500 || res.statusCode === 408)
             }
             try {
-              resolve(JSON.parse(text))
+              finish(null, JSON.parse(text))
             } catch (err) {
-              fail(new Error(`响应不是 JSON：${text.slice(0, 160)}`))
+              finish(new Error(`响应不是 JSON：${text.slice(0, 160)}`))
             }
           })
         }
       )
       req.on('timeout', () => req.destroy(new Error('timeout')))
-      req.on('error', (err) => fail(err))
+      req.on('error', finish)
+      timer = setTimeout(() => req.destroy(new Error('timeout')), timeoutMs)
       req.write(payload)
       req.end()
     }
 
-    const fail = (err) => {
-      if (attempt < retries) {
+    const fail = (err, retryable) => {
+      if (retryable && attempt < retries) {
         // 指数退避：1.2s / 2.4s …
         sleep(1200 * attempt).then(once)
         return

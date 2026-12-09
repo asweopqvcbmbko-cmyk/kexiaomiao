@@ -37,6 +37,13 @@ import { Schedule } from './pages/Schedule'
 import { Profile, type ProfileSubPage } from './pages/Profile'
 import { ClassroomsPage } from './pages/Classrooms'
 import { CardPage, ChargersPage, ExamPage, NoticesPage } from './pages/Subs'
+import { GlassLens } from './components/liquid-glass/glass-lens'
+import {
+  ReleaseWelcomeModal,
+  hasSeenReleaseWelcome,
+  markReleaseWelcomeSeen
+} from './components/ReleaseWelcomeModal'
+import { useGlassMode } from './glass-mode'
 import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsDormElectricity, supportsNativeAuth } from './api'
 import {
   COLLEGES, MAX_SUBSCRIBED_COLLEGES, isCollegeSource, readSubscribedColleges, writeSubscribedColleges
@@ -392,6 +399,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(boot.savedTab)
   const [sub, setSub] = useState<Sub>(null)
   const [theme, setTheme] = useState<Theme>(() => readTheme())
+  const [glassMode] = useGlassMode()
   const [refreshing, setRefreshing] = useState(false)
   const [syncStage, setSyncStage] = useState<'' | 'logging_in' | 'academic' | 'notices' | 'services'>('')
   const [lastSync, setLastSync] = useState<string>(() => boot.snapshot?.lastSync || '')
@@ -500,6 +508,7 @@ export default function App() {
   const [updateStatusHint, setUpdateStatusHint] = useState('')
   const [profileSubPage, setProfileSubPage] = useState<ProfileSubPage>('root')
   const [immersiveUpdateOpen, setImmersiveUpdateOpen] = useState(false)
+  const [releaseWelcomeOpen, setReleaseWelcomeOpen] = useState(false)
   const immersiveUpdateOpenRef = useRef(immersiveUpdateOpen)
   immersiveUpdateOpenRef.current = immersiveUpdateOpen
   const immersiveUpdateBackRef = useRef<(() => boolean) | null>(null)
@@ -904,6 +913,11 @@ export default function App() {
       setImmersiveUpdateOpen(false)
       return true
     }
+    if (releaseWelcomeOpen) {
+      markReleaseWelcomeSeen()
+      setReleaseWelcomeOpen(false)
+      return true
+    }
     if (modal) {
       setModal(modal.kind === 'schoolLogin' && modal.returnToNotice ? { kind: 'notice', item: modal.returnToNotice } : null)
       return true
@@ -1186,6 +1200,17 @@ export default function App() {
     setTab(t)
     window.scrollTo({ top: 0 })
   }
+
+  useEffect(() => {
+    if (onboardingOpen || immersiveUpdateOpen || modal || releaseWelcomeOpen) return
+    if (hasSeenReleaseWelcome()) return
+    const timer = window.setTimeout(() => {
+      if (!hasSeenReleaseWelcome()) {
+        setReleaseWelcomeOpen(true)
+      }
+    }, 650)
+    return () => window.clearTimeout(timer)
+  }, [onboardingOpen, immersiveUpdateOpen, modal, releaseWelcomeOpen])
 
   /* ---------------- 演示模式与首次引导分流 ---------------- */
   const applyDemoBundle = useCallback(() => {
@@ -2179,17 +2204,67 @@ export default function App() {
           </PullToRefresh>
         </main>
       </div>
-      <nav className={`mobile-nav${sub || (tab === 'profile' && profileSubPage !== 'root') ? ' in-sub' : ''}`} aria-label="主导航">
-        <span
-          className="mobile-nav-pill"
-          aria-hidden="true"
-          style={{
-            transform: `translate3d(${Math.max(0, NAV.findIndex(([t]) => t === tab)) * 100}%, 0, 0)`
-          }}
-        />
-        {navButtons}
+      <nav
+        className={`mobile-nav${glassMode === 'refraction' ? ' mobile-nav-liquid' : ''}${sub || (tab === 'profile' && profileSubPage !== 'root') ? ' in-sub' : ''}`}
+        role="tablist"
+        aria-label="主导航"
+        data-glass-host={glassMode === 'refraction' ? '' : undefined}
+      >
+        {glassMode === 'refraction' ? (
+          !sub && !(tab === 'profile' && profileSubPage !== 'root') ? (
+            <GlassLens value={tab} />
+          ) : null
+        ) : (
+          <span
+            className="mobile-nav-pill"
+            aria-hidden="true"
+            style={{
+              transform: `translate3d(${Math.max(0, NAV.findIndex(([t]) => t === tab)) * 100}%, 0, 0)`
+            }}
+          />
+        )}
+        {NAV.map(([t, label, icon]) => {
+          const active = !sub && tab === t
+          return (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={active ? 'active' : ''}
+              onClick={() => {
+                if (tab !== t || sub) haptic('light')
+                go(t)
+              }}
+              aria-current={active ? 'page' : undefined}
+            >
+              {glassMode === 'refraction' && active ? (
+                <span aria-hidden="true" data-glass-highlight="" className="mobile-nav-lg-highlight" />
+              ) : null}
+              <span className="navicon">
+                <Icon name={icon} />
+              </span>
+              <span className="navlabel">{label}</span>
+            </button>
+          )
+        })}
       </nav>
       {renderModal()}
+      <ReleaseWelcomeModal
+        open={releaseWelcomeOpen}
+        onClose={() => {
+          markReleaseWelcomeSeen()
+          setReleaseWelcomeOpen(false)
+        }}
+        onOpenFeedback={() => {
+          markReleaseWelcomeSeen()
+          setReleaseWelcomeOpen(false)
+          setSub(null)
+          setTab('profile')
+          setProfileSubPage('feedback')
+        }}
+        onToast={toast}
+      />
       <ImmersiveUpdateView
         open={immersiveUpdateOpen}
         settings={updateSettings}

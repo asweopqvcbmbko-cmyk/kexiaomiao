@@ -17,8 +17,23 @@ const LANDING_CLICK_JS = `(() => {
   return 'clicked:' + label;
 })()`
 
+function isTrustedCasUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl || '')
+    return (
+      u.protocol === 'https:' &&
+      (u.hostname === 'cas.haust.edu.cn' || u.hostname === 'cas-haust-edu-cn-s.haust.edu.cn')
+    )
+  } catch {
+    return false
+  }
+}
+
 function fillJs(username, password) {
   return `(() => {
+    if (location.protocol !== 'https:' || (location.hostname !== 'cas.haust.edu.cn' && location.hostname !== 'cas-haust-edu-cn-s.haust.edu.cn')) {
+      return 'untrusted-origin';
+    }
     const setVal = (el, v) => {
       const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
@@ -38,6 +53,9 @@ function fillJs(username, password) {
 }
 
 const SUBMIT_JS = `(() => {
+  if (location.protocol !== 'https:' || (location.hostname !== 'cas.haust.edu.cn' && location.hostname !== 'cas-haust-edu-cn-s.haust.edu.cn')) {
+    return 'untrusted-origin';
+  }
   const norm = (s) => (s || '').replace(/\\s+/g, '');
   const btns = [...document.querySelectorAll('button, input[type=submit], .el-button, a')]
     .filter((el) => el.offsetParent !== null)
@@ -74,7 +92,7 @@ async function tryAutoLogin(engine, cred, isEams) {
     await sleep(1000)
     const url = win.webContents.getURL()
     if (isEams(url)) return { ok: true, steps: steps.concat(['already-eams']) }
-    if (!/cas\.haust\.edu\.cn/.test(url)) continue
+    if (!isTrustedCasUrl(url)) continue
     try {
       filled = await engine.run(fillJs(cred.username, cred.password))
     } catch (e) {

@@ -7,7 +7,7 @@ const PRIORITY_RANK: Record<EnginePriority, number> = {
 }
 
 type QueueEntry<T = any> = {
-  priority: EnginePriority
+  key?: string
   fn: () => Promise<T>
   resolve: (value: T) => void
   reject: (reason?: unknown) => void
@@ -26,11 +26,13 @@ export function createEngineQueue() {
     low: []
   }
   let active = false
+  let scheduled = false
 
   const nextEntry = (): QueueEntry | undefined =>
     queues.high.shift() || queues.normal.shift() || queues.low.shift()
 
   const drain = () => {
+    scheduled = false
     if (active) return
     const entry = nextEntry()
     if (!entry) return
@@ -41,22 +43,37 @@ export function createEngineQueue() {
         (value) => {
           active = false
           entry.resolve(value)
-          drain()
+          schedule()
         },
         (error) => {
           active = false
           entry.reject(error)
-          drain()
+          schedule()
         }
       )
   }
 
+  const schedule = () => {
+    if (active || scheduled) return
+    scheduled = true
+    queueMicrotask(drain)
+  }
+
   return {
-    enqueue<T>(fn: () => Promise<T>, priority: EnginePriority = 'normal'): Promise<T> {
+    enqueue<T>(fn: () => Promise<T>, priority: EnginePriority = 'normal', key?: string): Promise<T> {
       return new Promise<T>((resolve, reject) => {
-        queues[priority].push({ priority, fn, resolve, reject })
-        drain()
+        queues[priority].push({ key, fn, resolve, reject })
+        if (!scheduled) drain()
       })
+    },
+    promote(key: string, priority: EnginePriority): void {
+      for (const current of ['normal', 'low'] as const) {
+        if (PRIORITY_RANK[current] >= PRIORITY_RANK[priority]) continue
+        const index = queues[current].findIndex((entry) => entry.key === key)
+        if (index === -1) continue
+        queues[priority].push(queues[current].splice(index, 1)[0])
+        return
+      }
     },
     isBusy(): boolean {
       return active

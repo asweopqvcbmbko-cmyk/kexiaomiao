@@ -7,16 +7,9 @@
 
 const URL_INDEX = 'https://i-haust-edu-cn-s.haust.edu.cn/main.html#/Index'
 
-const WAIT_JS = `(() => {
-  const t = document.body.innerText || '';
-  if (t.indexOf('校园卡') >= 0) return true;
-  if (/统一身份认证|统一认证|用户登录|忘记密码/.test(t) || /\\/cas\\/|loginExt|passport/i.test(location.href)) return true;
-  return false;
-})()`
-
 const EXTRACT_JS = String.raw`(() => {
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
-  const text = document.body.innerText || '';
+  const text = document.body?.innerText || '';
   const url = location.href || '';
   const isLogin = /统一身份认证|统一认证|用户登录|忘记密码/.test(text) || /\/cas\/|loginExt|passport/i.test(url);
   const patterns = [
@@ -55,35 +48,21 @@ function assertSession(url) {
   }
 }
 
-/**
- * 校园卡余额。i 科大首页是 Vue 单页，余额是异步渲染的，所以在「隐藏 WebView」里
- * 只能轮询等。但隐藏 WebView 是全局串行的，等太久会把课表/通知全堵在后面
- * （以前 25s + 12×1.5s ≈ 43s，一次刷新能被它拖到 40 秒），这里收紧到 ~13 秒上限。
- */
 async function fetchCard(engine) {
-  const landed = await engine.load(URL_INDEX)
+  const landed = await engine.load(URL_INDEX, 12000)
   assertSession(landed)
-  await engine.waitFor(WAIT_JS, 8000)
-  // 卡片数据是异步来的，可能先渲染成 "-元"，再试几次；若跳到登录页则立刻报 NO_SESSION
-  for (let i = 0; i < 4; i++) {
-    const raw = await engine.run(EXTRACT_JS)
-    const data = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (data && (data.isLogin || isLoginUrl(data.url))) {
-      const err = new Error('校园卡登录已失效 ' + String(data.url || '').slice(0, 140))
-      err.code = 'NO_SESSION'
-      throw err
-    }
-    if (data && data.balance) return Object.assign({ fetchedAt: new Date().toISOString() }, { balance: data.balance, context: data.context })
-    await new Promise((r) => setTimeout(r, 1200))
-  }
-  const raw = await engine.run(EXTRACT_JS)
+  const waitForBalance = "(() => { const raw = " + EXTRACT_JS + "; const data = JSON.parse(raw); " +
+    'return data.isLogin || data.balance !== null ? raw : false; })()'
+  const raw = await engine.waitFor(waitForBalance, 8000, 250) || await engine.run(EXTRACT_JS)
   const data = typeof raw === 'string' ? JSON.parse(raw) : raw
-  if (data && (data.isLogin || isLoginUrl(data.url))) {
-    const err = new Error('校园卡登录已失效 ' + String(data.url || '').slice(0, 140))
-    err.code = 'NO_SESSION'
-    throw err
+  if (data?.url) assertSession(data.url)
+  if (data?.isLogin) {
+    throw Object.assign(new Error('校园卡登录已失效'), { code: 'NO_SESSION' })
   }
-  return Object.assign({ fetchedAt: new Date().toISOString() }, { balance: data ? data.balance : null, context: data ? data.context : '' })
+  if (data?.balance == null) {
+    throw Object.assign(new Error('校园卡页面未返回有效余额'), { code: 'CARD_DATA_UNAVAILABLE' })
+  }
+  return { fetchedAt: new Date().toISOString(), balance: data.balance, context: data.context || '' }
 }
 
 export { fetchCard, URL_INDEX }

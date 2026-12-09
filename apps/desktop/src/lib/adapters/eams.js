@@ -8,18 +8,6 @@ const EXAM_URL = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/stdExamTable.act
 
 // 刚打开时只有"学期日历"两个小表（学年学期还显示 Loading…），
 // 必须等真正带"任课教师"表头的课表渲染出来，否则会解析到空数据。
-const WAIT_COURSE_JS = `(() => {
-  const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
-  const ok = [...document.querySelectorAll('table')].some((t) => {
-    if (!t.rows[0]) return false;
-    const head = [...t.rows[0].cells].map((c) => norm(c.innerText));
-    return head.some((h) => h === '任课教师') && head.some((h) => h === '学分');
-  });
-  return ok;
-})()`
-
-const WAIT_EXAM_JS = `(() => [...document.querySelectorAll('table')].some((t) => (t.innerText || '').indexOf('考试批次') >= 0))()`
-
 const COURSE_JS = String.raw`(() => {
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const tables = [...document.querySelectorAll('table')];
@@ -269,16 +257,23 @@ const EXAM_JS = String.raw`(() => {
     return head.indexOf('考试批次') >= 0 && head.indexOf('课程名称') >= 0;
   });
   const exams = [];
+  const emptyPattern = /(?:暂无|没有)(?:相关|任何)?考试(?:安排|数据)?|无考试安排/;
+  let invalidRow = false;
   if (tb) {
     const head = [...tb.rows[0].cells].map((c) => norm(c.innerText));
     for (const row of [...tb.rows].slice(1)) {
       const cells = [...row.cells].map((c) => norm(c.innerText));
       if (!cells.some(Boolean)) continue;
-      if (cells.join('').indexOf('考试批次') >= 0) continue;
+      const rowText = cells.join('');
+      if (rowText.indexOf('考试批次') >= 0 || /^(?:暂无数据|没有数据)$/.test(rowText) || emptyPattern.test(rowText)) continue;
       const o = {};
       head.forEach((h, i) => {
         o[h] = cells[i] || '';
       });
+      if (cells.length !== head.length || !o['课程名称']) {
+        invalidRow = true;
+        continue;
+      }
       exams.push({
         batch: o['考试批次'] || '',
         code: o['课程序号'] || '',
@@ -293,8 +288,14 @@ const EXAM_JS = String.raw`(() => {
       });
     }
   }
-  const termMatch = (document.body.innerText || '').match(/20\d\d-20\d\d学年\s*\d\s*学期/);
-  return JSON.stringify({ term: termMatch ? termMatch[0].replace(/\s+/g, '') : '', exams: exams });
+  const text = document.body.innerText || '';
+  const termMatch = text.match(/20\d\d-20\d\d学年\s*\d\s*学期/);
+  return JSON.stringify({
+    term: termMatch ? termMatch[0].replace(/\s+/g, '') : '',
+    exams,
+    recognized: tb ? !invalidRow : emptyPattern.test(text),
+    login: /请(?:先|重新)登录|登录已(?:失效|过期)/.test(text)
+  });
 })()`
 
 const DIAG_JS = String.raw`(() => {
@@ -314,84 +315,47 @@ const DIAG_JS = String.raw`(() => {
   });
 })()`
 
-function isLoginUrl(url) {
-  return /loginExt|cas\.haust\.edu\.cn|vpn\.haust\.edu\.cn|auth\.htm|passport/i.test(url || '')
-}
-
 function assertSession(url) {
-  if (String(url).indexOf('/eams/') < 0 || isLoginUrl(url)) {
-    const err = new Error('登录已失效')
-    err.code = 'NO_SESSION'
-    throw err
+  if (/loginExt|cas(?:-haust-edu-cn-s)?\.haust\.edu\.cn|(?:web)?vpn\.haust\.edu\.cn|auth\.htm|passport/i.test(url || '')) {
+    throw Object.assign(new Error('登录已失效'), { code: 'NO_SESSION' })
+  }
+  if (!String(url).startsWith('https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/')) {
+    throw new Error('无法载入教务页面')
   }
 }
 
-async function fetchCourseTable(engine) {
-  const url = await engine.load(COURSE_URL)
-  assertSession(url)
-
-  await engine.waitFor(WAIT_COURSE_JS, 30000)
-  let data = null
+async function readTable(engine, url, script, ready, empty, timeout) {
+  assertSession(await engine.load(url, 15000))
+  const raw = await engine.waitFor(
+    "(() => { const raw = " + script + "; const data = JSON.parse(raw); " +
+    "const text = document.body?.innerText || ''; " +
+    "if (/请(?:先|重新)登录|登录已(?:失效|过期)/.test(text) || document.querySelector('input[type=password]')) return 'NO_SESSION'; " +
+    "return (" + ready + ") ? raw : false; })()",
+    timeout, 300
+  )
+  if (raw === 'NO_SESSION') throw Object.assign(new Error('登录已失效'), { code: 'NO_SESSION' })
+  let data
+  try { data = typeof raw === 'string' ? JSON.parse(raw) : raw } catch (_) {}
+  if (data) {
+    const { recognized, login, ...result } = data
+    return { ...result, fetchedAt: new Date().toISOString() }
+  }
+  let diag
   try {
-    const raw = await engine.run(COURSE_JS)
-    data = typeof raw === 'string' ? JSON.parse(raw) : raw
-  } catch (err) {
-    data = { courses: [], labs: [], practice: [], term: '', error: String(err && err.message) }
-  }
-
-  if (!data.courses || !data.courses.length) {
-    // 再等 6 秒重试一次（偶发渲染慢）
-    await new Promise((r) => setTimeout(r, 6000))
-    try {
-      const raw2 = await engine.run(COURSE_JS)
-      const data2 = typeof raw2 === 'string' ? JSON.parse(raw2) : raw2
-      if (data2.courses && data2.courses.length) data = data2
-    } catch (_) {}
-  }
-
-  if (!data.courses || !data.courses.length) {
-    try {
-      const diagRaw = await engine.run(DIAG_JS)
-      data.diag = typeof diagRaw === 'string' ? JSON.parse(diagRaw) : diagRaw
-    } catch (e) {
-      data.diag = { error: String(e && e.message) }
-    }
-  }
-
-  return Object.assign({ fetchedAt: new Date().toISOString() }, data)
+    const result = await engine.run(DIAG_JS)
+    diag = typeof result === 'string' ? JSON.parse(result) : result
+  } catch (_) {}
+  return { ...empty, term: '', fetchedAt: new Date().toISOString(), error: '无法识别教务表格', diag }
 }
 
-async function fetchExams(engine) {
-  const url = await engine.load(EXAM_URL)
-  assertSession(url)
+function fetchCourseTable(engine) {
+  return readTable(engine, COURSE_URL, COURSE_JS,
+    "data.courses.length || (data.stats.theoryFound && /暂无(?:课表|课程|数据)|无课程安排/.test(text))",
+    { courses: [], labs: [], practice: [] }, 15000)
+}
 
-  await engine.waitFor(WAIT_EXAM_JS, 45000)
-  let data = null
-  try {
-    const raw = await engine.run(EXAM_JS)
-    data = typeof raw === 'string' ? JSON.parse(raw) : raw
-  } catch (err) {
-    data = { exams: [], term: '', error: String(err && err.message) }
-  }
-
-  // 表还没渲染出来时再等一次
-  if (!data.exams || !data.exams.length) {
-    await new Promise((r) => setTimeout(r, 6000))
-    try {
-      const raw2 = await engine.run(EXAM_JS)
-      const data2 = typeof raw2 === 'string' ? JSON.parse(raw2) : raw2
-      if (data2.exams && data2.exams.length) data = data2
-    } catch (_) {}
-  }
-
-  if (!data.exams || !data.exams.length) {
-    try {
-      const diagRaw = await engine.run(DIAG_JS)
-      data.diag = typeof diagRaw === 'string' ? JSON.parse(diagRaw) : diagRaw
-    } catch (_) {}
-  }
-
-  return Object.assign({ fetchedAt: new Date().toISOString() }, data)
+function fetchExams(engine) {
+  return readTable(engine, EXAM_URL, EXAM_JS, 'data.recognized', { exams: [] }, 15000)
 }
 
 module.exports = { fetchCourseTable, fetchExams, COURSE_URL, EXAM_URL }

@@ -13,6 +13,8 @@ import {
   acquireClassroomTokenViaEngine,
   fetchClassroomFreeDayFast,
   fetchClassroomMetaFast,
+  readCachedClassroomDay,
+  readCachedClassroomMeta,
   readCachedClassroomToken,
   resetClassroomCache,
   type ClassroomTransport
@@ -292,6 +294,7 @@ function clearAccountCache() {
 
 const SCHOOL_IDENTITY_KEY = 'haust.school.session-account'
 let noticeSessionVersion = 0
+let publicCacheVersion = 0
 let schoolSessionChanging = false
 
 async function changeSchoolSession<T>(change: () => Promise<T>): Promise<T> {
@@ -305,9 +308,13 @@ async function changeSchoolSession<T>(change: () => Promise<T>): Promise<T> {
   }
 }
 
-function checkNoticeSession(version: number) {
-  if (schoolSessionChanging || version !== noticeSessionVersion) {
-    throw new DOMException('校园会话已切换，请重新加载通知。', 'AbortError')
+function isSchoolSessionCurrent(version: number) {
+  return !schoolSessionChanging && version === noticeSessionVersion
+}
+
+function checkSchoolSession(version: number) {
+  if (!isSchoolSessionCurrent(version)) {
+    throw new DOMException('校园会话已切换，请重新加载。', 'AbortError')
   }
 }
 
@@ -370,7 +377,7 @@ async function clearSchoolCookies(): Promise<boolean> {
     'haust.edu.cn', 'www-haust-edu-cn-s.haust.edu.cn', 'i-haust-edu-cn-s.haust.edu.cn',
     'jwc-haust-edu-cn-s.haust.edu.cn', 'jwgl-haust-edu-cn-s.haust.edu.cn',
     'cas-haust-edu-cn-s.haust.edu.cn', 'cas.haust.edu.cn', 'cl.haust.edu.cn',
-    'cwpay.haust.edu.cn'
+    'cwpay.haust.edu.cn', 'idle-classroom.haust.edu.cn'
   ].join(',') })
   return !!result?.ok
 }
@@ -440,8 +447,15 @@ async function probe(): Promise<{ ok: boolean; url: string; len: number }> {
  * 走一遍教务首页并判定登录态。
  * 教务首页是 SPA，onPageFinished 时正文可能还是空的，所以 load 完还要轮询正文。
  */
-async function verifyOnce(): Promise<{ ok: boolean; url: string; last: string }> {
-  const landed = await engine.load(HOME)
+async function verifyOnce(reuseHome = false): Promise<{ ok: boolean; url: string; last: string }> {
+  if (reuseHome) {
+    const current = await engine.url()
+    if (current.split(/[?#]/)[0] === HOME) {
+      const page = await probe()
+      if (page.ok && page.url.split(/[?#]/)[0] === HOME) return { ok: true, url: page.url, last: '' }
+    }
+  }
+  const landed = await engine.load(HOME, 15000)
   // 落地页（「统一身份认证登录」）要点一下才进系统
   if (isEamsLanding(landed)) {
     try {
@@ -591,7 +605,7 @@ async function statusNow(
   let url = ''
   let last = ''
   for (let i = 0; i < tries; i++) {
-    const r = await verifyOnce()
+    const r = await verifyOnce(!interactive)
     url = r.url
     last = r.last
     if (r.ok) {
@@ -644,7 +658,7 @@ async function statusNow(
 
 type SchoolAuthResult = { session: SessionStatus; portalReady: boolean }
 
-async function driveSchoolAuth(credential: Credential, options: AuthOptions, background = false): Promise<SchoolAuthResult> {
+async function driveSchoolAuth(credential: Credential, options: AuthOptions, background = false, verifyPortal = true): Promise<SchoolAuthResult> {
   const { signal, onProgress } = options
   let session: SessionStatus | undefined
   // driveAuth initially opens the WebView with silent: true.
@@ -679,6 +693,7 @@ async function driveSchoolAuth(credential: Credential, options: AuthOptions, bac
             loggedIn: true, verified: true, checkedAt: new Date().toISOString(), url,
             studentName: name, currentWeek: week
           }
+          if (!verifyPortal) return { session, portalReady: false }
           // Reuse the same CookieManager session and close the WebView after portal navigation.
           deadline = Date.now() + PORTAL_TIMEOUT_MS
           submitted.clear()
@@ -793,18 +808,18 @@ function single<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const p = fn()
   inflight.set(key, p)
   p.then(
-    () => inflight.delete(key),
-    () => inflight.delete(key)
+    () => { if (inflight.get(key) === p) inflight.delete(key) },
+    () => { if (inflight.get(key) === p) inflight.delete(key) }
   )
   return p
 }
 
-async function silentReloginSchool(credential: Credential): Promise<SchoolAuthResult> {
+async function silentReloginSchool(credential: Credential, verifyPortal: boolean): Promise<SchoolAuthResult> {
   try {
     return await driveSchoolAuth(credential, {
       signal: new AbortController().signal,
       onProgress: () => {}
-    }, true)
+    }, true, verifyPortal)
   } catch (error) {
     log('silentReloginSchool fail', authFailureReason(error))
     throw error
@@ -851,7 +866,7 @@ async function ensureSession(
   if (!credential || (account && account !== credential.username)) return finalizeLoggedOut()
   writeLastAutoLoginAt(now, cooldownKey)
   try {
-    const { session, portalReady } = await silentReloginSchool(credential)
+    const { session, portalReady } = await silentReloginSchool(credential, verifyPortal)
     if (previousName && session.studentName && previousName !== session.studentName) clearAccountCache()
     localStorage.setItem(SCHOOL_IDENTITY_KEY, credential.username)
     write('session', session)
@@ -879,17 +894,87 @@ async function recoverSession(): Promise<boolean> {
 }
 
 function recoverNoticeSession(version: number, priority: EnginePriority = 'low'): Promise<boolean> {
-  return single('notices:recover:' + version, () => withEngine(async () => {
-    checkNoticeSession(version)
-    // 后台低优先级预热若发现有更高优先级的前台任务排队且已有票据，则让路不阻塞前台
-    if (priority === 'low' && engineQueue.hasPendingHigherThan('low') && await hasNoticePortalCookie().catch(() => false)) {
-      return true
-    }
-    // The notice request already rejected the session, including any cookie still in the jar.
+  const key = 'notices:recover:' + version
+  engineQueue.promote(key, priority)
+  return single(key, () => engineQueue.enqueue(async () => {
+    checkSchoolSession(version)
+    // A rejected native request can indicate expiry even while a ticket is present.
     const session = await ensureSession({ forceRelogin: true, verifyPortal: true })
-    checkNoticeSession(version)
+    checkSchoolSession(version)
     return session.portalReady === true
-  }, priority)).catch(() => false)
+  }, priority, key)).catch(() => false)
+}
+
+function refreshSchoolData<T extends { fetchedAt: string; error?: string }>(
+  key: string,
+  fetchData: () => Promise<T>,
+  priority: EnginePriority
+) {
+  const version = noticeSessionVersion
+  return single(key + ':' + version, () => withEngine(async () => {
+    checkSchoolSession(version)
+    const fallback = (error?: string, authRequired = false) => {
+      const cached = read<T>(key)
+      return cached ? { ...cached, stale: true, authRequired, error } : null
+    }
+    try {
+      let data: T
+      try {
+        data = await fetchData()
+      } catch (error) {
+        checkSchoolSession(version)
+        if ((error as { code?: string })?.code !== 'NO_SESSION' || !(await recoverSession())) throw error
+        checkSchoolSession(version)
+        data = await fetchData()
+      }
+      checkSchoolSession(version)
+      return data.error ? fallback(data.error) || data : write(key, data)
+    } catch (error) {
+      checkSchoolSession(version)
+      const authRequired = (error as { code?: string })?.code === 'NO_SESSION'
+      const cached = fallback(error instanceof Error ? error.message : String(error), authRequired)
+      if (cached) return cached
+      throw error
+    }
+  }, priority))
+}
+
+function classroomTransport(version: number): ClassroomTransport {
+  return {
+    getToken: async (force = false, rejectedToken) => {
+      checkSchoolSession(version)
+      const cached = readCachedClassroomToken()
+      if (cached && cached !== rejectedToken) return cached
+      const viaWebView = () => single('classroom:token:webview:' + version, () =>
+        withEngine(async () => {
+          checkSchoolSession(version)
+          const acquire = () => acquireClassroomTokenViaEngine(engine)
+          try {
+            return await acquire()
+          } catch (error) {
+            checkSchoolSession(version)
+            if ((error as { code?: string })?.code !== 'NO_SESSION' || !(await recoverSession())) throw error
+            checkSchoolSession(version)
+            return acquire()
+          }
+        }, 'high'))
+      if (force) return viaWebView()
+      return single('classroom:token:direct:' + version, async () => {
+        const { token } = await fetchAirconIdToken()
+        checkSchoolSession(version)
+        return readCachedClassroomToken() || token || viaWebView()
+      })
+    },
+    httpGet: async (url, headers) => {
+      checkSchoolSession(version)
+      const resp = await CapacitorHttp.get({
+        url, headers, responseType: 'text', connectTimeout: 8000, readTimeout: 10000
+      })
+      checkSchoolSession(version)
+      const text = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data ?? null)
+      return { status: resp.status, text }
+    }
+  }
 }
 
 const AIRCON_DEVICE_KEY = 'haust.settings.aircon-device-id'
@@ -924,7 +1009,11 @@ function parseJwtExp(jwt: string): number {
 
 /** 复用本机 Keystore 凭据，通过公开 RSA 公钥加密换取 30 天 idToken（合并并发请求，单次失败冷却 10 分钟，软续期失败优先保留未过期令牌） */
 async function fetchAirconIdToken(): Promise<{ token: string; error?: string }> {
+  const version = noticeSessionVersion
+  const noSession = { token: '', error: 'ACCOUNT_MISMATCH' }
+  if (!isSchoolSessionCurrent(version)) return noSession
   const cred = await readCred().catch(() => null)
+  if (!isSchoolSessionCurrent(version)) return noSession
   if (!cred?.username || !cred?.password) {
     return { token: '', error: 'NO_SAVED_CREDENTIAL' }
   }
@@ -937,7 +1026,7 @@ async function fetchAirconIdToken(): Promise<{ token: string; error?: string }> 
   if (cachedValid && cached!.exp * 1000 - Date.now() > 24 * 60 * 60 * 1000) {
     return { token: cached!.token }
   }
-  return single('aircon:idtoken:' + cred.username, async () => {
+  return single('aircon:idtoken:' + version + ':' + cred.username, async () => {
     try {
       const lastFail = Number(localStorage.getItem(AIRCON_FAIL_TS_KEY)) || 0
       if (Date.now() - lastFail < AIRCON_FAIL_COOLDOWN_MS) {
@@ -952,6 +1041,7 @@ async function fetchAirconIdToken(): Promise<{ token: string; error?: string }> 
         password: cred.password,
         deviceId: getAirconDeviceId()
       })
+      if (!isSchoolSessionCurrent(version)) return noSession
       const payload = typeof res.data === 'string' && res.data ? JSON.parse(res.data) : {}
       const token = String(payload?.data?.idToken || payload?.idToken || '')
       if (res.status === 200 && token) {
@@ -965,9 +1055,10 @@ async function fetchAirconIdToken(): Promise<{ token: string; error?: string }> 
       const msg = payload?.message || payload?.msg || `HTTP ${res.status}`
       return { token: '', error: `CAS_TOKEN_ERROR:统一身份认证换取电费令牌失败（${msg}）` }
     } catch (e: any) {
+      if (!isSchoolSessionCurrent(version)) return noSession
       try { localStorage.setItem(AIRCON_FAIL_TS_KEY, String(Date.now())) } catch (_) {}
       if (cachedValid) return { token: cached!.token }
-      return { token: '', error: `CAS_TOKEN_ERROR:统一身份认证网络异常（${e?.message || 'network'}）` }
+      return { token: '', error: `CAS_TOKEN_NETWORK:统一身份认证网络异常（${e?.message || 'network'}）` }
     }
   })
 }
@@ -1050,7 +1141,14 @@ async function cwpayWebViewPost(url: string, body: unknown, headers: Record<stri
   if (!isCwpayReadyUrl(curUrl)) {
     const loaded = await engine.load(CWPAY_APP_REFERER, 12_000)
     if (!isCwpayReadyUrl(loaded)) {
-      return { status: 401, url: loaded || url, data: '', error: 'auth' as const }
+      const kind = eams.classifySchoolPage(loaded)
+      if (kind === 'network' || kind === 'timeout') {
+        return { status: kind === 'timeout' ? 504 : 0, url: loaded || url, data: '', error: kind }
+      }
+      if (kind === 'expired' || /(?:login|CasLogin)\.aspx/i.test(loaded)) {
+        return { status: 401, url: loaded, data: '', error: 'auth' as const }
+      }
+      return { status: 502, url: loaded, data: '', error: 'network' as const }
     }
   }
   const reqHeaders: Record<string, string> = {
@@ -1076,12 +1174,13 @@ async function cwpayWebViewPost(url: string, body: unknown, headers: Record<stri
       body: ${JSON.stringify(JSON.stringify(body ?? {}))},
       ...(ctrl ? { signal: ctrl.signal } : {})
     }).then(async (res) => {
-      if (timer) clearTimeout(timer);
       if (res.type === 'opaqueredirect') {
+        if (timer) clearTimeout(timer);
         box.value = { status: 401, url: res.url || ${JSON.stringify(url)}, data: '', error: 'auth' };
         return;
       }
       const text = await res.text();
+      if (timer) clearTimeout(timer);
       box.value = { status: res.status, url: res.url || ${JSON.stringify(url)}, data: text };
     }).catch((err) => {
       if (timer) clearTimeout(timer);
@@ -1121,7 +1220,15 @@ async function cwpayWebViewPost(url: string, body: unknown, headers: Record<stri
 }
 
 const dormHttpClient = {
-  runTransaction: <T,>(fn: () => Promise<T>) => withEngine(fn),
+  runTransaction: <T,>(fn: () => Promise<T>) => {
+    const version = noticeSessionVersion
+    return withEngine(async () => {
+      checkSchoolSession(version)
+      const result = await fn()
+      checkSchoolSession(version)
+      return result
+    })
+  },
   post: (url: string, body: unknown, headers: Record<string, string> = {}) =>
     cwpayWebViewPost(url, body, headers),
   ensureSession: () => ensureCwpayInHiddenWebView().catch(() => false)
@@ -1131,6 +1238,17 @@ const dormElectricityService = createDormElectricityService(localStorage, dormHt
 
 let studyMigration: Promise<void> | undefined
 let chaoxingCacheVersion = 0
+const chaoxingCourseLoader = chaoxing.createChaoxingCourseLoader(chaoxingHttp)
+
+function resetChaoxingRequests() {
+  chaoxingCourseLoader.reset()
+  return ++chaoxingCacheVersion
+}
+
+function loadChaoxingCourses(version: number) {
+  if (version !== chaoxingCacheVersion) throw new DOMException('学习通会话已切换，请重试', 'AbortError')
+  return chaoxingCourseLoader.load()
+}
 let chaoxingReloginGeneration = 0
 const chaoxingCacheKeys = ['chaoxing', 'chaoxing.activities', 'chaoxing.progress']
 
@@ -1162,7 +1280,7 @@ function cachedChaoxingCourses<T extends ChaoxingActivitiesResult | ChaoxingProg
   key: string,
   ignoredCourses: string[],
   empty: T,
-  fetchFast: () => Promise<T>,
+  fetchFast: (version: number) => Promise<T>,
   fetchFallback: () => Promise<T>,
   filterResult: (result: T, ignored: string[]) => T
 ): Promise<T> {
@@ -1179,17 +1297,21 @@ function cachedChaoxingCourses<T extends ChaoxingActivitiesResult | ChaoxingProg
       const reloginGeneration = chaoxingReloginGeneration
       let result: T | undefined
       try {
-        result = await fetchFast()
+        result = await fetchFast(version)
         if (result.authRequired) throw new chaoxing.ChaoxingAuthError()
       } catch (fastError) {
-        if (fastError instanceof chaoxing.ChaoxingRiskError) throw fastError
+        if (fastError instanceof chaoxing.ChaoxingRiskError) {
+          if (version === chaoxingCacheVersion) chaoxingCourseLoader.reset()
+          throw fastError
+        }
         if (fastError instanceof chaoxing.ChaoxingAuthError) {
+          if (version === chaoxingCacheVersion && reloginGeneration === chaoxingReloginGeneration) chaoxingCourseLoader.reset()
           const recovered = await single('chaoxing:relogin:' + version, () => withEngine(async () =>
             version === chaoxingCacheVersion &&
             (reloginGeneration !== chaoxingReloginGeneration || await silentReloginChaoxing())
           ))
           if (!recovered || version !== chaoxingCacheVersion) throw fastError
-          result = await fetchFast()
+          result = await fetchFast(version)
         } else {
           result = await withEngine(async () => {
             if (version !== chaoxingCacheVersion) return empty
@@ -1321,6 +1443,7 @@ async function silentReloginChaoxing(): Promise<boolean> {
       }
     }, true)
     // 省去重复的全量看板验活：由紧接着的外层业务请求直接完成首次验活与取数
+    chaoxingCourseLoader.reset()
     chaoxingReloginGeneration += 1
     lastChaoxingRecovery = undefined
     return true
@@ -1354,7 +1477,7 @@ async function silentReloginChaoxing(): Promise<boolean> {
 async function loginChaoxingSilently(request: Extract<AuthRequest, { platform: 'chaoxing' }>, options: AuthOptions) {
   await prepareStudyData()
   options.signal.throwIfAborted()
-  chaoxingCacheVersion += 1
+  resetChaoxingRequests()
   clearChaoxingCache()
   const version = chaoxingCacheVersion
   if (!(await browser.clearCookiesForHosts({ hosts: CHAOXING_HOSTS })).ok) {
@@ -1364,7 +1487,7 @@ async function loginChaoxingSilently(request: Extract<AuthRequest, { platform: '
   try {
     await driveChaoxingAuth(browser, overlay.run, request, options)
     options.signal.throwIfAborted()
-    const dashboard = await chaoxing.fetchChaoxingDashboard(engine)
+    const dashboard = await chaoxing.fetchChaoxingDashboard(engine, false)
     options.signal.throwIfAborted()
     // 只要主会话已确认 loggedIn 且非 authRequired 即算登录成功，不因次要接口临时波动回滚 Cookie
     if (!dashboard.loggedIn || dashboard.authRequired || version !== chaoxingCacheVersion) {
@@ -1391,7 +1514,7 @@ async function loginChaoxingSilently(request: Extract<AuthRequest, { platform: '
     throw error
   } finally {
     // Discard business requests queued against the previous or partial session.
-    chaoxingCacheVersion += 1
+    resetChaoxingRequests()
   }
 }
 
@@ -1422,7 +1545,7 @@ export const androidApi = {
   }),
   chaoxingActivities: (ignoredCourses: string[] = []): Promise<ChaoxingActivitiesResult> => cachedChaoxingCourses(
     'chaoxing.activities', ignoredCourses, { loggedIn: false, courses: [], activities: [], fetchedAt: new Date().toISOString() },
-    () => chaoxing.fetchChaoxingActivitiesFast(chaoxingHttp, ignoredCourses),
+    (version) => chaoxing.fetchChaoxingActivitiesFast(chaoxingHttp, ignoredCourses, { loadCourses: () => loadChaoxingCourses(version) }),
     () => chaoxing.fetchChaoxingActivities(engine, ignoredCourses),
     (result, ignored) => ({
       ...result, activities: chaoxing.filterCachedCourseRows(result.activities, result.courses, ignored)
@@ -1430,7 +1553,7 @@ export const androidApi = {
   ),
   chaoxingProgress: (ignoredCourses: string[] = []): Promise<ChaoxingProgressResult> => cachedChaoxingCourses(
     'chaoxing.progress', ignoredCourses, { loggedIn: false, courses: [], progress: [], fetchedAt: new Date().toISOString() },
-    () => chaoxing.fetchChaoxingProgressFast(chaoxingHttp, ignoredCourses),
+    (version) => chaoxing.fetchChaoxingProgressFast(chaoxingHttp, ignoredCourses, { loadCourses: () => loadChaoxingCourses(version) }),
     () => chaoxing.fetchChaoxingProgress(engine, ignoredCourses),
     (result, ignored) => ({
       ...result, progress: chaoxing.filterCachedCourseRows(result.progress, result.courses, ignored)
@@ -1444,27 +1567,30 @@ export const androidApi = {
       return { loggedIn: cached.length > 0, courses: cached }
     }
     const version = chaoxingCacheVersion
+    const empty = { loggedIn: false, courses: [] }
     try {
       await prepareStudyData()
-      const courses = await chaoxing.fetchChaoxingCoursesFast(chaoxingHttp)
-      return { loggedIn: true, courses: courses.map(({ pEnc, ...c }) => c) }
+      const courses = await loadChaoxingCourses(version)
+      return version === chaoxingCacheVersion ? { loggedIn: true, courses: courses.map(({ pEnc, ...c }) => c) } : { loggedIn: false, courses: [] }
     } catch (error) {
+      if (version !== chaoxingCacheVersion) return empty
       if (error instanceof chaoxing.ChaoxingAuthError) {
+        chaoxingCourseLoader.reset()
         const recovered = await single('chaoxing:relogin:' + version, () => withEngine(async () =>
           version === chaoxingCacheVersion && await silentReloginChaoxing()
         ))
         if (recovered && version === chaoxingCacheVersion) {
           try {
-            const courses = await chaoxing.fetchChaoxingCoursesFast(chaoxingHttp)
-            return { loggedIn: true, courses: courses.map(({ pEnc, ...c }) => c) }
+            const courses = await loadChaoxingCourses(version)
+            return version === chaoxingCacheVersion ? { loggedIn: true, courses: courses.map(({ pEnc, ...c }) => c) } : { loggedIn: false, courses: [] }
           } catch (_) {}
         }
-        return { loggedIn: false, authRequired: true, courses: [] }
+        return version === chaoxingCacheVersion ? { ...empty, authRequired: true } : empty
       }
       const cached = read<ChaoxingProgressResult>('chaoxing.progress')?.courses
         || read<ChaoxingActivitiesResult>('chaoxing.activities')?.courses
         || []
-      return { loggedIn: cached.length > 0, courses: cached, error: 'network' }
+      return { loggedIn: cached.length > 0, courses: cached, error: error instanceof chaoxing.ChaoxingParseError ? 'parse' : 'network' }
     }
   },
   chaoxingCourseMaterials: async (
@@ -1551,7 +1677,7 @@ export const androidApi = {
   },
   openDownloadedFile: (uri: string, mimeType?: string) => browser.openDownloadedFile({ uri, mimeType }),
   chaoxingLogin: () => single('chaoxing-login', () => withEngine(async () => {
-    const version = ++chaoxingCacheVersion
+    const version = resetChaoxingRequests()
     clearChaoxingCache()
     await prepareStudyData()
     if (!(await browser.open({ url: chaoxing.CHAOXING_LOGIN_URL, title: '登录超星学习通' })).shown) {
@@ -1569,7 +1695,7 @@ export const androidApi = {
         await sleep(400)
       }
       // 无论自动收窗还是用户手动点「完成」，统一用真实接口验活一次并缓存结果
-      const probe = await chaoxing.fetchChaoxingDashboard(engine).catch(() => null)
+      const probe = await chaoxing.fetchChaoxingDashboard(engine, false).catch(() => null)
       if (probe?.loggedIn && !probe.authRequired && version === chaoxingCacheVersion) {
         await clearSavedChaoxingCred().catch(() => {})
         resetChaoxingAutoLogin()
@@ -1586,7 +1712,7 @@ export const androidApi = {
 
   chaoxingDashboard: () => {
     const version = chaoxingCacheVersion
-    return single('chaoxing:' + version, () => withEngine(async (): Promise<ChaoxingDashboard> => {
+    return single('chaoxing:' + version, async (): Promise<ChaoxingDashboard> => {
       const empty = { loggedIn: false, works: [], exams: [], fetchedAt: new Date().toISOString() }
       if (version !== chaoxingCacheVersion) return empty
       if (chaoxing.readChaoxingExamSafeMode()) {
@@ -1596,7 +1722,13 @@ export const androidApi = {
       await prepareStudyData()
       let result: ChaoxingDashboard
       try {
-        result = await fetchWithChaoxingRelogin(() => chaoxing.fetchChaoxingDashboard(engine), version)
+        result = await withEngine(() => version === chaoxingCacheVersion
+          ? fetchWithChaoxingRelogin(() => chaoxing.fetchChaoxingDashboard(engine, false), version)
+          : Promise.resolve(empty), 'low')
+        if (version !== chaoxingCacheVersion) return empty
+        if (result.loggedIn && !result.error) {
+          result = await chaoxing.enrichChaoxingDashboard(result, () => loadChaoxingCourses(version))
+        }
         if (result.loggedIn && !result.authRequired && !result.error && version === chaoxingCacheVersion) return write('chaoxing', result)
       } catch (error) {
         result = error instanceof chaoxing.ChaoxingAuthError
@@ -1618,27 +1750,34 @@ export const androidApi = {
         ...(recovery ? { recovery } : {}),
         error: result.error
       } : { ...result, ...(recovery ? { recovery } : {}) }
-    }))
+    })
   },
 
-  airconElectricity: createAirconElectricityService(localStorage, readAircon),
+  airconElectricity: createAirconElectricityService(localStorage, async (url) => {
+    const version = noticeSessionVersion
+    checkSchoolSession(version)
+    const result = await readAircon(url)
+    checkSchoolSession(version)
+    return result
+  }),
   dormElectricity: dormElectricityService,
   /* 状态判定也要排队：它同样会 load 隐藏 WebView，插队会把别人的页面顶掉 */
-  status: () =>
-    withEngine(async () => {
-      await checkRuntimeVersion()
-      const cached = read<SessionStatus>('session')
-      // 只缓存「已登录」6 小时，避免每次装包或切换界面反复探活触发学校风控
-      if (
-        cached &&
-        cached.loggedIn === true &&
-        cached.checkedAt &&
-        Date.now() - new Date(cached.checkedAt).getTime() < 6 * 60 * 60 * 1000
-      ) {
-        return cached
-      }
-      return ensureSession()
-    }),
+  status: async () => {
+    await checkRuntimeVersion()
+    const cached = read<SessionStatus>('session')
+    // 只缓存「已登录」6 小时，避免每次装包或切换界面反复探活触发学校风控
+    if (
+      !schoolSessionChanging &&
+      cached &&
+      cached.loggedIn === true &&
+      cached.checkedAt &&
+      Date.now() - new Date(cached.checkedAt).getTime() < 6 * 60 * 60 * 1000
+    ) {
+      return cached
+    }
+    const version = noticeSessionVersion
+    return single('school:status:' + version, () => withEngine(() => ensureSession(), 'low'))
+  },
 
   login: (options?: SchoolLogin) =>
     withEngine(() => changeSchoolSession(async () => {
@@ -1651,8 +1790,9 @@ export const androidApi = {
         try { localStorage.removeItem(AIRCON_FAIL_TS_KEY) } catch (_) {}
         if (options?.username) {
           const prev = await readCred().catch(() => null)
-          if (prev?.username && prev.username !== options.username) {
-            await clearSchoolCookies().catch(() => false)
+          const account = localStorage.getItem(SCHOOL_IDENTITY_KEY) || prev?.username
+          if (account !== options.username) {
+            if (!(await clearSchoolCookies())) throw new Error('无法清除原教务会话，请重试')
             clearAccountCache()
           }
         }
@@ -1662,117 +1802,65 @@ export const androidApi = {
       }
     }), 'high'),
 
-  refreshCourses: () =>
-    single('courses', () =>
-      withEngine(async () => {
-        const run = () => eams.fetchCourseTable(engine)
-        try {
-          let data = await run()
-          // 会话判活失败（学校网关把登录踢了）：重登一次再取，别把空结果丢给界面
-          if (!data || !data.courses || !data.courses.length) {
-            if (await recoverSession()) data = await run()
-          }
-          log('courses', data && data.courses ? data.courses.length : 'none')
-          if (data && data.courses && data.courses.length) return write('courses', data)
-          const cached = read('courses')
-          return cached ? { ...(cached as object), stale: true } : data
-        } catch (e: any) {
-          log('courses FAIL', e && e.message)
-          if (e && e.code === 'NO_SESSION' && (await recoverSession())) {
-            try {
-              const again = await run()
-              if (again && again.courses && again.courses.length) return write('courses', again)
-            } catch (_) {}
-          }
-          const cached = read('courses')
-          if (cached) return { ...(cached as object), stale: true, error: String(e && e.message) }
-          throw e
-        }
-      })
-    ),
+  refreshCourses: () => refreshSchoolData('courses', () => eams.fetchCourseTable(engine), 'high'),
 
-  refreshExams: () =>
-    single('exams', () =>
-      withEngine(async () => {
-        const run = () => eams.fetchExams(engine)
-        try {
-          const data = await run()
-          log('exams', data && Array.isArray(data.exams) ? data.exams.length : 'none')
-          // 仅在无解析错误时写缓存（教务未发布考试安排时返回空数组且无 error 属于可信空数据）
-          if (data && !data.error && Array.isArray(data.exams)) return write('exams', data)
-          const cached = read<any>('exams')
-          return cached ? { ...cached, stale: true, error: (data && data.error) || '' } : data
-        } catch (e: any) {
-          log('exams FAIL', e && e.message)
-          if (e && e.code === 'NO_SESSION' && (await recoverSession())) {
-            try {
-              const again = await run()
-              if (again && !again.error && Array.isArray(again.exams)) return write('exams', again)
-            } catch (_) {}
-          }
-          const cached = read<any>('exams')
-          if (cached) return { ...cached, stale: true, error: String(e && e.message) }
-          throw e
-        }
-      })
-    ),
+  refreshExams: () => refreshSchoolData('exams', () => eams.fetchExams(engine), 'high'),
 
   refreshNotices: () => {
     const version = noticeSessionVersion
     return single('notices:' + version, async () => {
-      checkNoticeSession(version)
+      checkSchoolSession(version)
       const existingKeys = await getAllNoticeKeys().catch(() => new Set<string>())
       const collegeIds = readSubscribedColleges()
       const options = { existingKeys, collegeIds }
       const allFailed = (result: Awaited<ReturnType<typeof notices.fetchListFast>>) =>
         result.failedSources.length === 3 + collegeIds.length
-      const runFast = () => {
-        checkNoticeSession(version)
-        return notices.fetchListFast(noticeHttp, options)
+      const runFast = (onlySources?: string[]) => {
+        checkSchoolSession(version)
+        return notices.fetchListFast(noticeHttp, { ...options, onlySources })
       }
       try {
         let data = await runFast()
         if (data.authRequired || data.portalAuthRequired) {
           if (await recoverNoticeSession(version)) {
-            const retry = await runFast()
+            const retry = await runFast(data.failedSources)
             const items = new Map([...data.items, ...retry.items].map((item) => [item.source + ':' + item.id, item]))
             data = {
-              ...retry, items: notices.sortAndMatchMirrors([...items.values()]),
-              failedSources: retry.failedSources.filter((source) => data.failedSources.includes(source))
+              ...retry, items: notices.sortAndMatchMirrors([...items.values()])
             }
           }
         } else if (allFailed(data)) {
           try {
             data = await withEngine(() => {
-              checkNoticeSession(version)
+              checkSchoolSession(version)
               return notices.fetchList(engine, options)
-            })
+            }, 'low')
           } catch (error) {
             if (!(error instanceof WebVpnAuthError) || !(await recoverNoticeSession(version))) throw error
             data = await runFast()
             if (allFailed(data)) throw error
           }
         }
-        checkNoticeSession(version)
+        checkSchoolSession(version)
         const authRequired = data.authRequired || data.portalAuthRequired
         if (data.items.length) {
           const items = await upsertNotices(data.items)
-          checkNoticeSession(version)
+          checkSchoolSession(version)
           write('notices', { fetchedAt: data.fetchedAt, items: items.slice(0, 60) })
           return { ...data, items, stale: false, authRequired }
         }
         const persisted = await getAllNotices()
-        checkNoticeSession(version)
+        checkSchoolSession(version)
         const cached = read<{ items: NoticeItem[] }>('notices')
         return {
           ...data, items: persisted.length ? persisted : cached?.items || [],
           stale: data.failedSources.length > 0 || authRequired, authRequired
         }
       } catch (error) {
-        checkNoticeSession(version)
+        checkSchoolSession(version)
         const authRequired = error instanceof WebVpnAuthError
         const persisted = await getAllNotices()
-        checkNoticeSession(version)
+        checkSchoolSession(version)
         const cached = read<{ fetchedAt: string; items: NoticeItem[] }>('notices')
         if (!persisted.length && !cached && !authRequired) throw error
         return {
@@ -1787,183 +1875,96 @@ export const androidApi = {
   noticeBody: async (item: NoticeItem & { mirrorUrl?: string }): Promise<NoticeBody> => {
     const version = noticeSessionVersion
     const cachedBody = await getCachedNoticeBody(item).catch(() => null)
-    checkNoticeSession(version)
+    checkSchoolSession(version)
     if (cachedBody) return cachedBody
     let body = await notices.fetchBodyFast(noticeHttp, item)
-    checkNoticeSession(version)
-    if (body.failure === 'auth' && await recoverNoticeSession(version)) {
-      checkNoticeSession(version)
+    checkSchoolSession(version)
+    if (body.failure === 'auth' && await recoverNoticeSession(version, 'high')) {
+      checkSchoolSession(version)
       body = await notices.fetchBodyFast(noticeHttp, item)
     }
     if (body.failure) {
       try {
         body = await withEngine(() => {
-          checkNoticeSession(version)
+          checkSchoolSession(version)
           return notices.fetchBody(engine, item)
-        })
+        }, 'high')
       } catch (error) {
-        checkNoticeSession(version)
+        checkSchoolSession(version)
         return { text: '', failure: 'network', error: error instanceof Error ? error.message : String(error) }
       }
     }
-    checkNoticeSession(version)
+    checkSchoolSession(version)
     if (!body.failure) await saveNoticeBody(item, body).catch(() => {})
-    checkNoticeSession(version)
+    checkSchoolSession(version)
     return body
   },
 
   fetchNoticeImage: fetchNoticeImageDataUrl,
 
-  refreshCard: () =>
-    single('card', () =>
-      withEngine(async () => {
-        const run = () => card.fetchCard(engine)
-        try {
-          const data = await run()
-          log('card', data && data.balance)
-          if (data && data.balance) return write('card', data)
-          const cached = read('card')
-          return cached ? { ...(cached as object), stale: true } : data
-        } catch (e: any) {
-          log('card FAIL', e && e.message)
-          if (e && e.code === 'NO_SESSION' && (await recoverSession())) {
-            try {
-              const again = await run()
-              log('card retry', again && again.balance)
-              if (again && again.balance) return write('card', again)
-              const cachedAfterRetry = read('card')
-              return cachedAfterRetry ? { ...(cachedAfterRetry as object), stale: true } : again
-            } catch (_) {}
-          }
-          const cached = read('card')
-          if (cached) return { ...(cached as object), stale: true }
-          throw e
-        }
-      })
-    ),
+  refreshCard: () => refreshSchoolData('card', () => card.fetchCard(engine), 'high'),
 
-  classroomMeta: (campus?: string) =>
-    single(`classroom:meta:${campus || 'default'}`, async () => {
-      const getClassroomToken = async (force = false) => {
-        if (!force) {
-          const cached = readCachedClassroomToken()
-          if (cached) return cached
-        }
-        // 首选复用 30 天免密树维通用 idToken（与空调/宿舍电费同源，0 WebView 阻塞）
-        const idTok = await fetchAirconIdToken().catch(() => ({ token: '' }))
-        if (idTok.token) return idTok.token
-        return single('classroom:token', () =>
-          withEngine(async () => {
-            try {
-              return await acquireClassroomTokenViaEngine(engine)
-            } catch (e: any) {
-              if (e && e.code === 'NO_SESSION' && (await recoverSession())) {
-                return await acquireClassroomTokenViaEngine(engine)
-              }
-              throw e
-            }
-          }, 'high')
-        )
-      }
-      const transport: ClassroomTransport = {
-        getToken: getClassroomToken,
-        httpGet: async (url, headers) => {
-          const resp = await CapacitorHttp.get({
-            url,
-            headers,
-            responseType: 'text',
-            connectTimeout: 10000,
-            readTimeout: 12000
-          })
-          const text = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data ?? null)
-          return { status: resp.status, text }
-        }
-      }
+  classroomMeta: (campus?: string) => {
+    const version = noticeSessionVersion
+    return single(JSON.stringify(['classroom:meta', version, campus || '']), async () => {
       try {
-        return await fetchClassroomMetaFast(transport, campus)
-      } catch (e: any) {
-        log('classroomMeta FAIL', e && e.message)
+        checkSchoolSession(version)
+        const result = await fetchClassroomMetaFast(classroomTransport(version), campus)
+        checkSchoolSession(version)
+        return result
+      } catch (error: any) {
+        checkSchoolSession(version)
+        const cached = readCachedClassroomMeta(campus)
         return {
-          fetchedAt: new Date().toISOString(),
-          campus: campus || '',
-          campuses: [],
-          buildings: [],
-          weeks: [],
-          units: [],
-          authRequired: e?.code === 'NO_SESSION',
-          error: e?.message || '无法加载空闲教室校区与教学楼列表'
+          ...(cached || { fetchedAt: new Date().toISOString(), campus: campus || '', campuses: [], buildings: [], weeks: [], units: [] }),
+          stale: !!cached,
+          authRequired: error?.code === 'NO_SESSION',
+          error: error?.message || '无法加载空闲教室校区与教学楼列表'
         }
       }
-    }),
+    })
+  },
 
-  classroomFree: (query: import('../types').ClassroomDayQuery) =>
-    single(`classroom:free:${query.campus}:${query.building}:${query.date}:${query.force ? '1' : '0'}`, async () => {
-      const getClassroomToken = async (force = false) => {
-        if (!force) {
-          const cached = readCachedClassroomToken()
-          if (cached) return cached
-        }
-        const idTok = await fetchAirconIdToken().catch(() => ({ token: '' }))
-        if (idTok.token) return idTok.token
-        return single('classroom:token', () =>
-          withEngine(async () => {
-            try {
-              return await acquireClassroomTokenViaEngine(engine)
-            } catch (e: any) {
-              if (e && e.code === 'NO_SESSION' && (await recoverSession())) {
-                return await acquireClassroomTokenViaEngine(engine)
-              }
-              throw e
-            }
-          }, 'high')
-        )
-      }
-      const transport: ClassroomTransport = {
-        getToken: getClassroomToken,
-        httpGet: async (url, headers) => {
-          const resp = await CapacitorHttp.get({
-            url,
-            headers,
-            responseType: 'text',
-            connectTimeout: 10000,
-            readTimeout: 12000
-          })
-          const text = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data ?? null)
-          return { status: resp.status, text }
-        }
-      }
+  classroomFree: (query: import('../types').ClassroomDayQuery) => {
+    const version = noticeSessionVersion
+    const { campus, building, date, weekOfSemester, startDateOfWeek, endDateOfWeek, weekday, force } = query
+    const key = JSON.stringify(['classroom:free', version, campus, building, date, weekOfSemester, startDateOfWeek, endDateOfWeek, weekday, !!force])
+    return single(key, async () => {
       try {
-        return await fetchClassroomFreeDayFast(transport, query)
-      } catch (e: any) {
-        log('classroomFree FAIL', e && e.message)
+        checkSchoolSession(version)
+        const result = await fetchClassroomFreeDayFast(classroomTransport(version), query)
+        checkSchoolSession(version)
+        return result
+      } catch (error: any) {
+        checkSchoolSession(version)
+        const cached = readCachedClassroomDay(campus, building, date)
         return {
-          fetchedAt: new Date().toISOString(),
-          campus: query.campus,
-          building: query.building,
-          date: query.date,
-          weekOfSemester: query.weekOfSemester,
-          weekday: query.weekday,
-          rooms: [],
-          authRequired: e?.code === 'NO_SESSION',
-          error: e?.message || '查询空闲教室失败，请稍后重试'
+          ...(cached || { fetchedAt: new Date().toISOString(), campus, building, date, weekOfSemester, weekday, rooms: [] }),
+          stale: !!cached,
+          authRequired: error?.code === 'NO_SESSION',
+          error: error?.message || '查询空闲教室失败，请稍后重试'
         }
       }
-    }),
+    })
+  },
 
-  refreshChargers: () =>
-    single('chargers', async () => {
+  refreshChargers: () => {
+    const version = publicCacheVersion
+    return single('chargers:' + version, async () => {
       try {
         const data = await chargers.collect()
         log('chargers', data && data.rows ? data.rows.length : 'none')
+        if (version !== publicCacheVersion) throw new DOMException('充电桩缓存已清理，请重试', 'AbortError')
         if (data && data.rows) return write('chargers', data)
         return data
       } catch (e: any) {
         log('chargers FAIL', e && e.message)
-        const cached = read('chargers')
-        if (cached) return { ...(cached as object), stale: true }
+        const cached = version === publicCacheVersion && read('chargers')
+        if (cached) return { ...(cached as object), stale: true, error: String(e?.message || e) }
         throw e
       }
-    }),
+    })
+  },
 
   cached: () => withEngine(async () => {
     const buildChanged = await checkRuntimeVersion()
@@ -1989,11 +1990,12 @@ export const androidApi = {
       card: read('card'),
       session
     }
-  }),
+  }, 'low'),
 
-  clearCache: async () => {
-    chaoxingCacheVersion += 1
-    resetClassroomCache()
+  clearCache: () => withEngine(async () => {
+    resetChaoxingRequests()
+    publicCacheVersion += 1
+    clearAccountCache()
     keys().forEach((k) => {
       if (k === K(legacyCred)) return
       try {
@@ -2004,9 +2006,9 @@ export const androidApi = {
       await browser.clearWebCache?.()
     } catch (_) {}
     return true
-  },
+  }, 'high'),
   clearCred: () => withEngine(() => changeSchoolSession(async () => {
-    chaoxingCacheVersion += 1
+    resetChaoxingRequests()
     const results = await Promise.allSettled([
       clearSavedCred(),
       clearSavedChaoxingCred(),
@@ -2024,9 +2026,9 @@ export const androidApi = {
     chaoxingAutoLoginTripped = results[1].status === 'rejected'
     emitSession({ loggedIn: false, verified: true, checkedAt: new Date().toISOString() })
     return results.every((result) => result.status === 'fulfilled' && result.value !== false)
-  })),
+  }), 'high'),
   clearChaoxing: () => withEngine(async () => {
-    chaoxingCacheVersion += 1
+    resetChaoxingRequests()
     const results = await Promise.allSettled([
       clearSavedChaoxingCred(),
       browser.clearCookiesForHosts({ hosts: CHAOXING_HOSTS }).then(({ ok }) => ok)
@@ -2043,7 +2045,7 @@ export const androidApi = {
     resetChaoxingAutoLogin()
     chaoxingAutoLoginTripped = results[0].status === 'rejected'
     return results.every((result) => result.status === 'fulfilled' && result.value !== false)
-  }),
+  }, 'high'),
 
   /* 教务凭据：保存后登录时自动填（学校登录链要过两道 CAS） */
   credStatus: () => withEngine(async () => {

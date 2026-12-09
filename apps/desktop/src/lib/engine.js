@@ -1,4 +1,4 @@
-const { BrowserWindow } = require('electron')
+const { BrowserWindow, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -81,15 +81,33 @@ class Engine {
 
   async load(url, timeoutMs = 45000) {
     const win = await this.ensureWindow(false)
+    let timer
     try {
       await Promise.race([
         win.loadURL(url, { userAgent: UA }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs))
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), timeoutMs) })
       ])
     } catch (err) {
       return 'load-error:' + (err && err.message ? err.message : String(err))
+    } finally {
+      clearTimeout(timer)
     }
     return win.webContents.getURL()
+  }
+
+  async requestClassroom(url, token) {
+    const target = new URL(url)
+    if (target.origin !== 'https://idle-classroom.haust.edu.cn' || target.username || target.password ||
+        !target.pathname.startsWith('/api/idleclassroom/')) {
+      throw new Error('Unexpected classroom endpoint')
+    }
+    const response = await session.fromPartition(this.partition).fetch(target.href, {
+      credentials: 'include',
+      redirect: 'manual',
+      headers: { 'X-Id-Token': token, Accept: 'application/json', 'User-Agent': UA },
+      signal: AbortSignal.timeout(10000)
+    })
+    return { status: response.status, text: await response.text(), location: response.headers.get('location') || '' }
   }
 
   async run(code) {

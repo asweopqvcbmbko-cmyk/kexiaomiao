@@ -152,6 +152,8 @@ export function createDormElectricityService(
   client: DormHttpClient
 ): DormElectricityService {
   let csrfToken = ''
+  let version = 0
+  const inFlight = new Map<string, Promise<{ res: DormHttpResponse; authFailed: boolean }>>()
 
   function readStored(raw: string | null) {
     try {
@@ -171,6 +173,7 @@ export function createDormElectricityService(
     if (res.error === 'network' || res.error === 'timeout' || res.status === 0 || res.status >= 500) {
       return { ok: false, authFailed: false, status: res.status || 503 }
     }
+    if (res.status < 200 || res.status >= 300) return { ok: false, authFailed: false, status: res.status }
     if (typeof parsed === 'string' && parsed.trim()) return { ok: true, token: parsed.trim() }
     if (typeof res.data === 'string') {
       const stripped = res.data.trim().replace(/^"+|"+$/g, '')
@@ -179,11 +182,20 @@ export function createDormElectricityService(
     return { ok: false, authFailed: res.status === 401 || res.status === 403, status: res.status || 500 }
   }
 
-  async function postAuthed(url: string, body: unknown): Promise<{ res: DormHttpResponse; authFailed: boolean }> {
+  function postAuthed(url: string, body: unknown): Promise<{ res: DormHttpResponse; authFailed: boolean }> {
+    const key = JSON.stringify([url, body])
+    const pending = inFlight.get(key)
+    if (pending) return pending
+    const requestVersion = version
+    const checkSession = () => {
+      if (requestVersion !== version) throw new DOMException('宿舍电费会话已重置，请重试', 'AbortError')
+    }
     const execute = async () => {
+      checkSession()
       const runOnce = async () => {
         if (!csrfToken) {
           const tok = await fetchCsrfToken()
+          checkSession()
           if (!tok.ok) {
             return { res: { status: tok.status, data: '' }, authFailed: tok.authFailed }
           }
@@ -193,6 +205,7 @@ export function createDormElectricityService(
           Referer: CWPAY_APP_REFERER,
           'x-csrfToken': csrfToken
         })
+        checkSession()
         const parsed = decodeJson(res.data)
         if (isAuthBounce(res, parsed)) {
           csrfToken = ''
@@ -204,17 +217,24 @@ export function createDormElectricityService(
       let attempt = await runOnce()
       if (!attempt.authFailed) return attempt
       const ok = await client.ensureSession().catch(() => false)
+      checkSession()
       if (!ok) return attempt
       csrfToken = ''
       attempt = await runOnce()
       return attempt
     }
 
-    return client.runTransaction ? client.runTransaction(execute) : execute()
+    const run = client.runTransaction ? client.runTransaction(execute) : execute()
+    inFlight.set(key, run)
+    const clear = () => { if (inFlight.get(key) === run) inFlight.delete(key) }
+    void run.then(clear, clear)
+    return run
   }
 
   return {
     resetSession() {
+      version += 1
+      inFlight.clear()
       csrfToken = ''
     },
 

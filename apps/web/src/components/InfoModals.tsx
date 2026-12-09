@@ -1,6 +1,7 @@
 import { Icon } from '../icons'
 import { Modal } from './ui'
 import { bellTableLabel, periodTime, weekdayName, type ConflictGroup } from '../adapters'
+import { useGlassMode } from '../glass-mode'
 import type { Theme } from '../theme'
 
 /** 从 App.tsx 拆出的纯展示弹窗：只接 props，不碰全局状态 */
@@ -177,6 +178,7 @@ export function ThemeModal({
   onChange: (t: Theme) => void
   onClose: () => void
 }) {
+  const [glassMode, setGlassMode] = useGlassMode()
   return (
     <Modal title="外观与主题" onClose={onClose}>
       <p className="bodycopy">选择适合现在的色调，所有页面即时更新。</p>
@@ -193,6 +195,31 @@ export function ThemeModal({
             {name}
           </button>
         ))}
+      </div>
+      <p className="bodycopy" style={{ marginTop: 16 }}>
+        液态玻璃质感（低配或省电时可切换为轻量模式）
+      </p>
+      <div className="themechoices" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }} role="radiogroup" aria-label="液态玻璃质感">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={glassMode === 'refraction'}
+          className={`themechoice${glassMode === 'refraction' ? ' selected' : ''}`}
+          onClick={() => setGlassMode('refraction')}
+        >
+          <Icon name="sparkles" />
+          液态折射
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={glassMode === 'lite'}
+          className={`themechoice${glassMode === 'lite' ? ' selected' : ''}`}
+          onClick={() => setGlassMode('lite')}
+        >
+          <Icon name="bolt" />
+          轻量流畅
+        </button>
       </div>
       <p className="prototype">设置保存在本机。跟随系统会自动响应设备主题变化。</p>
     </Modal>

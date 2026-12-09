@@ -1,6 +1,7 @@
 node_modules/
 dist/
 out/
+promo/
 build/
 refs/
 *.log
@@ -11,6 +12,7 @@ refs/
 .gradle/
 mobile/android/local.properties
 mobile/android/keystore.properties
+**/keystore.properties
 .idea/
 *.iml
 *.apk

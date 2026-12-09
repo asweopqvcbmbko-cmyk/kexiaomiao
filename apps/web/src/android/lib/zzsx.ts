@@ -27,14 +27,12 @@ async function fetchRaw(rules, anchor, radius, opt = {}) {
   const limit = int(rules.limit) || 50
   const maxPages = int(rules.max_pages) || 10
   const reqOpt = {
-    timeoutMs: opt.timeoutMs || int(rules.timeout_ms) || 12000,
-    retries: opt.retries || int(rules.retries) || 3,
+    timeoutMs: opt.timeoutMs || Math.min(int(rules.timeout_ms) || 12000, 6500),
+    retries: opt.retries || Math.min(int(rules.retries) || 3, 2),
     headers: { Referer: REFERER }
   }
-  const rows = []
-  let count = 0
-  for (let page = 1; page <= maxPages; page++) {
-    const data = await postJson(
+  const fetchPage = async (page) => {
+    const data = await (opt.post || postJson)(
       API_URL,
       {
         longitude: anchor.lng,
@@ -46,13 +44,30 @@ async function fetchRaw(rules, anchor, radius, opt = {}) {
       },
       reqOpt
     )
-    if (int(data && data.code) !== 200) {
-      throw new Error('接口返回异常：' + JSON.stringify(data).slice(0, 200))
+    if (int(data?.code) !== 200 || !Array.isArray(data.data)) {
+      throw new Error('智惠充电接口返回的数据格式异常')
     }
-    const chunk = (data && data.data) || []
-    count = int(data && data.count)
-    rows.push(...chunk)
-    if (chunk.length < limit || rows.length >= count) break
+    return data
+  }
+
+  const first = await fetchPage(1)
+  const rows = [...first.data]
+  const count = int(first.count)
+  if (rows.length < limit) return { rows, count }
+  if (count >= rows.length) {
+    const lastPage = Math.min(maxPages, Math.ceil(count / limit))
+    for (let page = 2; page <= lastPage; page += 3) {
+      const pages = await Promise.all(Array.from(
+        { length: Math.min(3, lastPage - page + 1) }, (_, index) => fetchPage(page + index)
+      ))
+      for (const result of pages) rows.push(...result.data)
+    }
+  } else {
+    for (let page = 2; page <= maxPages; page++) {
+      const result = await fetchPage(page)
+      rows.push(...result.data)
+      if (result.data.length < limit) break
+    }
   }
   return { rows, count }
 }

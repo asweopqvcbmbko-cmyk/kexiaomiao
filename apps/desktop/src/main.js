@@ -369,6 +369,12 @@ function registerIpc() {
 
   ipcMain.handle('haust:clearCred', async () => {
     classrooms.resetClassroomCache()
+    store.clear()
+    try {
+      const ses = electronSession.fromPartition('persist:haust')
+      await ses.clearStorageData()
+      await ses.clearCache()
+    } catch (_) {}
     return credentials.clear()
   })
 
