@@ -1,0 +1,511 @@
+import { useMemo, useState } from 'react';
+import type { FC } from 'react';
+import {
+  Bell,
+  BookOpen,
+  Briefcase,
+  Check,
+  ChevronRight,
+  Download,
+  RefreshCw,
+  Sparkles,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import { checkLatestApkRelease } from '../api/updater';
+import type { AppReleaseInfo } from '../api/updater';
+import { SongSealLogo } from '../components/brand/SongSealLogo';
+import { BottomSheet } from '../components/hig/BottomSheet';
+import { InsetGroupedList, InsetGroupedRow } from '../components/hig/InsetGroupedList';
+import { SegmentedControl } from '../components/hig/SegmentedControl';
+import { formatBytes } from '../components/preview/DocumentPreviewSheet';
+import { openExternalUrl } from '../native/browser';
+import { requestNotificationPermission } from '../native/notifications';
+import type { AiNewsItem, CampusCatalog, JobItem, ResourceItem } from '../types/catalog';
+import type {
+  AccentColorKey,
+  FavoriteEntry,
+  FontFamilyKey,
+  TextSizeKey,
+  ThemeMode,
+  UserPreferences,
+} from '../types/settings';
+
+interface ProfilePageProps {
+  catalog: CampusCatalog;
+  prefs: UserPreferences;
+  onSetTheme: (theme: ThemeMode) => void;
+  onSetAccent: (accent: AccentColorKey) => void;
+  onSetFont: (font: FontFamilyKey) => void;
+  onSetTextSize: (size: TextSizeKey) => void;
+  onSetNotifications: (enabled: boolean) => void;
+  favorites: FavoriteEntry[];
+  onToggleFavorite: (id: string, type: 'resource' | 'job' | 'ai') => void;
+  onOpenResource: (item: ResourceItem) => void;
+  onOpenJob: (item: JobItem) => void;
+  onOpenAiNews: (item: AiNewsItem) => void;
+  syncing: boolean;
+  syncedAt: string | null;
+  etag: string | null;
+  cacheBytes: number;
+  syncStatusText: string;
+  onForceSync: () => Promise<void>;
+  onClearCache: () => void;
+}
+
+const ACCENT_OPTIONS: readonly { key: AccentColorKey; label: string; color: string }[] = [
+  { key: 'vermilion', label: '印泥朱红', color: '#C83E37' },
+  { key: 'blue', label: '系统蓝', color: '#007AFF' },
+  { key: 'celadon', label: '青瓷绿', color: '#248A6D' },
+  { key: 'amber', label: '暖琥珀', color: '#D97706' },
+  { key: 'violet', label: '烟霞紫', color: '#8944AB' },
+];
+
+export const ProfilePage: FC<ProfilePageProps> = ({
+  catalog,
+  prefs,
+  onSetTheme,
+  onSetAccent,
+  onSetFont,
+  onSetTextSize,
+  onSetNotifications,
+  favorites,
+  onToggleFavorite,
+  onOpenResource,
+  onOpenJob,
+  onOpenAiNews,
+  syncing,
+  syncedAt,
+  etag,
+  cacheBytes,
+  syncStatusText,
+  onForceSync,
+  onClearCache,
+}) => {
+  const [favoritesOpen, setFavoritesOpen] = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [releaseInfo, setReleaseInfo] = useState<AppReleaseInfo | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  const currentVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0';
+
+  const resolvedFavorites = useMemo(() => {
+    return favorites
+      .map((fav) => {
+        if (fav.type === 'resource') {
+          const item = catalog.resources.find((r) => r.id === fav.id);
+          return item ? { fav, title: item.title, sub: `${item.discipline} · ${item.course}`, item } : null;
+        }
+        if (fav.type === 'job') {
+          const item = catalog.jobs.find((j) => j.id === fav.id);
+          return item ? { fav, title: item.title, sub: `${item.tier} 级兼职 · ${item.salaryText}`, item } : null;
+        }
+        const item = catalog.aiNews.find((a) => a.id === fav.id);
+        return item ? { fav, title: item.title, sub: `AI 前沿 · ${item.category}`, item } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [favorites, catalog]);
+
+  const handleToggleNotify = async () => {
+    if (!prefs.notificationsEnabled) {
+      await requestNotificationPermission();
+      onSetNotifications(true);
+    } else {
+      onSetNotifications(false);
+    }
+  };
+
+  const handleForceSyncClick = async () => {
+    setActionFeedback(null);
+    await onForceSync();
+    setActionFeedback('已完成 Cloudflare R2 目录同步');
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const info = await checkLatestApkRelease();
+      setReleaseInfo(info);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : '检查更新失败');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5 pb-28">
+      <header
+        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-3"
+        style={{ borderColor: 'var(--hig-separator)' }}
+      >
+        <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
+      </header>
+
+      {/* 品牌名片 */}
+      <section className="px-4">
+        <div
+          className="flex items-center gap-3.5 rounded-[16px] p-4"
+          style={{
+            backgroundColor: 'var(--hig-bg-card)',
+            boxShadow: 'var(--hig-shadow-card)',
+          }}
+        >
+          <SongSealLogo size={50} className="shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[18px] font-bold">河科汇</h2>
+              <span
+                className="tabular-nums rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                style={{
+                  backgroundColor: 'var(--hig-accent-soft)',
+                  color: 'var(--hig-accent)',
+                }}
+              >
+                v{currentVersion}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[12.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
+              知其所来，明其所往 · 纯本地离线优先
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 分组 1：本地收藏夹 */}
+      <InsetGroupedList header="本地收藏夹">
+        <InsetGroupedRow
+          showDivider={false}
+          icon={
+            <div
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-white"
+              style={{ backgroundColor: '#D97706' }}
+            >
+              <Star className="h-4 w-4" fill="currentColor" />
+            </div>
+          }
+          title="我的星标收藏"
+          subtitle="无需登录，资料、兼职与 AI 资讯均保存在本机"
+          trailing={
+            <div className="flex items-center gap-1.5">
+              <span className="tabular-nums text-[14px]" style={{ color: 'var(--hig-text-secondary)' }}>
+                {resolvedFavorites.length}
+              </span>
+              <ChevronRight className="h-4 w-4" style={{ color: 'var(--hig-text-tertiary)' }} />
+            </div>
+          }
+          onClick={() => setFavoritesOpen(true)}
+        />
+      </InsetGroupedList>
+
+      {/* 分组 2：Apple HIG 外观与阅读设置 */}
+      <InsetGroupedList header="Apple HIG 外观与阅读设置">
+        <div className="space-y-4 p-4">
+          {/* 主题模式 */}
+          <div>
+            <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
+              外观主题
+            </div>
+            <SegmentedControl<ThemeMode>
+              options={[
+                { value: 'system', label: '跟随系统' },
+                { value: 'light', label: '浅色' },
+                { value: 'dark', label: '深色' },
+              ]}
+              value={prefs.theme}
+              onChange={onSetTheme}
+            />
+          </div>
+
+          {/* 5 种强调色 */}
+          <div>
+            <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
+              强调色
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              {ACCENT_OPTIONS.map((opt) => {
+                const selected = prefs.accent === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => onSetAccent(opt.key)}
+                    className="flex flex-1 flex-col items-center gap-1.5 rounded-xl py-2 transition-colors"
+                    style={{
+                      backgroundColor: selected ? 'var(--hig-fill-pill)' : 'transparent',
+                    }}
+                  >
+                    <span
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-white shadow-sm"
+                      style={{ backgroundColor: opt.color }}
+                    >
+                      {selected && <Check className="h-4 w-4" />}
+                    </span>
+                    <span className="text-[11px]" style={{ color: 'var(--hig-text-secondary)' }}>
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3 套字体 */}
+          <div>
+            <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
+              阅读字体
+            </div>
+            <SegmentedControl<FontFamilyKey>
+              options={[
+                { value: 'system', label: '系统黑体' },
+                { value: 'song', label: '宋韵衬线' },
+                { value: 'mono', label: '等宽字体' },
+              ]}
+              value={prefs.font}
+              onChange={onSetFont}
+            />
+          </div>
+
+          {/* 3 档字号 */}
+          <div>
+            <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
+              阅读字号
+            </div>
+            <SegmentedControl<TextSizeKey>
+              options={[
+                { value: 'compact', label: '紧凑' },
+                { value: 'standard', label: '标准' },
+                { value: 'comfortable', label: '舒适' },
+              ]}
+              value={prefs.textSize}
+              onChange={onSetTextSize}
+            />
+          </div>
+        </div>
+      </InsetGroupedList>
+
+      {/* 分组 3：离线数据与通知 */}
+      <InsetGroupedList
+        header="离线缓存与同步"
+        footer={`当前状态：${actionFeedback ?? syncStatusText}${etag ? ` · ETag ${etag.slice(0, 10)}` : ''}`}
+      >
+        <InsetGroupedRow
+          icon={
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500 text-white">
+              <Bell className="h-4 w-4" />
+            </div>
+          }
+          title="新公告与新资料本地通知"
+          subtitle={prefs.notificationsEnabled ? '后台同步到新内容时推送通知' : '已关闭本地通知提醒'}
+          trailing={
+            <span
+              className="rounded-full px-2.5 py-1 text-[12px] font-semibold"
+              style={{
+                backgroundColor: prefs.notificationsEnabled
+                  ? 'var(--hig-accent-soft)'
+                  : 'var(--hig-fill-pill)',
+                color: prefs.notificationsEnabled
+                  ? 'var(--hig-accent)'
+                  : 'var(--hig-text-secondary)',
+              }}
+            >
+              {prefs.notificationsEnabled ? '已开启' : '已关闭'}
+            </span>
+          }
+          onClick={() => void handleToggleNotify()}
+        />
+
+        <InsetGroupedRow
+          icon={
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500 text-white">
+              <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+            </div>
+          }
+          title="手动强制同步 R2 目录"
+          subtitle={
+            <span className="tabular-nums">
+              {syncedAt ? `上次同步：${new Date(syncedAt).toLocaleString('zh-CN')}` : '尚未联网同步'}
+            </span>
+          }
+          trailing={
+            <ChevronRight className="h-4 w-4" style={{ color: 'var(--hig-text-tertiary)' }} />
+          }
+          onClick={() => void handleForceSyncClick()}
+        />
+
+        <InsetGroupedRow
+          showDivider={false}
+          icon={
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-neutral-500 text-white">
+              <Trash2 className="h-4 w-4" />
+            </div>
+          }
+          title="清除本地目录缓存"
+          subtitle={<span className="tabular-nums">当前目录缓存占用 {formatBytes(cacheBytes)}</span>}
+          danger
+          onClick={() => setClearConfirmOpen(true)}
+        />
+      </InsetGroupedList>
+
+      {/* 分组 4：应用更新 */}
+      <InsetGroupedList header="应用版本与自更新">
+        <InsetGroupedRow
+          showDivider={false}
+          icon={
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
+              <Download className="h-4 w-4" />
+            </div>
+          }
+          title={checkingUpdate ? '正在检查 GitHub Releases...' : '检查 APK 新版本'}
+          subtitle={
+            updateError
+              ? updateError
+              : releaseInfo
+                ? releaseInfo.hasUpdate
+                  ? `发现新版本 v${releaseInfo.latestVersion}，点击下载`
+                  : `已是最新版本 v${currentVersion}`
+                : '通过 GitHub Releases 检测并覆盖安装新版本'
+          }
+          trailing={
+            <span className="tabular-nums text-[13px]" style={{ color: 'var(--hig-text-secondary)' }}>
+              v{currentVersion}
+            </span>
+          }
+          onClick={() => void handleCheckUpdate()}
+        />
+      </InsetGroupedList>
+
+      {/* 收藏夹抽屉 */}
+      <BottomSheet
+        open={favoritesOpen}
+        onClose={() => setFavoritesOpen(false)}
+        title="我的本地收藏"
+        subtitle={`共 ${resolvedFavorites.length} 条本地收藏`}
+      >
+        {resolvedFavorites.length === 0 ? (
+          <div className="py-12 text-center text-[13.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
+            还没有收藏内容，可在「资料」或「发现」中点击星标保存。
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {resolvedFavorites.map(({ fav, title, sub, item }) => {
+              const Icon =
+                fav.type === 'resource' ? BookOpen : fav.type === 'job' ? Briefcase : Sparkles;
+              return (
+                <div
+                  key={`${fav.type}-${fav.id}`}
+                  className="flex items-center gap-3 rounded-2xl p-3"
+                  style={{ backgroundColor: 'var(--hig-fill-pill)' }}
+                >
+                  <Icon className="h-4 w-4 shrink-0" style={{ color: 'var(--hig-accent)' }} />
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 text-left"
+                    onClick={() => {
+                      setFavoritesOpen(false);
+                      if (fav.type === 'resource') onOpenResource(item as ResourceItem);
+                      else if (fav.type === 'job') onOpenJob(item as JobItem);
+                      else onOpenAiNews(item as AiNewsItem);
+                    }}
+                  >
+                    <div className="truncate text-[14px] font-medium">{title}</div>
+                    <div className="truncate text-[12px]" style={{ color: 'var(--hig-text-secondary)' }}>
+                      {sub}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(fav.id, fav.type)}
+                    className="p-1.5"
+                    style={{ color: 'var(--hig-accent)' }}
+                    aria-label="取消收藏"
+                  >
+                    <Star className="h-4 w-4" fill="currentColor" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* 清除缓存确认抽屉 */}
+      <BottomSheet
+        open={clearConfirmOpen}
+        onClose={() => setClearConfirmOpen(false)}
+        title="清除本地目录缓存"
+        subtitle="将删除已缓存的 catalog.json 与 ETag，并恢复为内置初始快照（不会删除您的收藏与 GPA 成绩）。"
+      >
+        <div className="flex gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => setClearConfirmOpen(false)}
+            className="flex-1 rounded-xl py-3 text-[14.5px] font-semibold"
+            style={{ backgroundColor: 'var(--hig-fill-pill)' }}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClearCache();
+              setClearConfirmOpen(false);
+              setActionFeedback('已清除本地缓存');
+            }}
+            className="flex-1 rounded-xl bg-red-500 py-3 text-[14.5px] font-semibold text-white"
+          >
+            确认清除
+          </button>
+        </div>
+      </BottomSheet>
+
+      {/* 更新结果抽屉 */}
+      <BottomSheet
+        open={Boolean(releaseInfo)}
+        onClose={() => setReleaseInfo(null)}
+        title={releaseInfo?.hasUpdate ? `发现新版本 v${releaseInfo.latestVersion}` : '版本检查'}
+        subtitle={releaseInfo ? `当前版本 v${releaseInfo.currentVersion}` : undefined}
+      >
+        {releaseInfo && (
+          <div className="space-y-4">
+            <div
+              className="whitespace-pre-wrap rounded-2xl p-3.5 text-[13.5px] leading-relaxed"
+              style={{
+                backgroundColor: 'var(--hig-fill-pill)',
+                color: 'var(--hig-text-primary)',
+              }}
+            >
+              {releaseInfo.releaseNotes}
+            </div>
+            {releaseInfo.hasUpdate && releaseInfo.apkDownloadUrl ? (
+              <button
+                type="button"
+                onClick={() => void openExternalUrl(releaseInfo.apkDownloadUrl!)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-[15px] font-semibold"
+                style={{
+                  backgroundColor: 'var(--hig-accent)',
+                  color: 'var(--hig-accent-contrast)',
+                }}
+              >
+                <Download className="h-4 w-4" />
+                在系统浏览器下载 APK 覆盖安装
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setReleaseInfo(null)}
+                className="w-full rounded-xl py-3 text-[14.5px] font-semibold"
+                style={{ backgroundColor: 'var(--hig-fill-pill)' }}
+              >
+                我知道了
+              </button>
+            )}
+          </div>
+        )}
+      </BottomSheet>
+    </div>
+  );
+};

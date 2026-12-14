@@ -1,0 +1,83 @@
+:root {
+  color-scheme: light;
+  --hig-bg-grouped: #f2f2f7;
+  --hig-bg-card: #ffffff;
+  --hig-bg-elevated: #ffffff;
+  --hig-bg-tertiary: #e5e5ea;
+  --hig-bg-glass: rgba(249, 249, 251, 0.82);
+  --hig-text-primary: #000000;
+  --hig-text-secondary: rgba(60, 60, 67, 0.68);
+  --hig-text-tertiary: rgba(60, 60, 67, 0.42);
+  --hig-separator: rgba(60, 60, 67, 0.16);
+  --hig-fill-press: rgba(120, 120, 128, 0.14);
+  --hig-fill-pill: rgba(120, 120, 128, 0.12);
+  --hig-segment-thumb: #ffffff;
+  --hig-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+
+  --hig-accent: #007aff;
+  --hig-accent-soft: rgba(0, 122, 255, 0.12);
+  --hig-accent-contrast: #ffffff;
+
+  --hig-font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'HarmonyOS Sans SC',
+    'Microsoft YaHei', sans-serif;
+  --hig-text-scale: 1;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --hig-bg-grouped: #000000;
+  --hig-bg-card: #1c1c1e;
+  --hig-bg-elevated: #2c2c2e;
+  --hig-bg-tertiary: #3a3a3c;
+  --hig-bg-glass: rgba(28, 28, 30, 0.84);
+  --hig-text-primary: #ffffff;
+  --hig-text-secondary: rgba(235, 235, 245, 0.68);
+  --hig-text-tertiary: rgba(235, 235, 245, 0.42);
+  --hig-separator: rgba(84, 84, 88, 0.52);
+  --hig-fill-press: rgba(120, 120, 128, 0.28);
+  --hig-fill-pill: rgba(120, 120, 128, 0.24);
+  --hig-segment-thumb: #3a3a3c;
+  --hig-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-accent='blue'] {
+  --hig-accent: #007aff;
+  --hig-accent-soft: rgba(0, 122, 255, 0.14);
+}
+:root[data-accent='vermilion'] {
+  --hig-accent: #c83e37;
+  --hig-accent-soft: rgba(200, 62, 55, 0.14);
+}
+:root[data-accent='celadon'] {
+  --hig-accent: #248a6d;
+  --hig-accent-soft: rgba(36, 138, 109, 0.14);
+}
+:root[data-accent='amber'] {
+  --hig-accent: #d97706;
+  --hig-accent-soft: rgba(217, 119, 6, 0.15);
+}
+:root[data-accent='violet'] {
+  --hig-accent: #8944ab;
+  --hig-accent-soft: rgba(137, 68, 171, 0.15);
+}
+
+:root[data-font='system'] {
+  --hig-font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'HarmonyOS Sans SC',
+    'Microsoft YaHei', sans-serif;
+}
+:root[data-font='song'] {
+  --hig-font-family: 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', 'STSong', 'SimSun', serif;
+}
+:root[data-font='mono'] {
+  --hig-font-family: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+:root[data-text-size='compact'] {
+  --hig-text-scale: 0.92;
+}
+:root[data-text-size='standard'] {
+  --hig-text-scale: 1;
+}
+:root[data-text-size='comfortable'] {
+  --hig-text-scale: 1.1;
+}

@@ -1,65 +1,48 @@
 @import "tailwindcss";
+@import "./styles/hig-tokens.css";
 
 @layer base {
-  :root {
-    --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
-
   html {
-    scroll-behavior: smooth;
+    font-family: var(--hig-font-family);
+    font-size: calc(16px * var(--hig-text-scale));
+    background-color: var(--hig-bg-grouped);
+    color: var(--hig-text-primary);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
   }
 
   body {
-    font-family: var(--font-sans);
-    -webkit-tap-highlight-color: transparent;
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
-  }
-
-  /* 防止 iOS 输入框聚焦时自动放大：移动端输入框字号不小于 16px */
-  @media (max-width: 767px) {
-    input,
-    select,
-    textarea {
-      font-size: 16px !important;
-    }
+    margin: 0;
+    background-color: var(--hig-bg-grouped);
+    color: var(--hig-text-primary);
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
   }
 }
 
-/* 底部安全区（iPhone 刘海屏 / 手势条） */
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom);
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
 }
 
-/* 隐藏横向滚动条但保留滚动能力（移动端标签栏） */
+.hig-glass {
+  background-color: var(--hig-bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+
+.safe-top-pad {
+  padding-top: max(env(safe-area-inset-top), 12px);
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-fade-in {
-  animation: fadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-fade-in {
-    animation: none;
-  }
-  html {
-    scroll-behavior: auto;
-  }
+.safe-bottom-pad {
+  padding-bottom: max(env(safe-area-inset-bottom), 10px);
 }
