@@ -8,6 +8,7 @@ export const OTA_MANIFEST_URL = 'https://files.luoyangcampus.cn/ota/latest.json'
 export interface OtaManifest {
   version: string;
   url: string;
+  checksum?: string;
   notes?: string;
   publishedAt?: string;
 }
@@ -92,6 +93,7 @@ export async function checkAndApplyOtaUpdate(options?: {
     const downloaded = await CapacitorUpdater.download({
       url: manifest.url,
       version: manifest.version,
+      checksum: manifest.checksum,
     });
 
     const notes = manifest.notes || `界面与功能已更新至 v${manifest.version}`;
