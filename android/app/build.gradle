@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "cn.luoyangcampus.hekehui"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -27,6 +27,7 @@ android {
             def ksFile = file("release.keystore")
             if (ksFile.exists()) {
                 storeFile ksFile
+                storeType "PKCS12"
                 storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword System.getenv("ANDROID_KEY_PASSWORD")

@@ -21,6 +21,7 @@ import { SegmentedControl } from '../components/hig/SegmentedControl';
 import { formatBytes } from '../components/preview/DocumentPreviewSheet';
 import { openExternalUrl } from '../native/browser';
 import { requestNotificationPermission } from '../native/notifications';
+import { checkAndApplyOtaUpdate } from '../native/otaUpdater';
 import type { AiNewsItem, CampusCatalog, JobItem, ResourceItem } from '../types/catalog';
 import type {
   AccentColorKey,
@@ -85,6 +86,8 @@ export const ProfilePage: FC<ProfilePageProps> = ({
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [checkingOta, setCheckingOta] = useState(false);
+  const [otaMessage, setOtaMessage] = useState<string | null>(null);
   const [releaseInfo, setReleaseInfo] = useState<AppReleaseInfo | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
@@ -123,6 +126,17 @@ export const ProfilePage: FC<ProfilePageProps> = ({
     setActionFeedback('已完成 Cloudflare R2 目录同步');
   };
 
+  const handleCheckOta = async () => {
+    setCheckingOta(true);
+    setOtaMessage(null);
+    try {
+      const res = await checkAndApplyOtaUpdate({ applyImmediately: true });
+      setOtaMessage(res.message);
+    } finally {
+      setCheckingOta(false);
+    }
+  };
+
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     setUpdateError(null);
@@ -137,10 +151,13 @@ export const ProfilePage: FC<ProfilePageProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 pb-28 md:pb-12">
+    <div className="mx-auto max-w-3xl space-y-5 pt-3.5 pb-28 md:pt-0 md:pb-12">
       <header
-        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-3 md:static md:rounded-[18px] md:border md:bg-transparent md:pt-4 md:backdrop-blur-none"
-        style={{ borderColor: 'var(--hig-separator)' }}
+        className="mx-4 rounded-[20px] border-[0.5px] px-4 py-3.5 md:mx-0"
+        style={{
+          borderColor: 'var(--hig-separator)',
+          backgroundColor: 'var(--hig-bg-card)',
+        }}
       >
         <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
       </header>
@@ -351,7 +368,24 @@ export const ProfilePage: FC<ProfilePageProps> = ({
       </InsetGroupedList>
 
       {/* 分组 4：应用更新 */}
-      <InsetGroupedList header="应用版本与自更新">
+      <InsetGroupedList
+        header="应用版本与内置热更新"
+        footer="界面与功能迭代优先通过 Cloudflare R2 内置热更新完成，无需卸载或重装 APK；仅底层原生能力升级时才需更新 APK。"
+      >
+        <InsetGroupedRow
+          icon={
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500 text-white">
+              <Sparkles className={`h-4 w-4 ${checkingOta ? 'animate-pulse' : ''}`} />
+            </div>
+          }
+          title={checkingOta ? '正在检查内置热更新...' : '检查内置热更新（免重装 APK）'}
+          subtitle={otaMessage ?? '直接拉取最新界面与功能包，应用内静默生效'}
+          trailing={
+            <ChevronRight className="h-4 w-4" style={{ color: 'var(--hig-text-tertiary)' }} />
+          }
+          onClick={() => void handleCheckOta()}
+        />
+
         <InsetGroupedRow
           showDivider={false}
           icon={
@@ -359,7 +393,7 @@ export const ProfilePage: FC<ProfilePageProps> = ({
               <Download className="h-4 w-4" />
             </div>
           }
-          title={checkingUpdate ? '正在检查 GitHub Releases...' : '检查 APK 新版本'}
+          title={checkingUpdate ? '正在检查 GitHub Releases...' : '检查 APK 底层外壳更新'}
           subtitle={
             updateError
               ? updateError

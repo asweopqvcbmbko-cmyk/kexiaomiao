@@ -7,6 +7,7 @@ import {
 } from '../api/catalogClient';
 import type { CatalogSyncOutcome } from '../api/catalogClient';
 import { notifyCatalogDiff } from '../native/notifications';
+import { checkAndApplyOtaUpdate, markOtaBundleReady } from '../native/otaUpdater';
 import { hideSplashGracefully } from '../native/splash';
 import { registerNativeLifecycle } from '../native/lifecycle';
 import type { CampusCatalog, UnifiedFeedEntry } from '../types/catalog';
@@ -55,10 +56,12 @@ export function useAppStore(notificationsEnabled: boolean) {
     [notificationsEnabled],
   );
 
-  // 首屏缓存渲染完成后平滑淡出启动屏，并静默执行一次 ETag 同步
+  // 首屏缓存渲染完成后平滑淡出启动屏，标记热更新包就绪，并静默执行 ETag 同步与 OTA 检查
   useEffect(() => {
+    void markOtaBundleReady();
     void hideSplashGracefully();
     void performSync({ force: false });
+    void checkAndApplyOtaUpdate({ applyImmediately: false });
   }, [performSync]);
 
   // 监听原生切回前台与物理返回键

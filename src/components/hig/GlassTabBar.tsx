@@ -29,7 +29,58 @@ export const GlassTabBar: FC<GlassTabBarProps> = ({
 }) => {
   return (
     <>
-      {/* 平板 & 桌面端（>= 768px）：顶部毛玻璃导航栏 */}
+      {/* 手机端（< 768px）：极简品牌顶栏（左 Logo+河科汇，右 主题切换 + 同步图标按钮） */}
+      <header
+        className="hig-glass sticky top-0 z-40 border-b-[0.5px] safe-top-pad md:hidden"
+        style={{ borderColor: 'var(--hig-separator)' }}
+      >
+        <div className="flex items-center justify-between px-4 pb-2.5">
+          <button
+            type="button"
+            onClick={() => onChange('home')}
+            className="flex items-center gap-2.5 text-left"
+          >
+            <SongSealLogo size={36} className="shrink-0" />
+            <span className="text-[18px] font-bold tracking-tight">河科汇</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] transition-opacity active:opacity-70"
+              style={{
+                borderColor: 'var(--hig-separator)',
+                backgroundColor: 'var(--hig-bg-card)',
+                color: resolvedTheme === 'dark' ? '#F59E0B' : 'var(--hig-text-secondary)',
+              }}
+              aria-label="切换浅色或深色主题"
+            >
+              {resolvedTheme === 'dark' ? (
+                <Sun className="h-[18px] w-[18px]" />
+              ) : (
+                <Moon className="h-[18px] w-[18px]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onManualSync}
+              disabled={syncing}
+              className="flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] transition-opacity active:opacity-70"
+              style={{
+                borderColor: 'var(--hig-separator)',
+                backgroundColor: 'var(--hig-bg-card)',
+                color: 'var(--hig-text-secondary)',
+              }}
+              aria-label="同步目录"
+            >
+              <RefreshCw className={`h-[17px] w-[17px] ${syncing ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* 平板 & 桌面端（>= 768px）：顶部毛玻璃居中胶囊导航栏 */}
       <header
         className="hig-glass sticky top-0 z-40 hidden border-b-[0.5px] md:block"
         style={{ borderColor: 'var(--hig-separator)' }}
@@ -49,7 +100,6 @@ export const GlassTabBar: FC<GlassTabBarProps> = ({
             </div>
           </button>
 
-          {/* 中间胶囊导航组 */}
           <nav
             className="flex items-center gap-1 rounded-full p-1"
             style={{ backgroundColor: 'var(--hig-fill-pill)' }}
@@ -75,7 +125,6 @@ export const GlassTabBar: FC<GlassTabBarProps> = ({
             })}
           </nav>
 
-          {/* 右侧快捷操作 */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -83,10 +132,9 @@ export const GlassTabBar: FC<GlassTabBarProps> = ({
               className="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:opacity-80"
               style={{
                 backgroundColor: 'var(--hig-fill-pill)',
-                color: 'var(--hig-text-secondary)',
+                color: resolvedTheme === 'dark' ? '#F59E0B' : 'var(--hig-text-secondary)',
               }}
               aria-label="切换浅色或深色主题"
-              title={resolvedTheme === 'dark' ? '切换浅色' : '切换深色'}
             >
               {resolvedTheme === 'dark' ? (
                 <Sun className="h-4 w-4" />
@@ -108,7 +156,7 @@ export const GlassTabBar: FC<GlassTabBarProps> = ({
         </div>
       </header>
 
-      {/* 手机端（< 768px）：底部 Apple HIG 毛玻璃 4 Tab 栏 */}
+      {/* 手机端（< 768px）：底部毛玻璃 4 Tab 栏（选中带胶囊光晕） */}
       <nav
         className="hig-glass fixed right-0 bottom-0 left-0 z-40 border-t-[0.5px] safe-bottom-pad md:hidden"
         style={{ borderColor: 'var(--hig-separator)' }}
@@ -122,13 +170,20 @@ export const GlassTabBar: FC<GlassTabBarProps> = ({
                 key={key}
                 type="button"
                 onClick={() => onChange(key)}
-                className="flex flex-col items-center justify-center gap-0.5 py-1 transition-transform active:scale-95"
+                className="flex flex-col items-center justify-center gap-0.5 py-0.5 transition-transform active:scale-95"
                 style={{
                   color: isActive ? 'var(--hig-accent)' : 'var(--hig-text-secondary)',
                 }}
                 aria-current={isActive ? 'page' : undefined}
               >
-                <Icon className="h-[22px] w-[22px]" strokeWidth={isActive ? 2.2 : 1.75} />
+                <span
+                  className="flex items-center justify-center rounded-full px-4 py-1 transition-colors"
+                  style={{
+                    backgroundColor: isActive ? 'var(--hig-accent-soft)' : 'transparent',
+                  }}
+                >
+                  <Icon className="h-[20px] w-[20px]" strokeWidth={isActive ? 2.2 : 1.75} />
+                </span>
                 <span className="text-[10.5px] font-medium tracking-tight">{label}</span>
               </button>
             );

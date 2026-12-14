@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 import {
+  Bookmark,
   Calculator,
+  CheckCircle2,
   ChevronRight,
   Plus,
   RotateCcw,
@@ -10,7 +12,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { InsetGroupedList, InsetGroupedRow } from '../components/hig/InsetGroupedList';
+import { InsetGroupedList } from '../components/hig/InsetGroupedList';
 import { SegmentedControl } from '../components/hig/SegmentedControl';
 import { mapScoreToPoint } from '../store/useGpaStore';
 import type { AiCategory, AiNewsItem, JobItem, JobTier } from '../types/catalog';
@@ -119,10 +121,13 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
   };
 
   return (
-    <div className="space-y-4 pb-28 md:pb-12">
+    <div className="space-y-4 pt-3.5 pb-28 md:pt-0 md:pb-12">
       <header
-        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-3 md:static md:rounded-[18px] md:border md:bg-transparent md:pt-4 md:backdrop-blur-none"
-        style={{ borderColor: 'var(--hig-separator)' }}
+        className="mx-4 rounded-[20px] border-[0.5px] px-4 py-3.5 md:mx-0"
+        style={{
+          borderColor: 'var(--hig-separator)',
+          backgroundColor: 'var(--hig-bg-card)',
+        }}
       >
         <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
           <h1 className="text-[22px] font-bold tracking-tight">发现</h1>
@@ -303,49 +308,104 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
             })}
           </div>
 
-          <InsetGroupedList header={`AI 前沿资讯（${filteredAi.length}）`}>
-            {filteredAi.map((item, idx) => {
+          <div className="grid grid-cols-1 gap-3 px-4 md:grid-cols-2 md:px-0 lg:grid-cols-3">
+            {filteredAi.map((item) => {
               const fav = isFavorited(item.id);
               return (
-                <InsetGroupedRow
+                <div
                   key={item.id}
-                  showDivider={idx < filteredAi.length - 1}
-                  icon={
-                    <div
-                      className="flex h-9 w-9 items-center justify-center rounded-xl text-white"
-                      style={{ backgroundColor: '#8944AB' }}
-                    >
-                      <Sparkles className="h-4 w-4" />
-                    </div>
-                  }
-                  title={item.title}
-                  subtitle={
-                    <div className="space-y-1">
-                      <p className="line-clamp-2">{item.summary}</p>
-                      <div className="tabular-nums text-[11.5px]" style={{ color: 'var(--hig-text-tertiary)' }}>
-                        {item.category} · {item.sourceName} · {item.publishedAt}
+                  className="flex flex-col justify-between rounded-[20px] border-[0.5px] p-4 transition-transform active:scale-[0.99]"
+                  style={{
+                    backgroundColor: 'var(--hig-bg-card)',
+                    borderColor: 'var(--hig-separator)',
+                    boxShadow: 'var(--hig-shadow-card)',
+                  }}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                          style={{
+                            backgroundColor: 'rgba(139, 92, 246, 0.16)',
+                            color: '#A78BFA',
+                          }}
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          {item.category}
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                          style={{
+                            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                            color: '#10B981',
+                          }}
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          已核实
+                        </span>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => onToggleFavorite(item.id, 'ai')}
+                        className="p-1"
+                        style={{ color: fav ? 'var(--hig-accent)' : 'var(--hig-text-tertiary)' }}
+                        aria-label={fav ? '取消收藏' : '收藏资讯'}
+                      >
+                        <Bookmark className="h-4 w-4" fill={fav ? 'currentColor' : 'none'} />
+                      </button>
                     </div>
-                  }
-                  trailing={
+
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleFavorite(item.id, 'ai');
-                      }}
-                      className="flex h-8 w-8 items-center justify-center rounded-full"
-                      style={{ color: fav ? 'var(--hig-accent)' : 'var(--hig-text-tertiary)' }}
-                      aria-label={fav ? '取消收藏' : '收藏资讯'}
+                      onClick={() => onOpenAiNews(item)}
+                      className="mt-2.5 w-full text-left"
                     >
-                      <Star className="h-[18px] w-[18px]" fill={fav ? 'currentColor' : 'none'} />
+                      <h3 className="text-[16px] font-bold leading-snug line-clamp-2">
+                        {item.title}
+                      </h3>
+                      <p
+                        className="mt-1.5 text-[12.5px] leading-relaxed line-clamp-2"
+                        style={{ color: 'var(--hig-text-secondary)' }}
+                      >
+                        {item.summary}
+                      </p>
+                      {item.keyPoints[0] && (
+                        <div
+                          className="mt-2.5 rounded-xl px-3 py-2 text-[12px] leading-snug line-clamp-2"
+                          style={{
+                            backgroundColor: 'rgba(139, 92, 246, 0.11)',
+                            color: 'var(--hig-text-primary)',
+                          }}
+                        >
+                          {item.keyPoints[0]}
+                        </div>
+                      )}
+                      {item.keyPoints[1] && (
+                        <div
+                          className="mt-1.5 rounded-xl px-3 py-1.5 text-[11.5px] leading-snug line-clamp-1"
+                          style={{
+                            backgroundColor: 'var(--hig-fill-pill)',
+                            color: 'var(--hig-text-secondary)',
+                          }}
+                        >
+                          {item.keyPoints[1]}
+                        </div>
+                      )}
                     </button>
-                  }
-                  onClick={() => onOpenAiNews(item)}
-                />
+                  </div>
+
+                  <div
+                    className="tabular-nums mt-3 flex items-center justify-between pt-2 text-[11.5px]"
+                    style={{ color: 'var(--hig-text-tertiary)' }}
+                  >
+                    <span>{item.sourceName}</span>
+                    <span>{item.publishedAt}</span>
+                  </div>
+                </div>
               );
             })}
-          </InsetGroupedList>
+          </div>
         </div>
       )}
 

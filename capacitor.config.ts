@@ -18,6 +18,9 @@ const config: CapacitorConfig = {
       smallIcon: 'ic_stat_hekehui',
       iconColor: '#C83E37',
     },
+    CapacitorUpdater: {
+      autoUpdate: false,
+    },
   },
 };
 

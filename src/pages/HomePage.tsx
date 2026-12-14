@@ -2,19 +2,19 @@ import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 import {
   ArrowRight,
-  Bell,
+  Bookmark,
   BookOpen,
   Calculator,
+  CheckCircle2,
   ChevronRight,
   FileText,
   Flame,
-  RefreshCw,
+  Megaphone,
   Search,
   Sparkles,
   Star,
   X,
 } from 'lucide-react';
-import { SongSealLogo } from '../components/brand/SongSealLogo';
 import { formatBytes } from '../components/preview/DocumentPreviewSheet';
 import type {
   AiNewsItem,
@@ -45,24 +45,24 @@ interface HomePageProps {
 
 const FEED_FILTERS: readonly { key: 'all' | FeedItemType; label: string }[] = [
   { key: 'all', label: '全部' },
-  { key: 'announcement', label: '公告' },
   { key: 'resource', label: '资料' },
+  { key: 'ai', label: 'AI' },
   { key: 'job', label: '兼职' },
-  { key: 'ai', label: 'AI 前沿' },
+  { key: 'announcement', label: '公告' },
 ];
 
 const HOT_KEYWORDS: readonly string[] = [
   '高等数学',
+  'AI工具',
   '数据结构',
   '大学物理',
   '四六级',
   '寒假',
-  'AI',
 ];
 
 const TYPE_STYLE: Record<FeedItemType, { label: string; dotColor: string }> = {
   announcement: { label: '校园公告', dotColor: '#C83E37' },
-  resource: { label: '学习资料', dotColor: '#007AFF' },
+  resource: { label: '学习资料', dotColor: '#2563EB' },
   job: { label: '兼职认证', dotColor: '#248A6D' },
   ai: { label: 'AI 前沿', dotColor: '#8944AB' },
 };
@@ -84,11 +84,8 @@ function formatTodayLabel(): string {
 export const HomePage: FC<HomePageProps> = ({
   catalog,
   unifiedFeed,
-  syncing,
-  syncStatusText,
   isFavorited,
   onToggleFavorite,
-  onManualSync,
   onOpenAnnouncement,
   onOpenResource,
   onOpenJob,
@@ -148,61 +145,29 @@ export const HomePage: FC<HomePageProps> = ({
   const latestResources = catalog.resources.slice(0, 6);
 
   return (
-    <div className="space-y-5 pb-28 md:pb-12">
-      {/* 手机端专属品牌顶栏（平板/桌面端由顶部导航栏承载） */}
-      <header
-        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-2.5 md:hidden"
-        style={{ borderColor: 'var(--hig-separator)' }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <SongSealLogo size={38} className="shrink-0" />
-            <div className="min-w-0">
-              <h1 className="text-[18px] font-bold tracking-tight leading-tight">河科汇</h1>
-              <p className="text-[11.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
-                知其所来，明其所往
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onManualSync}
-            disabled={syncing}
-            className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium"
-            style={{
-              backgroundColor: 'var(--hig-fill-pill)',
-              color: 'var(--hig-text-secondary)',
-            }}
-            title={syncStatusText}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            <span>{syncing ? '同步中' : '同步目录'}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Hero 搜索横幅卡片（三端通栏大气容器） */}
+    <div className="space-y-4 pt-3.5 pb-28 md:space-y-5 md:pt-0 md:pb-12">
+      {/* Hero 搜索横幅卡片（手机紧凑圆角卡片 + 桌面宽画布） */}
       <section className="px-4 md:px-0">
         <div
-          className="rounded-[20px] p-5 md:p-7"
+          className="rounded-[22px] border-[0.5px] p-5 md:p-7"
           style={{
             backgroundColor: 'var(--hig-bg-card)',
+            borderColor: 'var(--hig-separator)',
             boxShadow: 'var(--hig-shadow-card)',
           }}
         >
           <div className="tabular-nums text-[12px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
             {todayLabel}
           </div>
-          <h2
+          <h1
             className="mt-1.5 text-[24px] font-bold tracking-wide md:text-[30px]"
             style={{ fontFamily: "'Noto Serif SC', 'Songti SC', serif" }}
           >
             知其所来，明其所往
-          </h2>
+          </h1>
 
-          {/* 搜索框 + 快捷入口按钮 */}
-          <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          {/* 搜索框（手机端纯搜索框，平板/桌面端右侧并排入口按钮） */}
+          <div className="mt-4 flex items-center gap-2.5">
             <div
               className="flex flex-1 items-center gap-2.5 rounded-[14px] px-3.5 py-2.5"
               style={{ backgroundColor: 'var(--hig-fill-pill)' }}
@@ -212,7 +177,7 @@ export const HomePage: FC<HomePageProps> = ({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索课程资料、校内公告、兼职、AI 前沿..."
+                placeholder="搜索课程资料、AI 前沿"
                 className="w-full bg-transparent text-[14.5px] outline-none placeholder:text-[var(--hig-text-tertiary)]"
                 style={{ color: 'var(--hig-text-primary)' }}
               />
@@ -235,7 +200,7 @@ export const HomePage: FC<HomePageProps> = ({
             <button
               type="button"
               onClick={onNavigateResources}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-5 py-2.5 text-[14px] font-semibold text-white transition-opacity active:opacity-80"
+              className="hidden shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-5 py-2.5 text-[14px] font-semibold text-white transition-opacity active:opacity-80 sm:inline-flex"
               style={{ backgroundColor: 'var(--hig-accent)' }}
             >
               <span>浏览资料库</span>
@@ -243,9 +208,9 @@ export const HomePage: FC<HomePageProps> = ({
             </button>
           </div>
 
-          {/* 热门检索词胶囊 */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
-            <span className="text-[12px]" style={{ color: 'var(--hig-text-tertiary)' }}>
+          {/* 热门检索词：单行横向滚动胶囊 */}
+          <div className="no-scrollbar mt-3.5 flex flex-nowrap items-center gap-2 overflow-x-auto">
+            <span className="shrink-0 text-[12px]" style={{ color: 'var(--hig-text-tertiary)' }}>
               热门：
             </span>
             {HOT_KEYWORDS.map((kw) => (
@@ -253,7 +218,7 @@ export const HomePage: FC<HomePageProps> = ({
                 key={kw}
                 type="button"
                 onClick={() => setQuery(kw)}
-                className="rounded-full px-3 py-1 text-[12px] font-medium transition-opacity hover:opacity-80"
+                className="shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition-opacity hover:opacity-80"
                 style={{
                   backgroundColor: 'var(--hig-fill-pill)',
                   color: 'var(--hig-text-secondary)',
@@ -269,49 +234,143 @@ export const HomePage: FC<HomePageProps> = ({
       {/* 未搜索时展示高亮公告条与本周精选 */}
       {!normalizedQuery && (
         <>
-          {/* 高亮置顶公告条 */}
+          {/* 高亮置顶公告条（对齐截图深蓝微光公告卡片） */}
           {topPinned && (
             <section className="px-4 md:px-0">
               <button
                 type="button"
                 onClick={() => onOpenAnnouncement(topPinned)}
-                className="flex w-full items-start gap-3.5 rounded-[18px] border-[0.5px] p-4 text-left transition-transform active:scale-[0.995]"
+                className="flex w-full items-start gap-3.5 rounded-[22px] border-[0.5px] p-4 text-left transition-transform active:scale-[0.995]"
                 style={{
-                  borderColor: 'var(--hig-accent)',
-                  backgroundColor: 'var(--hig-accent-soft)',
+                  borderColor: 'rgba(59, 130, 246, 0.35)',
+                  backgroundColor: 'rgba(37, 99, 235, 0.11)',
                 }}
               >
-                <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
-                  style={{ backgroundColor: 'var(--hig-accent)' }}
-                >
-                  <Bell className="h-5 w-5" />
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
+                  <Megaphone className="h-5 w-5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className="rounded-md px-2 py-0.5 text-[11px] font-bold text-white"
-                      style={{ backgroundColor: 'var(--hig-accent)' }}
-                    >
-                      置顶公告
+                    <span className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                      站主公告
                     </span>
-                    <span className="text-[14.5px] font-bold leading-snug">
+                    <span className="text-[15px] font-bold leading-snug">
                       {topPinned.title}
                     </span>
-                    <span className="tabular-nums text-[12px]" style={{ color: 'var(--hig-text-secondary)' }}>
-                      {topPinned.publishedAt} · {topPinned.department}
-                    </span>
                   </div>
-                  <p className="mt-1 text-[13px] leading-relaxed line-clamp-2" style={{ color: 'var(--hig-text-secondary)' }}>
+                  <div className="tabular-nums mt-1 text-[11.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
+                    {topPinned.publishedAt} · {topPinned.department}
+                  </div>
+                  <p className="mt-1.5 text-[13px] leading-relaxed line-clamp-2" style={{ color: 'var(--hig-text-primary)', opacity: 0.88 }}>
                     {topPinned.summary}
                   </p>
                 </div>
-                <ChevronRight className="mt-1 h-4 w-4 shrink-0" style={{ color: 'var(--hig-text-tertiary)' }} />
               </button>
             </section>
           )}
 
-          {/* 本周精选：手机横滑，平板/桌面 3 列网格 */}
+          {/* 最新动态紧凑列表 + GPA 计算器快捷入口 */}
+          <section className="px-4 md:px-0">
+            <div
+              className="overflow-hidden rounded-[22px] border-[0.5px]"
+              style={{
+                backgroundColor: 'var(--hig-bg-card)',
+                borderColor: 'var(--hig-separator)',
+                boxShadow: 'var(--hig-shadow-card)',
+              }}
+            >
+              <div
+                className="space-y-2.5 border-b-[0.5px] px-4 py-3.5 md:flex md:items-center md:justify-between md:space-y-0"
+                style={{ borderColor: 'var(--hig-separator)' }}
+              >
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex items-center gap-1.5 text-[15px] font-bold">
+                    <Flame className="h-4 w-4 text-rose-500" />
+                    <span>最新动态</span>
+                  </div>
+                  <div
+                    className="no-scrollbar flex items-center gap-0.5 overflow-x-auto rounded-xl p-0.5"
+                    style={{ backgroundColor: 'var(--hig-fill-pill)' }}
+                  >
+                    {FEED_FILTERS.map((f) => {
+                      const active = feedFilter === f.key;
+                      return (
+                        <button
+                          key={f.key}
+                          type="button"
+                          onClick={() => setFeedFilter(f.key)}
+                          className="shrink-0 rounded-[9px] px-2.5 py-1 text-[12px] font-medium transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--hig-segment-thumb)' : 'transparent',
+                            color: active ? 'var(--hig-text-primary)' : 'var(--hig-text-secondary)',
+                          }}
+                        >
+                          {f.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateDiscover('gpa')}
+                    className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium transition-opacity hover:opacity-80"
+                    style={{
+                      backgroundColor: 'var(--hig-fill-pill)',
+                      color: 'var(--hig-text-primary)',
+                    }}
+                  >
+                    <Calculator className="h-3.5 w-3.5" style={{ color: 'var(--hig-text-secondary)' }} />
+                    <span>GPA 计算器</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                {latestFeedSlice.map((entry, idx) => {
+                  const style = TYPE_STYLE[entry.type];
+                  return (
+                    <button
+                      key={`${entry.type}-${entry.id}`}
+                      type="button"
+                      onClick={() => openEntry(entry)}
+                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hig-fill-press)] active:bg-[var(--hig-fill-press)]"
+                      style={{
+                        borderBottom:
+                          idx < latestFeedSlice.length - 1
+                            ? '0.5px solid var(--hig-separator)'
+                            : 'none',
+                      }}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: style.dotColor }}
+                        />
+                        <span
+                          className="shrink-0 text-[12px] font-semibold"
+                          style={{ color: style.dotColor }}
+                        >
+                          {style.label}
+                        </span>
+                        <span className="truncate text-[14px] font-medium">
+                          {entry.title}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1 text-[12px]" style={{ color: 'var(--hig-text-tertiary)' }}>
+                        <span className="tabular-nums">{entry.publishedAt.slice(5)}</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* 本周精选：手机横滑，平板/桌面 3 列 */}
           <section className="space-y-2.5">
             <div className="flex items-baseline justify-between px-4 md:px-1">
               <h2 className="text-[17px] font-bold tracking-tight">本周精选</h2>
@@ -343,116 +402,8 @@ export const HomePage: FC<HomePageProps> = ({
               ))}
             </div>
           </section>
-        </>
-      )}
 
-      {/* 最新动态紧凑列表 + GPA 计算器快捷入口 */}
-      <section className="px-4 md:px-0">
-        <div
-          className="overflow-hidden rounded-[18px]"
-          style={{
-            backgroundColor: 'var(--hig-bg-card)',
-            boxShadow: 'var(--hig-shadow-card)',
-          }}
-        >
-          {/* 头部栏 */}
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] px-4 py-3"
-            style={{ borderColor: 'var(--hig-separator)' }}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 font-bold text-[15px]">
-                <Flame className="h-4 w-4" style={{ color: 'var(--hig-accent)' }} />
-                <span>{normalizedQuery ? `搜索结果（${filteredFeed.length}）` : '最新动态'}</span>
-              </div>
-              <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
-                {FEED_FILTERS.map((f) => {
-                  const active = feedFilter === f.key;
-                  return (
-                    <button
-                      key={f.key}
-                      type="button"
-                      onClick={() => setFeedFilter(f.key)}
-                      className="shrink-0 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors"
-                      style={{
-                        backgroundColor: active ? 'var(--hig-fill-pill)' : 'transparent',
-                        color: active ? 'var(--hig-text-primary)' : 'var(--hig-text-secondary)',
-                      }}
-                    >
-                      {f.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigateDiscover('gpa')}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--hig-fill-pill)',
-                color: 'var(--hig-text-primary)',
-              }}
-            >
-              <Calculator className="h-3.5 w-3.5" style={{ color: 'var(--hig-accent)' }} />
-              <span>GPA 计算器</span>
-            </button>
-          </div>
-
-          {/* 紧凑单行条目 */}
-          {latestFeedSlice.length === 0 ? (
-            <div className="py-10 text-center text-[13.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
-              没有找到匹配的校园动态，试试更换关键词或筛选条件。
-            </div>
-          ) : (
-            <div>
-              {latestFeedSlice.map((entry, idx) => {
-                const style = TYPE_STYLE[entry.type];
-                return (
-                  <button
-                    key={`${entry.type}-${entry.id}`}
-                    type="button"
-                    onClick={() => openEntry(entry)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--hig-fill-press)] active:bg-[var(--hig-fill-press)]"
-                    style={{
-                      borderBottom:
-                        idx < latestFeedSlice.length - 1
-                          ? '0.5px solid var(--hig-separator)'
-                          : 'none',
-                    }}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: style.dotColor }}
-                      />
-                      <span
-                        className="shrink-0 text-[12px] font-semibold"
-                        style={{ color: style.dotColor }}
-                      >
-                        {style.label}
-                      </span>
-                      <span className="truncate text-[14px] font-medium">
-                        {entry.title}
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5 text-[12px]" style={{ color: 'var(--hig-text-tertiary)' }}>
-                      <span className="tabular-nums">{entry.publishedAt.slice(5)}</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 未搜索时展示 AI 前沿精选 & 最新学习资料多端网格 */}
-      {!normalizedQuery && (
-        <>
-          {/* AI 前沿精选（手机 1 列 / 平板 2 列 / 桌面 3 列） */}
+          {/* AI 前沿精选（对齐图 2 卡片风格：分类徽标 + 已核实 + 要点高亮条） */}
           <section className="space-y-3 px-4 md:px-0">
             <div className="flex items-end justify-between">
               <div>
@@ -480,23 +431,37 @@ export const HomePage: FC<HomePageProps> = ({
                 return (
                   <div
                     key={item.id}
-                    className="flex flex-col justify-between rounded-[16px] p-4 transition-transform active:scale-[0.99]"
+                    className="flex flex-col justify-between rounded-[20px] border-[0.5px] p-4 transition-transform active:scale-[0.99]"
                     style={{
                       backgroundColor: 'var(--hig-bg-card)',
+                      borderColor: 'var(--hig-separator)',
                       boxShadow: 'var(--hig-shadow-card)',
                     }}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                          style={{
-                            backgroundColor: 'rgba(137, 68, 171, 0.14)',
-                            color: '#8944AB',
-                          }}
-                        >
-                          {item.category}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: 'rgba(139, 92, 246, 0.16)',
+                              color: '#A78BFA',
+                            }}
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            {item.category}
+                          </span>
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                            style={{
+                              backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                              color: '#10B981',
+                            }}
+                          >
+                            <CheckCircle2 className="h-3 w-3" />
+                            已核实
+                          </span>
+                        </div>
                         <button
                           type="button"
                           onClick={() => onToggleFavorite(item.id, 'ai')}
@@ -504,15 +469,16 @@ export const HomePage: FC<HomePageProps> = ({
                           style={{ color: fav ? 'var(--hig-accent)' : 'var(--hig-text-tertiary)' }}
                           aria-label="收藏 AI 资讯"
                         >
-                          <Star className="h-4 w-4" fill={fav ? 'currentColor' : 'none'} />
+                          <Bookmark className="h-4 w-4" fill={fav ? 'currentColor' : 'none'} />
                         </button>
                       </div>
+
                       <button
                         type="button"
                         onClick={() => onOpenAiNews(item)}
-                        className="mt-2 text-left"
+                        className="mt-2.5 w-full text-left"
                       >
-                        <h3 className="text-[15px] font-bold leading-snug line-clamp-2">
+                        <h3 className="text-[16px] font-bold leading-snug line-clamp-2">
                           {item.title}
                         </h3>
                         <p
@@ -521,14 +487,23 @@ export const HomePage: FC<HomePageProps> = ({
                         >
                           {item.summary}
                         </p>
+                        {item.keyPoints[0] && (
+                          <div
+                            className="mt-2.5 rounded-xl px-3 py-2 text-[12px] leading-snug line-clamp-2"
+                            style={{
+                              backgroundColor: 'rgba(139, 92, 246, 0.11)',
+                              color: 'var(--hig-text-primary)',
+                            }}
+                          >
+                            {item.keyPoints[0]}
+                          </div>
+                        )}
                       </button>
                     </div>
+
                     <div
-                      className="tabular-nums mt-3 flex items-center justify-between border-t-[0.5px] pt-2.5 text-[11.5px]"
-                      style={{
-                        borderColor: 'var(--hig-separator)',
-                        color: 'var(--hig-text-tertiary)',
-                      }}
+                      className="tabular-nums mt-3 flex items-center justify-between pt-2 text-[11.5px]"
+                      style={{ color: 'var(--hig-text-tertiary)' }}
                     >
                       <span>{item.sourceName}</span>
                       <span>{item.publishedAt}</span>
@@ -548,7 +523,7 @@ export const HomePage: FC<HomePageProps> = ({
                   <span>最新学习资料</span>
                 </div>
                 <p className="mt-0.5 text-[12px]" style={{ color: 'var(--hig-text-secondary)' }}>
-                  支持手机端在线分页预览与 R2 高速下载
+                  支持在线分页预览与 Cloudflare R2 高速下载
                 </p>
               </div>
               <button
@@ -567,9 +542,10 @@ export const HomePage: FC<HomePageProps> = ({
                 return (
                   <div
                     key={res.id}
-                    className="flex flex-col justify-between rounded-[16px] p-4 transition-transform active:scale-[0.99]"
+                    className="flex flex-col justify-between rounded-[18px] border-[0.5px] p-4 transition-transform active:scale-[0.99]"
                     style={{
                       backgroundColor: 'var(--hig-bg-card)',
+                      borderColor: 'var(--hig-separator)',
                       boxShadow: 'var(--hig-shadow-card)',
                     }}
                   >
@@ -613,7 +589,7 @@ export const HomePage: FC<HomePageProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenResource(res)}
-                        className="mt-2 text-left"
+                        className="mt-2 w-full text-left"
                       >
                         <h3 className="text-[15px] font-bold leading-snug line-clamp-2">
                           {res.title}
@@ -643,6 +619,69 @@ export const HomePage: FC<HomePageProps> = ({
             </div>
           </section>
         </>
+      )}
+
+      {/* 搜索激活时展示结果列表 */}
+      {normalizedQuery && (
+        <section className="px-4 md:px-0">
+          <div
+            className="overflow-hidden rounded-[20px] border-[0.5px]"
+            style={{
+              backgroundColor: 'var(--hig-bg-card)',
+              borderColor: 'var(--hig-separator)',
+            }}
+          >
+            <div
+              className="flex items-center justify-between border-b-[0.5px] px-4 py-3"
+              style={{ borderColor: 'var(--hig-separator)' }}
+            >
+              <span className="text-[14px] font-bold">搜索结果（{filteredFeed.length}）</span>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="text-[12.5px]"
+                style={{ color: 'var(--hig-accent)' }}
+              >
+                返回首页
+              </button>
+            </div>
+            {latestFeedSlice.length === 0 ? (
+              <div className="py-10 text-center text-[13.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
+                没有找到匹配的校园信息。
+              </div>
+            ) : (
+              latestFeedSlice.map((entry, idx) => {
+                const style = TYPE_STYLE[entry.type];
+                return (
+                  <button
+                    key={`${entry.type}-${entry.id}`}
+                    type="button"
+                    onClick={() => openEntry(entry)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left active:bg-[var(--hig-fill-press)]"
+                    style={{
+                      borderBottom:
+                        idx < latestFeedSlice.length - 1
+                          ? '0.5px solid var(--hig-separator)'
+                          : 'none',
+                    }}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: style.dotColor }}
+                      />
+                      <span className="shrink-0 text-[12px] font-semibold" style={{ color: style.dotColor }}>
+                        {style.label}
+                      </span>
+                      <span className="truncate text-[14px] font-medium">{entry.title}</span>
+                    </div>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--hig-text-tertiary)' }} />
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

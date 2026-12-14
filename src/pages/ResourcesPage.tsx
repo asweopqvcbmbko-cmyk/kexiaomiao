@@ -36,11 +36,12 @@ export const ResourcesPage: FC<ResourcesPageProps> = ({
   }, [resources, selectedDiscipline, query]);
 
   return (
-    <div className="space-y-4 pb-28 md:pb-12">
+    <div className="space-y-4 pt-3.5 pb-28 md:pt-0 md:pb-12">
       <header
-        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad pb-3 md:static md:rounded-[18px] md:border md:bg-transparent md:pt-4 md:backdrop-blur-none"
+        className="mx-4 rounded-[20px] border-[0.5px] py-3.5 md:mx-0"
         style={{
           borderColor: 'var(--hig-separator)',
+          backgroundColor: 'var(--hig-bg-card)',
         }}
       >
         <div className="flex items-baseline justify-between px-4">
