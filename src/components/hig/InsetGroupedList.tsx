@@ -24,9 +24,10 @@ export const InsetGroupedList: FC<InsetGroupedListProps> = ({
         </h3>
       )}
       <div
-        className="overflow-hidden rounded-[14px]"
+        className="overflow-hidden rounded-[22px] border-[0.5px]"
         style={{
           backgroundColor: 'var(--hig-bg-card)',
+          borderColor: 'var(--hig-separator)',
           boxShadow: 'var(--hig-shadow-card)',
         }}
       >

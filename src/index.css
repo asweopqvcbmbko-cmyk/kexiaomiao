@@ -17,6 +17,16 @@
     color: var(--hig-text-primary);
     overflow-x: hidden;
     overscroll-behavior-y: contain;
+    transition: background-color 0.28s var(--ease-spring), color 0.24s var(--ease-spring);
+  }
+
+  button {
+    transition:
+      transform 0.22s var(--ease-spring),
+      background-color 0.2s var(--ease-spring),
+      color 0.2s var(--ease-spring),
+      opacity 0.2s var(--ease-spring),
+      box-shadow 0.22s var(--ease-spring);
   }
 }
 
@@ -27,8 +37,72 @@
 
 .hig-glass {
   background-color: var(--hig-bg-glass);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(200%) blur(26px);
+  -webkit-backdrop-filter: saturate(200%) blur(26px);
+}
+
+/* ColorOS / iOS 页面切换弹簧入场 */
+@keyframes hig-page-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.hig-page-enter {
+  animation: hig-page-in 0.34s var(--ease-spring) both;
+  will-change: transform, opacity;
+}
+
+/* BottomSheet 弹簧升起与遮罩渐显 */
+@keyframes hig-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes hig-sheet-up {
+  0% {
+    opacity: 0.7;
+    transform: translate3d(0, 48px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.hig-backdrop-enter {
+  animation: hig-backdrop-in 0.24s var(--ease-sheet) both;
+}
+
+.hig-sheet-enter {
+  animation: hig-sheet-up 0.36s var(--ease-sheet) both;
+  will-change: transform, opacity;
+}
+
+/* Tab 图标选中弹性微跳 */
+@keyframes hig-tab-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.hig-tab-active-pop {
+  animation: hig-tab-pop 0.32s var(--ease-spring-bounce) both;
 }
 
 .no-scrollbar {

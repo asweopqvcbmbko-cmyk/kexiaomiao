@@ -67,7 +67,8 @@ export function App() {
       />
 
       <main className="mx-auto max-w-6xl md:px-4 md:pt-4 lg:px-6">
-        {activeTab === 'home' && (
+        <div key={activeTab} className="hig-page-enter">
+          {activeTab === 'home' && (
           <HomePage
             catalog={appStore.catalog}
             unifiedFeed={appStore.unifiedFeed}
@@ -138,6 +139,7 @@ export function App() {
             onClearCache={appStore.clearCacheAndReload}
           />
         )}
+        </div>
       </main>
 
       {/* 公告阅读抽屉 */}

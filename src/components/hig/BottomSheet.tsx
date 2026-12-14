@@ -47,17 +47,19 @@ export const BottomSheet: FC<BottomSheetProps> = ({
     <div className="fixed inset-0 z-50 flex items-end justify-center">
       {/* 遮罩背景 */}
       <div
-        className="absolute inset-0 bg-black/45 transition-opacity"
+        className="hig-backdrop-enter absolute inset-0 bg-black/45 backdrop-blur-[4px]"
         onClick={onClose}
         aria-hidden="true"
       />
       {/* Sheet 主体 */}
       <div
-        className={`relative z-10 flex w-full max-w-2xl flex-col overflow-hidden rounded-t-[24px] transition-transform duration-200 ${maxHeightClass}`}
+        className={`hig-sheet-enter relative z-10 flex w-full max-w-2xl flex-col overflow-hidden rounded-t-[26px] border-t-[0.5px] ${maxHeightClass}`}
         style={{
           backgroundColor: 'var(--hig-bg-elevated)',
-          transform: dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
-          boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.22)',
+          borderColor: 'var(--hig-specular)',
+          transform: dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+          transition: dragOffsetY > 0 ? 'none' : 'transform 0.34s var(--ease-sheet)',
+          boxShadow: 'var(--hig-shadow-sheet)',
         }}
         role="dialog"
         aria-modal="true"

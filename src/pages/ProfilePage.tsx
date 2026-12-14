@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
 import {
+  ArrowUpRight,
   Bell,
   BookOpen,
   Briefcase,
@@ -162,32 +163,53 @@ export const ProfilePage: FC<ProfilePageProps> = ({
         <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
       </header>
 
-      {/* 品牌名片 */}
-      <section className="px-4">
+      {/* 流体极光品牌 Hero 卡（参考 ColorOS / iOS 液态玻璃质感） */}
+      <section className="px-4 md:px-0">
         <div
-          className="flex items-center gap-3.5 rounded-[16px] p-4"
+          className="relative overflow-hidden rounded-[28px] border-[0.5px] px-6 py-8 text-center text-white"
           style={{
-            backgroundColor: 'var(--hig-bg-card)',
-            boxShadow: 'var(--hig-shadow-card)',
+            borderColor: 'rgba(255, 255, 255, 0.16)',
+            background:
+              'linear-gradient(145deg, #1E2761 0%, #374291 48%, #212A63 100%)',
+            boxShadow: '0 14px 36px -10px rgba(30, 39, 97, 0.5)',
           }}
         >
-          <SongSealLogo size={50} className="shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[18px] font-bold">河科汇</h2>
-              <span
-                className="tabular-nums rounded-full px-2 py-0.5 text-[11px] font-semibold"
-                style={{
-                  backgroundColor: 'var(--hig-accent-soft)',
-                  color: 'var(--hig-accent)',
-                }}
-              >
-                v{currentVersion}
-              </span>
-            </div>
-            <p className="mt-0.5 text-[12.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
-              知其所来，明其所往 · 纯本地离线优先
+          {/* 流体极光叠加圆弧光斑 */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full opacity-45 blur-xl"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(165, 180, 252, 0.85) 0%, rgba(99, 102, 241, 0) 70%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -left-12 h-64 w-64 rounded-full opacity-40 blur-xl"
+            style={{
+              background:
+                'radial-gradient(circle, rgba(147, 197, 253, 0.8) 0%, rgba(59, 130, 246, 0) 70%)',
+            }}
+          />
+
+          <div className="relative z-10 flex flex-col items-center">
+            <SongSealLogo size={56} className="shadow-md ring-2 ring-white/25" />
+            <h2 className="mt-3.5 text-[24px] font-bold tracking-wide">河科汇</h2>
+            <p className="tabular-nums mt-1 text-[13.5px] font-medium text-white/80">
+              v{currentVersion} · 知其所来，明其所往
             </p>
+            <button
+              type="button"
+              onClick={() => void handleCheckOta()}
+              disabled={checkingOta}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-5 py-2 text-[13.5px] font-semibold text-white backdrop-blur-md active:scale-95"
+            >
+              <span>{checkingOta ? '正在检查热更新...' : '检查更新'}</span>
+              <ArrowUpRight className="h-4 w-4" />
+            </button>
+            {otaMessage && (
+              <p className="mt-2.5 text-[12px] text-white/85">{otaMessage}</p>
+            )}
           </div>
         </div>
       </section>
