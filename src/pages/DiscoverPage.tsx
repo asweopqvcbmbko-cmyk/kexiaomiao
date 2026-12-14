@@ -19,6 +19,7 @@ import type { GpaCourse, GpaScale } from '../types/settings';
 type DiscoverModule = 'jobs' | 'ai' | 'gpa';
 
 interface DiscoverPageProps {
+  initialModule?: DiscoverModule;
   jobs: JobItem[];
   aiNews: AiNewsItem[];
   isFavorited: (id: string) => boolean;
@@ -66,6 +67,7 @@ const TIER_BADGE_STYLE: Record<JobTier, { bg: string; text: string }> = {
 };
 
 export const DiscoverPage: FC<DiscoverPageProps> = ({
+  initialModule = 'jobs',
   jobs,
   aiNews,
   isFavorited,
@@ -75,7 +77,7 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
   onOpenAiNews,
   gpaState,
 }) => {
-  const [moduleTab, setModuleTab] = useState<DiscoverModule>('jobs');
+  const [moduleTab, setModuleTab] = useState<DiscoverModule>(initialModule);
 
   // 兼职筛选
   const [tierFilter, setTierFilter] = useState<'ALL' | JobTier>('ALL');
@@ -117,18 +119,20 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
   };
 
   return (
-    <div className="space-y-4 pb-28">
+    <div className="space-y-4 pb-28 md:pb-12">
       <header
-        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-3"
+        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-3 md:static md:rounded-[18px] md:border md:bg-transparent md:pt-4 md:backdrop-blur-none"
         style={{ borderColor: 'var(--hig-separator)' }}
       >
-        <h1 className="text-[22px] font-bold tracking-tight">发现</h1>
-        <div className="mt-2.5">
-          <SegmentedControl
-            options={MODULE_OPTIONS}
-            value={moduleTab}
-            onChange={setModuleTab}
-          />
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+          <h1 className="text-[22px] font-bold tracking-tight">发现</h1>
+          <div className="md:w-80">
+            <SegmentedControl
+              options={MODULE_OPTIONS}
+              value={moduleTab}
+              onChange={setModuleTab}
+            />
+          </div>
         </div>
       </header>
 
@@ -171,7 +175,7 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
               当前筛选条件下暂无兼职岗位。
             </div>
           ) : (
-            <div className="space-y-3 px-4">
+            <div className="grid grid-cols-1 gap-3 px-4 md:grid-cols-2 md:px-0">
               {filteredJobs.map((job) => {
                 const fav = isFavorited(job.id);
                 const badgeStyle = TIER_BADGE_STYLE[job.tier];

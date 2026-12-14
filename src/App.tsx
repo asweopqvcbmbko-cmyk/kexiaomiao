@@ -16,11 +16,15 @@ import { usePreferences } from './store/usePreferences';
 import type { AiNewsItem, AnnouncementItem, JobItem, ResourceItem } from './types/catalog';
 import type { TabKey } from './types/settings';
 
+export type DiscoverSubTab = 'jobs' | 'ai' | 'gpa';
+
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('home');
+  const [discoverInitialModule, setDiscoverInitialModule] = useState<DiscoverSubTab>('jobs');
 
   const {
     prefs,
+    resolvedTheme,
     setTheme,
     setAccent,
     setFont,
@@ -39,20 +43,38 @@ export function App() {
   const [selectedAiNews, setSelectedAiNews] = useState<AiNewsItem | null>(null);
   const [lightboxJob, setLightboxJob] = useState<JobItem | null>(null);
 
+  const navigateToDiscover = (module: DiscoverSubTab) => {
+    setDiscoverInitialModule(module);
+    setActiveTab('discover');
+  };
+
   return (
-    <div className="mx-auto min-h-screen max-w-2xl">
-      <main>
+    <div className="min-h-screen">
+      <GlassTabBar
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        resolvedTheme={resolvedTheme}
+        onToggleTheme={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+        syncing={appStore.syncing}
+        onManualSync={() => void appStore.performSync({ force: true })}
+      />
+
+      <main className="mx-auto max-w-6xl md:px-4 md:pt-4 lg:px-6">
         {activeTab === 'home' && (
           <HomePage
             catalog={appStore.catalog}
             unifiedFeed={appStore.unifiedFeed}
             syncing={appStore.syncing}
             syncStatusText={appStore.syncStatusText}
+            isFavorited={isFavorited}
+            onToggleFavorite={toggleFavorite}
             onManualSync={() => void appStore.performSync({ force: true })}
             onOpenAnnouncement={setSelectedAnnouncement}
             onOpenResource={setSelectedResource}
             onOpenJob={setSelectedJob}
             onOpenAiNews={setSelectedAiNews}
+            onNavigateResources={() => setActiveTab('resources')}
+            onNavigateDiscover={navigateToDiscover}
           />
         )}
 
@@ -67,6 +89,8 @@ export function App() {
 
         {activeTab === 'discover' && (
           <DiscoverPage
+            key={discoverInitialModule}
+            initialModule={discoverInitialModule}
             jobs={appStore.catalog.jobs}
             aiNews={appStore.catalog.aiNews}
             isFavorited={isFavorited}
@@ -104,8 +128,6 @@ export function App() {
           />
         )}
       </main>
-
-      <GlassTabBar activeTab={activeTab} onChange={setActiveTab} />
 
       {/* 公告阅读抽屉 */}
       <BottomSheet

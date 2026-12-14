@@ -137,9 +137,9 @@ export const ProfilePage: FC<ProfilePageProps> = ({
   };
 
   return (
-    <div className="space-y-5 pb-28">
+    <div className="mx-auto max-w-3xl space-y-5 pb-28 md:pb-12">
       <header
-        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-3"
+        className="hig-glass sticky top-0 z-30 border-b-[0.5px] safe-top-pad px-4 pb-3 md:static md:rounded-[18px] md:border md:bg-transparent md:pt-4 md:backdrop-blur-none"
         style={{ borderColor: 'var(--hig-separator)' }}
       >
         <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
