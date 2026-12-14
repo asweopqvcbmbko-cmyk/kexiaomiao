@@ -7,7 +7,12 @@ import {
 } from '../api/catalogClient';
 import type { CatalogSyncOutcome } from '../api/catalogClient';
 import { notifyCatalogDiff, requestNotificationPermission } from '../native/notifications';
-import { checkAndApplyOtaUpdate, markOtaBundleReady } from '../native/otaUpdater';
+import {
+  applyPendingOtaBundle,
+  checkAndApplyOtaUpdate,
+  markOtaBundleReady,
+} from '../native/otaUpdater';
+import type { PendingOtaBundle } from '../native/otaUpdater';
 import { hideSplashGracefully } from '../native/splash';
 import { registerNativeLifecycle } from '../native/lifecycle';
 import type { CampusCatalog, UnifiedFeedEntry } from '../types/catalog';
@@ -24,8 +29,21 @@ export function useAppStore(notificationsEnabled: boolean) {
     initialCache.hasLocalCache ? '离线缓存已就绪' : '内置快照已就绪',
   );
   const [cacheBytes, setCacheBytes] = useState<number>(() => estimateCatalogStorageBytes());
+  const [pendingOta, setPendingOta] = useState<PendingOtaBundle | null>(null);
 
   const lastSyncTimestampRef = useRef<number>(0);
+
+  const checkOtaSilently = useCallback(async () => {
+    const res = await checkAndApplyOtaUpdate({ applyImmediately: false });
+    if (res.status === 'ready-to-apply' && res.pendingBundle) {
+      setPendingOta(res.pendingBundle);
+    }
+  }, []);
+
+  const applyPendingOtaNow = useCallback(async () => {
+    if (!pendingOta) return;
+    await applyPendingOtaBundle(pendingOta.id);
+  }, [pendingOta]);
 
   const performSync = useCallback(
     async (options?: { force?: boolean }): Promise<CatalogSyncOutcome> => {
@@ -56,27 +74,35 @@ export function useAppStore(notificationsEnabled: boolean) {
     [notificationsEnabled],
   );
 
-  // 首屏缓存渲染完成后平滑淡出启动屏，标记热更新包就绪，申请通知权限，并静默执行 ETag 同步与 OTA 检查
+  // 首屏缓存渲染完成后平滑淡出启动屏，先申请通知权限，再静默执行 ETag 同步与 OTA 检查
   useEffect(() => {
-    void markOtaBundleReady();
-    void hideSplashGracefully();
-    if (notificationsEnabled) {
-      void requestNotificationPermission();
-    }
-    void performSync({ force: false });
-    void checkAndApplyOtaUpdate({ applyImmediately: false });
-  }, [performSync, notificationsEnabled]);
+    let active = true;
+    void (async () => {
+      await markOtaBundleReady();
+      await hideSplashGracefully();
+      if (notificationsEnabled) {
+        await requestNotificationPermission();
+      }
+      if (!active) return;
+      void performSync({ force: false });
+      void checkOtaSilently();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [performSync, notificationsEnabled, checkOtaSilently]);
 
-  // 监听原生切回前台与物理返回键
+  // 监听原生切回前台与物理返回键（切回前台同步目录并检查 OTA 热更新）
   useEffect(() => {
     return registerNativeLifecycle({
       onResumeSync: () => {
         if (Date.now() - lastSyncTimestampRef.current >= RESUME_SYNC_COOLDOWN_MS) {
           void performSync({ force: false });
         }
+        void checkOtaSilently();
       },
     });
-  }, [performSync]);
+  }, [performSync, checkOtaSilently]);
 
   const clearCacheAndReload = useCallback(() => {
     clearCatalogCache();
@@ -139,6 +165,9 @@ export function useAppStore(notificationsEnabled: boolean) {
     syncing,
     syncStatusText,
     cacheBytes,
+    pendingOta,
+    dismissPendingOta: () => setPendingOta(null),
+    applyPendingOtaNow,
     performSync,
     clearCacheAndReload,
   };

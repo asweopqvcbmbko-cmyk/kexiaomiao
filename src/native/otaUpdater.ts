@@ -12,10 +12,17 @@ export interface OtaManifest {
   publishedAt?: string;
 }
 
+export interface PendingOtaBundle {
+  id: string;
+  version: string;
+  notes: string;
+}
+
 export interface OtaCheckResult {
-  status: 'updated' | 'up-to-date' | 'web-only' | 'error';
+  status: 'updated' | 'ready-to-apply' | 'up-to-date' | 'web-only' | 'error';
   currentVersion: string;
   latestVersion?: string;
+  pendingBundle?: PendingOtaBundle;
   message: string;
 }
 
@@ -27,14 +34,19 @@ export async function markOtaBundleReady(): Promise<void> {
   try {
     await CapacitorUpdater.notifyAppReady();
   } catch {
-    // 非原生环境或未启用时静默忽略
+    // ignore
   }
+}
+
+export async function applyPendingOtaBundle(bundleId: string): Promise<void> {
+  if (!isNativePlatform()) return;
+  await CapacitorUpdater.set({ id: bundleId });
 }
 
 export async function checkAndApplyOtaUpdate(options?: {
   applyImmediately?: boolean;
 }): Promise<OtaCheckResult> {
-  const currentVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.1.0';
+  const currentVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.1.4';
   if (!isNativePlatform()) {
     return {
       status: 'web-only',
@@ -82,23 +94,34 @@ export async function checkAndApplyOtaUpdate(options?: {
       version: manifest.version,
     });
 
+    const notes = manifest.notes || `界面与功能已更新至 v${manifest.version}`;
+
     if (options?.applyImmediately) {
       await CapacitorUpdater.set(downloaded);
-    } else {
-      await CapacitorUpdater.next({ id: downloaded.id });
-      void notifySimpleMessage(
-        `河科汇已自动下载新版本 v${manifest.version}`,
-        manifest.notes || '重启应用即可生效，无需重新安装 APK。',
-      );
+      return {
+        status: 'updated',
+        currentVersion: activeVersion,
+        latestVersion: manifest.version,
+        message: `已热更新至 v${manifest.version}（免重装生效）`,
+      };
     }
 
+    await CapacitorUpdater.next({ id: downloaded.id });
+    void notifySimpleMessage(
+      `河科汇新版本 v${manifest.version} 已就绪`,
+      `${notes}（点击应用内「立即更新」或重启生效）`,
+    );
+
     return {
-      status: 'updated',
+      status: 'ready-to-apply',
       currentVersion: activeVersion,
       latestVersion: manifest.version,
-      message: options?.applyImmediately
-        ? `已热更新至 v${manifest.version}（免重装生效）`
-        : `已在后台下载 v${manifest.version}，下次打开自动生效`,
+      pendingBundle: {
+        id: downloaded.id,
+        version: manifest.version,
+        notes,
+      },
+      message: `新版本 v${manifest.version} 已下载，点击立即生效`,
     };
   } catch (err) {
     return {

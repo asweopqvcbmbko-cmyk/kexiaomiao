@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, ShieldCheck, Star } from 'lucide-react';
+import { ExternalLink, ShieldCheck, Sparkles, Star, X } from 'lucide-react';
 import { BottomSheet } from './components/hig/BottomSheet';
 import { GlassTabBar } from './components/hig/GlassTabBar';
 import { ImageLightbox } from './components/hig/ImageLightbox';
@@ -65,6 +65,50 @@ export function App() {
         syncing={appStore.syncing}
         onManualSync={() => void appStore.performSync({ force: true })}
       />
+
+      {/* 应用内自动热更新液态玻璃浮条 */}
+      {appStore.pendingOta && (
+        <div className="hig-page-enter sticky top-[62px] z-30 mx-auto max-w-2xl px-4 pt-2 md:top-[64px]">
+          <div
+            className="hig-glass flex items-center justify-between gap-3 rounded-2xl border-[0.5px] px-3.5 py-2.5 shadow-lg"
+            style={{
+              borderColor: 'var(--hig-accent)',
+              boxShadow: 'var(--hig-shadow-card)',
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--hig-accent)' }} />
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-semibold">
+                  新版本 v{appStore.pendingOta.version} 已自动下载就绪
+                </div>
+                <div className="truncate text-[11.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
+                  {appStore.pendingOta.notes}
+                </div>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void appStore.applyPendingOtaNow()}
+                className="rounded-full px-3 py-1 text-[12px] font-semibold text-white active:scale-95"
+                style={{ backgroundColor: 'var(--hig-accent)' }}
+              >
+                立即更新
+              </button>
+              <button
+                type="button"
+                onClick={appStore.dismissPendingOta}
+                className="p-1"
+                style={{ color: 'var(--hig-text-tertiary)' }}
+                aria-label="稍后更新"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="mx-auto max-w-6xl md:px-4 md:pt-4 lg:px-6">
         <div key={activeTab} className="hig-page-enter">
