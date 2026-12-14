@@ -661,24 +661,42 @@ export function chargerView(c: ChargerData | null) {
   if (!c) return null
   const free = c.totals?.free ?? 0
   const total = c.totals?.total ?? 0
+  const charging = (c.rows || []).reduce((acc, r) => acc + (Number(r.charging) || 0), 0)
   return {
     free,
     total,
+    charging,
     points: c.totals?.points ?? (c.rows?.length || 0),
     devices: c.totals?.devices ?? 0,
+    ageSec: c.ageSec ?? null,
+    providers: c.providers ?? [],
     rows: (c.rows || []).map((r) => ({
       name: r.display || r.area,
+      key: r.key || '',
+      provider: r.provider || '',
+      providerName: r.providerName || '',
+      areaId: r.areaId || '',
+      // 详情接口按后端原名查询；卡片标题用 name（短名）
+      stationName: r.stationName || r.raw || r.display || r.area,
+      zoneLabel: r.zoneLabel,
+      stationIds: r.stationIds || [],
       free: r.free,
       total: r.total,
       charging: r.charging,
       devices: r.deviceCount,
-      distance: r.distance,
+      distance: r.distanceMeters ?? r.distance ?? null,
+      maxElapsedMinutes: r.maxElapsedMinutes ?? null,
+      full: Boolean(r.full),
+      connectors: r.connectors || [],
+      jump: r.jump ?? null,
       lat: r.lat ?? null,
       lng: r.lng ?? null,
       percent: r.total ? Math.round((r.free / r.total) * 100) : 0
     })),
     at: c.fetchedAt,
-    stale: !!c.stale
+    stale: !!c.stale,
+    localCache: !!c.localCache,
+    error: c.error
   }
 }
 

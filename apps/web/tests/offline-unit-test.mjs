@@ -268,6 +268,11 @@ async function testRefreshAdapters() {
   let blockClassrooms = false
   const plugins = {
     SchoolCredentials: { read: async () => ({ username: 'fixture', password: 'synthetic' }) },
+    DeviceAuth: {
+      load: async () => ({ value: null }),
+      save: async () => {},
+      clear: async () => {}
+    },
     SchoolBrowser: {
       currentUrl: async () => ({ url: current }),
       load: async ({ url }) => { loads.push(url); current = url; return { url } },
@@ -302,11 +307,31 @@ async function testRefreshAdapters() {
         assert.equal(headers['X-Id-Token'], 'classroom-fixture')
         return { status: 200, data: classroomBody }
       },
-      request: async ({ data: { page } }) => {
-        chargerReads += 1
-        return { status: 200, data: { code: 200, count: 51, data: Array.from({ length: page === 1 ? 50 : 1 }, (_, i) => ({
-          code: page + '-' + i, address: '菁园12号楼', free: 1, totalLines: 2
-        })) } }
+      request: async ({ url }) => {
+        // 充电后端：注册 + 站点列表（fixture 只有一条 zzsx 站点）
+        if (url.endsWith('/devices/register')) {
+          return { status: 200, data: { deviceToken: 'cc_dev_' + 'f'.repeat(43), userId: 199 } }
+        }
+        if (url.includes('/stations')) {
+          chargerReads += 1
+          const connectors = Array.from({ length: 10 }, (_, i) => ({
+            connectorId: String(i), status: 'CHARGING', elapsedMinutes: i * 10
+          }))
+          return {
+            status: 200,
+            data: {
+              ageSec: 15, stale: false, total: 1, totalPorts: 10, freePorts: 0, chargingPorts: 10,
+              items: [{
+                provider: 'zzsx', stationId: 'SGR00000322', name: '河科大开元校区乾园8', areaId: '27',
+                zone: 'north', totalPorts: 10, freePorts: 0, chargingPorts: 10,
+                lat: 34.601311, lng: 112.42863, distanceMeters: 65, online: true,
+                maxElapsedMinutes: 90, connectors,
+                jump: { name: '中州充电', appId: 'wx' + '0'.repeat(16) }
+              }]
+            }
+          }
+        }
+        throw new Error('unexpected ' + url)
       }
     }
   }
@@ -339,8 +364,14 @@ async function testRefreshAdapters() {
     assert.deepEqual((await first).rooms, [])
     assert.deepEqual([directCalls, nativeReads, loads.length], [1, 10, 2])
     assert.match(loads[1], /idle-classroom/)
-    assert.equal((await androidApi.refreshChargers()).rawDevices, 51)
-    assert.equal(chargerReads, 2)
+    const chargerData = await androidApi.refreshChargers()
+    assert.equal(chargerData.rawDevices, 1)
+    assert.equal(chargerData.rows.length, 1)
+    assert.equal(chargerData.rows[0].free, 0)
+    assert.equal(chargerData.rows[0].total, 10)
+    assert.equal(chargerData.rows[0].connectors[0].connectorId, '0')
+    assert.equal(chargerData.rows[0].zoneLabel, '北区')
+    assert.equal(chargerReads, 1)
 
     blockClassrooms = true
     const oldClassroom = androidApi.classroomFree(slots)

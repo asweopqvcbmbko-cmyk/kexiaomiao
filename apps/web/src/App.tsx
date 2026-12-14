@@ -48,13 +48,28 @@ import {
 import { Schedule } from './pages/Schedule'
 import { Profile, type ProfileSubPage } from './pages/Profile'
 import { ClassroomsPage } from './pages/Classrooms'
-import { CardPage, ChargersPage, ExamPage, NoticesPage } from './pages/Subs'
+import { CardPage, ExamPage, NoticesPage } from './pages/Subs'
+import { ChargersPage } from './pages/ChargersPage'
 import {
   ReleaseWelcomeModal,
   hasSeenReleaseWelcome,
   markReleaseWelcomeSeen
 } from './components/ReleaseWelcomeModal'
-import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsDormElectricity, supportsNativeAuth } from './api'
+import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsChargeBackend, supportsDormElectricity, supportsNativeAuth } from './api'
+import { createChargeNotifyPoller, createNativeNotifier } from './android/lib/charge-notify-poller'
+import { clearChargeTrackerQueue, createChargeTracker, setChargeTracker } from './android/lib/charge-track'
+import {
+  formatChargeLiveSummary,
+  getChargeLiveIslandStatus,
+  isChargeLiveIslandSupported,
+  openChargeLiveSettings,
+  openChargeNotificationSettings,
+  requestChargeLivePermission,
+  setChargeBackgroundPoll,
+  stopChargeLiveIsland,
+  UNSUPPORTED_CHARGE_LIVE_STATUS,
+  type ChargeLiveIslandStatus
+} from './android/lib/charge-live-island'
 import {
   COLLEGES, MAX_SUBSCRIBED_COLLEGES, isCollegeSource, readSubscribedColleges, writeSubscribedColleges
 } from './college-notices'
@@ -110,6 +125,8 @@ const VIEW_KEY = 'haust-kxm-sched-view'
 const ANCHOR_KEY = 'haust-kxm-anchor-v2'
 const LEGACY_ANCHOR_KEY = 'haust-kxm-anchor'
 const LEGACY_WEEK_KEY = 'haust-kxm-week'
+/** 充电数据独立轮询间隔：后端读限流 120 RPM，60s 一次安全且足够。 */
+const CHARGER_POLL_MS = 60 * 1000
 const DEFAULT_ANCHOR: WeekAnchor = { week: 10, monday: '2026-11-02' }
 
 const NAV: Array<[Tab, string, string]> = [
@@ -421,6 +438,7 @@ export default function App() {
   const [onboardingStep, setOnboardingStep] = useState<number>(0)
   const [onboardingReplay, setOnboardingReplay] = useState<boolean>(boot.onboardingReplay)
   const [demoMode, setDemoMode] = useState<boolean>(boot.demoMode)
+  const [chargerOpenKey, setChargerOpenKey] = useState<string | null>(null)
   const [showDemoTip, setShowDemoTip] = useState<boolean>(boot.showDemoTip)
 
   /* ---------------- 基础状态（恢复退出前 Tab 与快照） ---------------- */
@@ -440,7 +458,10 @@ export default function App() {
   const noticeSubscriptionRevision = useRef(0)
   const [noticesStale, setNoticesStale] = useState(false)
   const [noticesAuthRequired, setNoticesAuthRequired] = useState(false)
-  const [chargers, setChargers] = useState<ChargerData | null>(() => initialDemo?.chargers ?? boot.snapshot?.chargers ?? null)
+  const [chargers, setChargers] = useState<ChargerData | null>(() => {
+    if (initialDemo?.chargers) return initialDemo.chargers
+    return boot.snapshot?.chargers ? { ...boot.snapshot.chargers, localCache: true } : null
+  })
   const [card, setCard] = useState<CardInfo | null>(() => initialDemo?.card ?? boot.snapshot?.card ?? null)
   const [chaoxingDash, setChaoxingDash] = useState<ChaoxingDashboard | null>(
     () => (boot.demoMode ? buildDemoChaoxingDashboard() : readChaoxingSnapshot())
@@ -510,6 +531,9 @@ export default function App() {
   const [day, setDay] = useState(todayWeekday)
   const [readIds, setReadIds] = useState<string[]>(() => lsGet(READ_KEY, [] as string[]))
   const [mapFocusRoom, setMapFocusRoom] = useState<string | null>(null)
+  const [userLocation, setUserLocation] = useState<[number, number] | null>(null)
+  const [locatingUser, setLocatingUser] = useState(false)
+  const [locateSeq, setLocateSeq] = useState(0)
   const [classroomInitBuilding, setClassroomInitBuilding] = useState<string | undefined>(undefined)
   const [classroomInitCampus, setClassroomInitCampus] = useState<string | undefined>(undefined)
 
@@ -528,6 +552,9 @@ export default function App() {
     | { kind: 'schoolLogin'; returnToNotice?: NoticeItem }
     | { kind: 'chaoxingLogin' }
     | { kind: 'logoutChaoxing' }
+    | { kind: 'revokeChargeDevice' }
+    | { kind: 'chargeLiveGuide' }
+    | { kind: 'chargeBgPermGuide' }
   >(null)
   const [updateSettings, setUpdateSettings] = useState<UpdateSettings>(() => readUpdateSettings())
   const [appVersion, setAppVersion] = useState<AppVersionInfo>({ versionCode: 11, versionName: '0.1.10' })
@@ -535,11 +562,23 @@ export default function App() {
   const [updateChecking, setUpdateChecking] = useState(false)
   const [updateStatusHint, setUpdateStatusHint] = useState('')
   const [profileSubPage, setProfileSubPage] = useState<ProfileSubPage>('root')
+  const [chargeDeviceState, setChargeDeviceState] = useState<{ activated: boolean; revoked: boolean; userId: number | null }>({
+    activated: false,
+    revoked: false,
+    userId: null
+  })
+  const [chargeCounts, setChargeCounts] = useState<{ favorites: number | null; subscriptions: number | null }>({ favorites: null, subscriptions: null })
+  const [chargeError, setChargeError] = useState('')
+  const [chargeDeviceBusy, setChargeDeviceBusy] = useState(false)
+  const [chargeLiveStatus, setChargeLiveStatus] = useState<ChargeLiveIslandStatus>(() => ({
+    ...UNSUPPORTED_CHARGE_LIVE_STATUS
+  }))
   const [immersiveUpdateOpen, setImmersiveUpdateOpen] = useState(false)
   const [releaseWelcomeOpen, setReleaseWelcomeOpen] = useState(false)
   const immersiveUpdateOpenRef = useRef(immersiveUpdateOpen)
   immersiveUpdateOpenRef.current = immersiveUpdateOpen
   const immersiveUpdateBackRef = useRef<(() => boolean) | null>(null)
+  const chargerBackRef = useRef<(() => boolean) | null>(null)
   const autoCheckedRef = useRef(false)
   const [noticeBodyState, setNoticeBodyState] = useState<{ loading: boolean; body: NoticeBody | null }>({
     loading: false,
@@ -764,6 +803,9 @@ export default function App() {
       } else if (route === 'notices') {
         setSub(null)
         setTab('notices')
+      } else if (route === 'chargers') {
+        setTab('home')
+        setSub('chargers')
       } else {
         setSub(null)
         setTab('home')
@@ -775,6 +817,50 @@ export default function App() {
     })
     return subscribeNativePushRoute(navigateByPushRoute)
   }, [onboardingOpen, demoMode])
+
+  /* ---------------- 共享实时定位（矢量地图与充电桩实时测距） ---------------- */
+  const locateUser = useCallback((opts?: { silent?: boolean }): Promise<[number, number] | null> => {
+    return new Promise((resolve) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        if (!opts?.silent) toast('当前环境不支持定位测距')
+        resolve(null)
+        return
+      }
+      if (!opts?.silent) setLocatingUser(true)
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (!opts?.silent) setLocatingUser(false)
+          const coord: [number, number] = [pos.coords.longitude, pos.coords.latitude]
+          setUserLocation(coord)
+          if (!opts?.silent) setLocateSeq((n) => n + 1)
+          resolve(coord)
+        },
+        () => {
+          if (!opts?.silent) {
+            setLocatingUser(false)
+            toast('定位失败，请检查系统定位开关与权限')
+          }
+          resolve(null)
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+      )
+    })
+  }, [toast])
+
+  useEffect(() => {
+    if (onboardingOpen || demoMode) return
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return
+    let cancelled = false
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((res) => {
+        if (!cancelled && res.state === 'granted') void locateUser({ silent: true })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [onboardingOpen, demoMode, locateUser])
 
   /* ---------------- 持久化首帧快照（仅真实模式） ---------------- */
   useEffect(() => {
@@ -840,33 +926,12 @@ export default function App() {
     const needAcademic = force || !times.academic || now - times.academic >= SWR_SLOW_TTL_MS
     const needNotices = force || !times.notices || now - times.notices >= SWR_FAST_TTL_MS
     const needCard = force || !times.card || now - times.card >= SWR_FAST_TTL_MS
-    const needChargers = force || !times.chargers || now - times.chargers >= SWR_FAST_TTL_MS
+    // 充电数据由「充电数据独立同步」useEffect 负责（不依赖校园登录），此处不再重复拉取
 
-    if (!needAcademic && !needNotices && !needCard && !needChargers) return
+    if (!needAcademic && !needNotices && !needCard) return
 
     let didAny = false
     const tasks: Promise<void>[] = []
-
-    // 充电桩、通知、教务（HTTP 直连优先）、校园卡（WebView）各自走独立通道，并行拉取大幅缩短刷新总耗时
-    if (needChargers) {
-      setSwrCards((prev) => ({ ...prev, chargers: true }))
-      tasks.push((async () => {
-        try {
-          const ch = await data.chargers()
-          if (demoModeRef.current) return
-          if (ch) {
-            setChargers(ch)
-            times.chargers = Date.now()
-            updateFingerprint('chargers', fingerprintChargers(ch), true)
-          }
-          didAny = true
-        } catch {
-          // 单通道失败不影响其他并行通道
-        } finally {
-          setSwrCards((prev) => ({ ...prev, chargers: false }))
-        }
-      })())
-    }
 
     if (needNotices) {
       if (force && !needAcademic) setSyncStage('notices')
@@ -994,6 +1059,9 @@ export default function App() {
   }
 
   const manualRefresh = () => {
+    // 充电数据独立于校园登录与演示模式，刷新按钮必须真的重新拉取。
+    // pullChargers 定义在后文，用 ref 调用避免声明顺序问题。
+    void pullChargersRef.current?.(true)
     if (demoMode) {
       toast('当前为演示模式，登录校园账号后可同步实时数据')
       return
@@ -1039,6 +1107,13 @@ export default function App() {
       setModal(modal.kind === 'schoolLogin' && modal.returnToNotice ? { kind: 'notice', item: modal.returnToNotice } : null)
       return true
     }
+    if (sub === 'chargers') {
+      if (chargerBackRef.current?.()) return true
+      if (chargerOpenKey) {
+        setChargerOpenKey(null)
+        return true
+      }
+    }
     if (sub) {
       setSub(null)
       window.scrollTo({ top: 0 })
@@ -1066,7 +1141,207 @@ export default function App() {
     window.scrollTo({ top: 0 })
     const el = document.getElementById('content')
     if (el) el.scrollTop = 0
-  }, [tab, sub])
+  }, [tab, sub, chargerOpenKey])
+
+  /* ---------------- 充电数据独立同步 ----------------
+   * 充电桩走自建后端 + 匿名设备凭证，不依赖校园登录，也不受演示模式阻断：
+   * 未登录用户同样应该看到真实的空闲数。其余校园数据仍按原逻辑处理。
+   */
+  const chargerAliveRef = useRef(true)
+  const chargeLaunchedRef = useRef(false)
+  const pullChargersRef = useRef<((force: boolean) => Promise<void>) | null>(null)
+  useEffect(() => {
+    chargerAliveRef.current = true
+    return () => {
+      chargerAliveRef.current = false
+    }
+  }, [])
+
+  /** 拉一次充电数据。刷新按钮与 60s 轮询共用，避免刷新对充电数据是空操作。 */
+  const pullChargers = useCallback(
+    async (force: boolean) => {
+      // 充电数据走独立 HTTP，不依赖校园会话；演示模式下同样拉真实数据
+      // 仅首次进入/手动刷新算真实访问，60s 后台自动刷新显式带 poll=true 避免虚增 PV/UV
+      try {
+        const next = await data.chargers({ poll: !force })
+        if (!chargerAliveRef.current) return
+        if (next) {
+          setChargers(next)
+          setChargeError('')
+          updateFingerprint('chargers', fingerprintChargers(next), true)
+          syncTimesRef.current.chargers = Date.now()
+        }
+      } catch (error: any) {
+        if (!chargerAliveRef.current) return
+        const message = String(error?.message || '充电数据没拉下来，点刷新重试')
+        setChargeError(message)
+        if (force) toast(message)
+      }
+    },
+    [toast, updateFingerprint]
+  )
+  pullChargersRef.current = pullChargers
+
+  useEffect(() => {
+    if (onboardingOpen) return
+    void pullChargers(true)
+    const timer = window.setInterval(() => void pullChargers(false), CHARGER_POLL_MS)
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [onboardingOpen, pullChargers])
+
+  /* ---------------- 充电空闲提醒：仅前台 60s 轮询 ----------------
+   * 后台常驻提醒属于 Stage 3，这里只在页面可见时轮询；
+   * 切后台立即停表，回前台立即补一次。
+   */
+  useEffect(() => {
+    if (onboardingOpen) return
+    if (!isNativePlatform() || !supportsChargeBackend()) return
+    const notifier = createNativeNotifier()
+    const poller = createChargeNotifyPoller({
+      intervalMs: CHARGER_POLL_MS,
+      hooks: {
+        poll: () => data.chargePollEvents(),
+        ack: (ids) => data.chargeAckEvents(ids),
+        notify: async (events) => {
+          const granted = await notifier.ensurePermission()
+          if (!granted) return []
+          return notifier.notify(events)
+        }
+      }
+    })
+    poller.start()
+    return () => poller.dispose()
+  }, [onboardingOpen])
+
+  /* ---------------- 充电行为埋点（/api/v1/events，无 PII） ---------------- */
+  useEffect(() => {
+    if (onboardingOpen) return
+    if (!isNativePlatform() || !supportsChargeBackend()) return
+    const tracker = createChargeTracker({
+      send: (payload) => data.chargeTrackEvents(payload),
+      storage: typeof localStorage !== 'undefined' ? localStorage : null,
+      visitorId: data.chargeVisitorId() || undefined,
+      device: 'android',
+      source: 'kexiaomiao-android'
+    })
+    setChargeTracker(tracker)
+    tracker.start()
+    if (!chargeLaunchedRef.current) {
+      chargeLaunchedRef.current = true
+      tracker.track('app_launch', { props: { entry: 'app' } })
+    }
+    return () => {
+      setChargeTracker(null)
+      tracker.dispose()
+    }
+  }, [onboardingOpen])
+
+  /* ---------------- 充电匿名设备状态与操作 ---------------- */
+  const chargeRevision = useRef(0)
+  const refreshChargeDevice = useCallback(async () => {
+    if (!supportsChargeBackend()) return
+    const revision = ++chargeRevision.current
+    try {
+      const [favorites, subs, liveStatus] = await Promise.all([
+        data.chargeFavorites().catch(() => null),
+        data.chargeNotifySubs().catch(() => null),
+        isChargeLiveIslandSupported() ? getChargeLiveIslandStatus() : Promise.resolve({ ...UNSUPPORTED_CHARGE_LIVE_STATUS })
+      ])
+      const state = await data.chargeDeviceState()
+      if (revision !== chargeRevision.current) return
+      setChargeDeviceState(state)
+      setChargeCounts({ favorites: favorites?.length ?? null, subscriptions: subs?.length ?? null })
+      setChargeLiveStatus(liveStatus)
+    } catch {
+      if (revision === chargeRevision.current) setChargeCounts({ favorites: null, subscriptions: null })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (onboardingOpen) return
+    if (tab !== 'profile' && modal?.kind !== 'chargeLiveGuide' && modal?.kind !== 'chargeBgPermGuide') return
+    if (sub && modal?.kind !== 'chargeLiveGuide' && modal?.kind !== 'chargeBgPermGuide') return
+    void refreshChargeDevice()
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void refreshChargeDevice()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      chargeRevision.current++
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [tab, sub, onboardingOpen, modal?.kind, refreshChargeDevice])
+
+  const handleRotateChargeDevice = useCallback(async () => {
+    setChargeDeviceBusy(true)
+    try {
+      await data.chargeRotateDevice()
+      await refreshChargeDevice()
+      toast('设备凭证已轮换')
+    } catch (e: any) {
+      toast(String(e?.message || '轮换失败，请稍后再试'))
+    } finally {
+      setChargeDeviceBusy(false)
+    }
+  }, [refreshChargeDevice, toast])
+
+  const handleRevokeChargeDevice = useCallback(async () => {
+    setChargeDeviceBusy(true)
+    try {
+      await data.chargeRevokeDevice()
+      clearChargeTrackerQueue()
+      if (isChargeLiveIslandSupported()) {
+        await stopChargeLiveIsland().catch(() => {})
+        await setChargeBackgroundPoll(false).catch(() => {})
+      }
+      await refreshChargeDevice()
+      toast('匿名设备已注销并重置')
+    } catch (e: any) {
+      toast(String(e?.message || '注销失败，请稍后再试'))
+    } finally {
+      setChargeDeviceBusy(false)
+      setModal(null)
+    }
+  }, [refreshChargeDevice, toast])
+
+  const handleToggleChargeBackgroundPoll = useCallback(async () => {
+    if (!isChargeLiveIslandSupported()) return
+    setChargeDeviceBusy(true)
+    try {
+      const wantEnable = !chargeLiveStatus.backgroundPollEnabled
+      if (wantEnable) {
+        const perm = await requestChargeLivePermission()
+        if (!perm.notificationsEnabled || !perm.permissionGranted) {
+          setChargeLiveStatus(perm)
+          setModal({ kind: 'chargeBgPermGuide' })
+          return
+        }
+      }
+      const next = await setChargeBackgroundPoll(wantEnable)
+      setChargeLiveStatus(next)
+      toast(next.backgroundPollEnabled ? '已开启 15 分钟后台空闲轮询' : '已关闭后台空闲轮询')
+    } catch (e: any) {
+      toast(String(e?.message || '后台轮询设置失败，请稍后再试'))
+    } finally {
+      setChargeDeviceBusy(false)
+    }
+  }, [chargeLiveStatus.backgroundPollEnabled, toast])
+
+  const handleStopChargeLiveIsland = useCallback(async () => {
+    if (!isChargeLiveIslandSupported()) return
+    setChargeDeviceBusy(true)
+    try {
+      const next = await stopChargeLiveIsland()
+      setChargeLiveStatus(next)
+      toast('已关闭充电灵动岛实况')
+    } catch (e: any) {
+      toast(String(e?.message || '关闭充电实况失败，请稍后再试'))
+    } finally {
+      setChargeDeviceBusy(false)
+    }
+  }, [toast])
 
   /* ---------------- 真实模式冷启动初始化与会话监听 ---------------- */
   const didInitReal = useRef(false)
@@ -2091,6 +2366,131 @@ export default function App() {
         </Modal>
       )
     }
+    if (modal.kind === 'revokeChargeDevice') {
+      return (
+        <Modal title="注销并重置充电设备" onClose={() => setModal(null)}>
+          <p className="bodycopy">
+            将吊销当前匿名设备凭证并清除本机密钥。下次启动后会注册新设备，原收藏与空闲提醒不会自动转移。
+          </p>
+          <p className="bodycopy" style={{ marginTop: 6, color: 'var(--ik-grey)' }}>
+            仅影响充电后端（charge.qianze.top），不会清除教务、学习通、电费或校园卡数据。
+          </p>
+          <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+            <button type="button" className="softbtn" style={{ flex: 1 }} onClick={() => setModal(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="primary"
+              style={{ flex: 1, background: 'var(--ik-hue-rose)' }}
+              disabled={chargeDeviceBusy}
+              onClick={() => void handleRevokeChargeDevice()}
+            >
+              确认注销
+            </button>
+          </div>
+        </Modal>
+      )
+    }
+    if (modal.kind === 'chargeLiveGuide') {
+      const notifOk = Boolean(chargeLiveStatus.notificationsEnabled && chargeLiveStatus.permissionGranted)
+      const isApi36 = chargeLiveStatus.sdkInt >= 36
+      const promotedOk = Boolean(chargeLiveStatus.promotedAllowed)
+      return (
+        <Modal title="充电灵动岛开启引导" onClose={() => setModal(null)}>
+          <p className="bodycopy">
+            点进任意充电中的插口详情页并点击「开启实况」，即可在状态栏/通知栏实时跟踪充电进度，每 5 分钟检查一次，变空闲后立即提醒并自动关闭。
+          </p>
+          <div className="cc-guide-list">
+            <div className="cc-guide-item">
+              <span>系统通知权限</span>
+              <b>{notifOk ? '已开启' : '未开启（必需）'}</b>
+            </div>
+            <div className="cc-guide-item">
+              <span>实况展示形态</span>
+              <b>
+                {isApi36
+                  ? promotedOk
+                    ? 'Android 16 实况胶囊已就绪'
+                    : '需开启「实况通知」胶囊权限'
+                  : '常驻进度通知（Android 8–15）'}
+              </b>
+            </div>
+            <div className="cc-guide-item">
+              <span>后台 15 分钟空闲轮询</span>
+              <b>{chargeLiveStatus.backgroundPollEnabled ? '已开启' : '未开启'}</b>
+            </div>
+          </div>
+          <div className="cc-guide-actions">
+            {!notifOk ? (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void openChargeNotificationSettings()}
+              >
+                前往开启系统通知权限
+              </button>
+            ) : isApi36 && !promotedOk ? (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void openChargeLiveSettings()}
+              >
+                前往开启实况胶囊权限
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={notifOk && (!isApi36 || promotedOk) ? 'primary' : 'softbtn'}
+              onClick={() => {
+                setModal(null)
+                setTab('home')
+                setSub('chargers')
+              }}
+            >
+              去充电桩挑选插口
+            </button>
+            {!chargeLiveStatus.backgroundPollEnabled ? (
+              <button
+                type="button"
+                className="softbtn"
+                disabled={chargeDeviceBusy}
+                onClick={() => void handleToggleChargeBackgroundPoll()}
+              >
+                同步开启 15 分钟后台轮询
+              </button>
+            ) : null}
+            <button type="button" className="softbtn" onClick={() => setModal(null)}>
+              关闭
+            </button>
+          </div>
+        </Modal>
+      )
+    }
+    if (modal.kind === 'chargeBgPermGuide') {
+      return (
+        <Modal title="需要开启系统通知权限" onClose={() => setModal(null)}>
+          <p className="bodycopy">
+            后台空闲轮询会在系统后台定期检查关注的充电桩，需要允许科小喵发送系统通知，才能在出现空口时提醒你。
+          </p>
+          <div className="cc-guide-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setModal(null)
+                void openChargeNotificationSettings()
+              }}
+            >
+              前往系统通知设置
+            </button>
+            <button type="button" className="softbtn" onClick={() => setModal(null)}>
+              稍后再说
+            </button>
+          </div>
+        </Modal>
+      )
+    }
     if (modal.kind === 'updateSettings') {
       return (
         <UpdateSettingsModal
@@ -2165,7 +2565,20 @@ export default function App() {
       )
     if (sub === 'chargers')
       return chView ? (
-        <ChargersPage view={chView} refreshing={refreshing} onRefresh={manualRefresh} onBack={() => setSub(null)} />
+        <ChargersPage
+          view={chView}
+          refreshing={refreshing}
+          onRefresh={manualRefresh}
+          onBack={() => setSub(null)}
+          toast={toast}
+          openKey={chargerOpenKey}
+          onOpenKey={setChargerOpenKey}
+          refreshError={chargeError}
+          backHandlerRef={chargerBackRef}
+          userLocation={userLocation}
+          locating={locatingUser}
+          onLocate={() => void locateUser()}
+        />
       ) : (
         <>
           <PageHeader
@@ -2176,7 +2589,7 @@ export default function App() {
             onRefresh={manualRefresh}
             onBack={() => setSub(null)}
           />
-          <Empty title="暂无充电桩数据" sub="请检查网络连接后点击刷新重试。" icon="bolt">
+          <Empty title="暂无充电桩数据" sub={chargeError || '请检查网络连接后点击刷新重试。'} icon="bolt">
             <button className="softbtn" style={{ marginTop: 14 }} onClick={manualRefresh} disabled={refreshing}>
               <Icon name="refresh" /> {refreshing ? '刷新中…' : '立即刷新'}
             </button>
@@ -2308,6 +2721,14 @@ export default function App() {
             })
           }}
           onOpenChargers={() => setSub('chargers')}
+          onOpenChargerDetail={(rowKey) => {
+            setChargerOpenKey(rowKey)
+            setSub('chargers')
+          }}
+          userLocation={userLocation}
+          locateSeq={locateSeq}
+          locating={locatingUser}
+          onLocateUser={() => locateUser()}
           onOpenClassrooms={(buildingName, campusId) => {
             setClassroomInitBuilding(buildingName)
             setClassroomInitCampus(campusId === 'xiyuan' ? '西苑' : campusId === 'kaiyuan' ? '开元' : undefined)
@@ -2374,6 +2795,31 @@ export default function App() {
         chaoxingSupported={supportsChaoxing()}
         chaoxingLoggedIn={!!chaoxingDash?.loggedIn && !demoMode}
         onLogoutChaoxing={() => setModal({ kind: 'logoutChaoxing' })}
+        chargeDevice={supportsChargeBackend() ? {
+          activated: chargeDeviceState.activated,
+          revoked: chargeDeviceState.revoked,
+          userId: chargeDeviceState.userId,
+          favorites: chargeCounts.favorites,
+          subscriptions: chargeCounts.subscriptions,
+          busy: chargeDeviceBusy,
+          onRotate: () => void handleRotateChargeDevice(),
+          onRevoke: () => setModal({ kind: 'revokeChargeDevice' }),
+          ...(isChargeLiveIslandSupported() ? {
+            backgroundPollEnabled: chargeLiveStatus.backgroundPollEnabled,
+            lastPollText: chargeLiveStatus.lastPollAt > 0
+              ? `上次后台检查 ${new Date(chargeLiveStatus.lastPollAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`
+              : undefined,
+            liveActive: chargeLiveStatus.liveActive,
+            liveSummary: formatChargeLiveSummary(chargeLiveStatus.liveTarget),
+            promotedAllowed: chargeLiveStatus.promotedAllowed,
+            onToggleBackgroundPoll: () => void handleToggleChargeBackgroundPoll(),
+            onStopLiveIsland: () => void handleStopChargeLiveIsland(),
+            onOpenLiveIslandGuide: () => {
+              void refreshChargeDevice()
+              setModal({ kind: 'chargeLiveGuide' })
+            }
+          } : {})
+        } : undefined}
         onOpenExternal={(url) => void data.openExternal(url)}
         onOpenGuide={() => {
           void data.openInApp(HAUST_GUIDE_URL, '河科大生存指北').then((ok) => {

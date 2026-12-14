@@ -6,7 +6,7 @@ import type { AirconElectricityResult } from '../../types/aircon-electricity.ts'
 import type { DormElectricityResult } from '../../types/dorm-electricity.ts'
 
 export type NativePushChannel = 'haust_course' | 'haust_exam' | 'haust_power' | 'haust_digest'
-export type NativePushRoute = 'home' | 'schedule' | 'exam' | 'dashboard' | 'notices'
+export type NativePushRoute = 'home' | 'schedule' | 'exam' | 'dashboard' | 'notices' | 'chargers'
 export type LiveChipMode = 'countdown' | 'room' | 'course'
 
 export interface NativePushScheduleItem {
@@ -847,7 +847,7 @@ export async function consumePendingPushRoute(): Promise<NativePushRoute | null>
   if (!isAndroidNativePushSupported()) return null
   try {
     const { route } = await NativePush.consumePendingRoute()
-    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'notices') {
+    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'notices' || route === 'chargers') {
       return route
     }
     return null
@@ -863,7 +863,7 @@ export function subscribeNativePushRoute(cb: (route: NativePushRoute) => void): 
   void NativePush.addListener('pushRoute', (ev) => {
     if (!active) return
     const route = ev?.route
-    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'notices') {
+    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'notices' || route === 'chargers') {
       cb(route)
     }
   }).then((h) => {

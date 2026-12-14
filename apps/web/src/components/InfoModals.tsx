@@ -234,7 +234,7 @@ export function AboutModal({ connected, onClose }: { connected: boolean; onClose
       </div>
       <h3 style={{ textAlign: 'center' }}>科小喵 · 校园助手</h3>
       <p className="bodycopy">
-        界面按已确认的 HTML 原型改写，校园数据来自教务、校园门户与智惠充电接口。
+        界面按已确认的 HTML 原型改写，校园数据来自教务、校园门户与自建充电后端。
         {connected ? '' : '当前未连接本机数据服务。'}
       </p>
     </Modal>

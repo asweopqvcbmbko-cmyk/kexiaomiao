@@ -12,10 +12,6 @@ import { CapacitorHttp } from '@capacitor/core'
 export const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36'
 
-/** 充电桩用的手机小程序 UA（与桌面版一致） */
-const UA_MP =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49 NetType/WIFI Language/zh_CN miniProgram'
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function b64ToBytes(b64: string): Uint8Array {
@@ -136,42 +132,6 @@ export async function get(
         o = { ...o, referer: undefined }
       }
       return res as Res
-    } catch (err) {
-      lastErr = err
-      if (attempt < retries) await sleep(600 * attempt)
-    }
-  }
-  throw new Error('请求失败：' + (lastErr && lastErr.message ? lastErr.message : String(lastErr)))
-}
-
-/** 充电桩的 JSON POST（小程序 UA，超时/重试与桌面版一致） */
-export async function postJson(
-  url: string,
-  body: unknown,
-  opt: { timeoutMs?: number; retries?: number; headers?: Record<string, string> } = {}
-): Promise<any> {
-  const retries = Math.max(1, opt.retries || 2)
-  const timeoutMs = opt.timeoutMs || 12000
-  const headers = {
-    'User-Agent': UA_MP,
-    'Content-Type': 'application/json;charset=UTF-8',
-    Accept: 'application/json, text/plain, */*',
-    ...(opt.headers || {})
-  }
-  let lastErr: any = null
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      const res = await CapacitorHttp.request({
-        url,
-        method: 'POST',
-        headers,
-        data: body,
-        responseType: 'json',
-        connectTimeout: timeoutMs,
-        readTimeout: timeoutMs
-      })
-      const d = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-      return d
     } catch (err) {
       lastErr = err
       if (attempt < retries) await sleep(600 * attempt)

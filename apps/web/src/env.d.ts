@@ -31,7 +31,24 @@ declare global {
       refreshCourses: () => Promise<import('./types').CourseTable>
       refreshExams: () => Promise<{ fetchedAt: string; exams: import('./types').Exam[] }>
       refreshNotices: () => Promise<{ fetchedAt: string; items: import('./types').NoticeItem[]; stale?: boolean }>
-      refreshChargers: () => Promise<import('./types').ChargerData>
+      refreshChargers: (opts?: { poll?: boolean }) => Promise<import('./types').ChargerData>
+      /** 充电后端（ADR-006 匿名设备凭证），仅访问 charge.qianze.top */
+      chargeStations?: (opts?: { slim?: boolean; onlyFree?: boolean; provider?: string; poll?: boolean }) => Promise<import('./android/lib/charge-core').StationList>
+      chargeSiteDetail?: (name: string, provider: string, opts?: { poll?: boolean }) => Promise<import('./android/lib/charge-core').SiteDetail>
+      chargeFavorites?: () => Promise<import('./android/lib/charge-backend').ChargeFavorite[]>
+      chargeAddFavorite?: (fav: import('./android/lib/charge-backend').ChargeFavorite) => Promise<boolean>
+      chargeRemoveFavorite?: (favKey: string) => Promise<boolean>
+      chargeNotifySubs?: () => Promise<import('./android/lib/charge-backend').NotifySub[]>
+      chargeAddNotifySub?: (sub: import('./android/lib/charge-backend').NotifySubPayload) => Promise<import('./android/lib/charge-backend').NotifySub>
+      chargeRemoveNotifySub?: (favKey: string) => Promise<boolean>
+      chargePollEvents?: () => Promise<import('./android/lib/charge-backend').ChargeEvent[]>
+      chargeAckEvents?: (ids: number[]) => Promise<void>
+      chargeRotateDevice?: () => Promise<void>
+      chargeRevokeDevice?: () => Promise<void>
+      chargeDeviceState?: () => Promise<import('./android/lib/charge-backend').DeviceState>
+      chargeAppConfig?: () => Promise<unknown>
+      chargeTrackEvents?: (payload: import('./android/lib/charge-track').ChargeTrackBatchPayload) => Promise<{ ok: boolean; accepted?: number; skipped?: boolean }>
+      chargeVisitorId?: () => string
       refreshCard: () => Promise<import('./types').CardInfo>
       classroomMeta?: (campus?: string) => Promise<import('./types').ClassroomMeta>
       classroomFree?: (query: import('./types').ClassroomDayQuery) => Promise<import('./types').ClassroomQueryResult>

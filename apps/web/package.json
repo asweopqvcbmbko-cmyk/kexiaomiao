@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node tests/offline-unit-test.mjs"
+    "test": "node tests/offline-unit-test.mjs && node tests/charge-backend-test.mjs && node tests/charge-stage2-test.mjs && node tests/charge-track-test.mjs"
   },
   "dependencies": {
     "@capacitor/core": "8.6.0",
@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@types/geojson": "^7946.0.16",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

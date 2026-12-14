@@ -2321,12 +2321,14 @@ public class SchoolBrowserPlugin extends Plugin {
     @PluginMethod
     public void openExternal(PluginCall call) {
         String url = call.getString("url");
-        if (url == null || !(url.startsWith("http://") || url.startsWith("https://") || url.startsWith("androidamap://") || url.startsWith("baidumap://") || url.startsWith("geo:"))) {
+        boolean miniProgram = url != null && url.matches("weixin://dl/business/\\?appid=wx[a-zA-Z0-9]{16}");
+        if (url == null || !(miniProgram || url.startsWith("http://") || url.startsWith("https://") || url.startsWith("androidamap://") || url.startsWith("baidumap://") || url.startsWith("geo:"))) {
             call.reject("bad url");
             return;
         }
         try {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            if (miniProgram) i.setPackage("com.tencent.mm");
             i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(i);
             JSObject ret = new JSObject();

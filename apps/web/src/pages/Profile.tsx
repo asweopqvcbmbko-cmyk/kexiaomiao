@@ -59,6 +59,27 @@ type ProfileProps = {
   chaoxingSupported?: boolean
   chaoxingLoggedIn?: boolean
   onLogoutChaoxing?: () => void
+  /** 充电匿名设备（ADR-006）：由 App 传入实时状态与操作 */
+  chargeDevice?: {
+    activated: boolean
+    revoked: boolean
+    userId: number | null
+    favorites: number | null
+    subscriptions: number | null
+    busy?: boolean
+    onRotate: () => void
+    onRevoke: () => void
+    /** Stage 3 原生后台轮询与充电灵动岛（仅 Android 原生传入，桌面端隐藏） */
+    backgroundPollEnabled?: boolean
+    lastPollText?: string
+    liveActive?: boolean
+    liveSummary?: string
+    promotedAllowed?: boolean
+    onToggleBackgroundPoll?: () => void
+    onRunBackgroundPollNow?: () => void
+    onStopLiveIsland?: () => void
+    onOpenLiveIslandGuide?: () => void
+  }
   subPage?: ProfileSubPage
   onSubPageChange?: (page: ProfileSubPage) => void
   pushPrefs?: NativePushPrefs
@@ -458,7 +479,64 @@ export function Profile(props: ProfileProps) {
           onClick: props.onClearCred
         }
       ]
-    }
+    },
+    ...(props.chargeDevice ? [{
+      title: '充电匿名设备',
+      rows: [
+        {
+          title: '设备状态',
+          description: '仅用于充电后端，不含任何教务信息',
+          value: props.chargeDevice.revoked ? '已吊销' : props.chargeDevice.activated ? '已激活' : '未激活',
+          icon: 'bolt' as const,
+          tone: 'teal' as const,
+          dot: props.chargeDevice.activated && !props.chargeDevice.revoked
+        },
+        {
+          title: '收藏与提醒',
+          description: props.chargeDevice.favorites == null || props.chargeDevice.subscriptions == null ? '部分数据暂不可用' : '已同步到自建充电后端',
+          value: `${props.chargeDevice.favorites ?? '—'} 收藏 · ${props.chargeDevice.subscriptions ?? '—'} 提醒`,
+          icon: 'heart' as const,
+          tone: 'pink' as const
+        },
+        ...(props.chargeDevice.onToggleBackgroundPoll ? [{
+          title: '后台空闲轮询（15 分钟）',
+          description: props.chargeDevice.lastPollText || '应用切到后台后由系统定时检查空口提醒',
+          value: props.chargeDevice.backgroundPollEnabled ? '已开启' : '未开启',
+          icon: 'bell' as const,
+          tone: 'green' as const,
+          dot: Boolean(props.chargeDevice.backgroundPollEnabled),
+          onClick: props.chargeDevice.busy || props.chargeDevice.revoked ? undefined : props.chargeDevice.onToggleBackgroundPoll
+        }] : []),
+        ...(props.chargeDevice.onStopLiveIsland ? [{
+          title: '充电灵动岛实况',
+          description: props.chargeDevice.liveActive
+            ? `${props.chargeDevice.liveSummary || '监控中'} · 点击关闭`
+            : '点此查看开启引导、权限状态并前往挑选插口',
+          value: props.chargeDevice.liveActive ? '监控中' : '去开启',
+          icon: 'bolt' as const,
+          tone: 'amber' as const,
+          dot: Boolean(props.chargeDevice.liveActive),
+          onClick: props.chargeDevice.liveActive
+            ? props.chargeDevice.onStopLiveIsland
+            : props.chargeDevice.onOpenLiveIslandGuide
+        }] : []),
+        {
+          title: '轮换设备凭证',
+          description: '换发新的匿名令牌，旧令牌立即失效',
+          icon: 'refresh' as const,
+          tone: 'blue' as const,
+          syncing: Boolean(props.chargeDevice.busy),
+          onClick: props.chargeDevice.busy || !props.chargeDevice.activated ? undefined : props.chargeDevice.onRotate
+        },
+        {
+          title: '注销并重置设备',
+          description: '吊销匿名设备并清除本机密钥，需二次确认',
+          icon: 'logout' as const,
+          tone: 'red' as const,
+          onClick: props.chargeDevice.busy || !props.chargeDevice.activated ? undefined : props.chargeDevice.onRevoke
+        }
+      ]
+    }] : [])
   ]
 
   const identitySummary = `版本 ${versionName} · ${props.hasUpdate ? '发现新版本' : releaseLabel}`

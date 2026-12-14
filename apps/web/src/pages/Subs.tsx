@@ -268,59 +268,6 @@ export function NoticesPage(props: {
   )
 }
 
-export function ChargersPage(props: {
-  view: NonNullable<ReturnType<typeof chargerView>>
-  refreshing: boolean
-  onRefresh: () => void
-  onBack: () => void
-}) {
-  const { view } = props
-  return (
-    <SubShell
-      title="充电桩"
-      sub={`空闲 ${view.free} / ${view.total} · ${view.rows.length} 个点位`}
-      eyebrow="CHARGING PILES"
-      refreshing={props.refreshing}
-      onRefresh={props.onRefresh}
-      onBack={props.onBack}
-    >
-      <div className="card stats">
-        <div className="stat">
-          <strong>{view.free}</strong>
-          <small>当前空闲</small>
-        </div>
-        <div className="stat">
-          <strong>{view.total}</strong>
-          <small>总端口</small>
-        </div>
-        <div className="stat">
-          <strong>{view.devices}</strong>
-          <small>设备数</small>
-        </div>
-      </div>
-      <div className="card">
-        {view.rows.map((r) => (
-          <div className="taskrow" key={r.name}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <b style={{ fontSize: 14 }}>{r.name}</b>
-              <small style={{ display: 'block', marginTop: 3 }}>
-                {r.distance} m · 充电中 {r.charging} · {r.devices} 台设备
-              </small>
-              <div className="charge-track" style={{ marginTop: 8 }}>
-                <i style={{ width: `${r.percent}%` }} />
-              </div>
-            </div>
-            <strong style={{ fontSize: 15, color: r.free ? 'var(--brand)' : 'var(--muted)', flexShrink: 0 }}>
-              {r.free}/{r.total}
-            </strong>
-          </div>
-        ))}
-      </div>
-      <p className="footer-note">数据来自智惠充电公开接口{view.stale ? '（本地缓存）' : ''}</p>
-    </SubShell>
-  )
-}
-
 export function CardPage(props: {
   view: { balance: string | null; at: string; stale: boolean } | null
   refreshing: boolean

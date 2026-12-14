@@ -9,6 +9,9 @@
  *   eams / notices / card → 从桌面端逐行移植的解析模块
  */
 import { chaoxing, eams, notices, card, chargers } from './lib/exports'
+import { createCapacitorChargeHttp, createChargeBackend, createDeviceStore } from './lib/charge-backend'
+import { getOrCreateVisitorId, type ChargeTrackBatchPayload } from './lib/charge-track'
+import type { Connector, SiteDetail } from './lib/charge-core'
 import {
   acquireClassroomTokenViaEngine,
   fetchClassroomFreeDayFast,
@@ -500,6 +503,28 @@ const PORTAL_AUTO_LOGIN_TS_KEY = 'haust.portal.autologin.lastAt'
 const CHAOXING_AUTO_LOGIN_TS_KEY = 'haust.cx.autologin.lastAt'
 const RUNTIME_VERSION_KEY = 'haust.runtime.lastVersion'
 const appUpdater = registerPlugin<{ getAppVersion(): Promise<{ versionCode: number }> }>('AppUpdater')
+
+/**
+ * 充电后端匿名设备凭证存储（Android Keystore + AES-GCM）。
+ * 与 SchoolCredentials 完全隔离：独立插件、独立 SharedPreferences 文件。
+ */
+const deviceAuth = registerPlugin<{
+  load(options: { key: string }): Promise<{ value?: string | null }>
+  save(options: { key: string; value: string }): Promise<void>
+  clear(): Promise<void>
+}>('DeviceAuth')
+// 凭证仅交给原生安全存储，插件不可用时向调用方返回错误。
+const deviceStore = createDeviceStore(deviceAuth)
+const chargeVisitorId = getOrCreateVisitorId(typeof localStorage !== 'undefined' ? localStorage : null)
+export const chargeBackend = createChargeBackend({
+  http: createCapacitorChargeHttp(CapacitorHttp),
+  store: deviceStore,
+  platform: 'android',
+  deviceModel: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 120) : 'unknown',
+  appVersion: '0.3.4',
+  clientSource: 'kexiaomiao-android',
+  visitorId: chargeVisitorId
+})
 let autoLoginTripped = false
 let chaoxingAutoLoginTripped = false
 let runtimeVersionCheck: Promise<boolean> | undefined
@@ -2129,11 +2154,12 @@ export const androidApi = {
     })
   },
 
-  refreshChargers: () => {
+  refreshChargers: (opts?: { poll?: boolean }) => {
     const version = publicCacheVersion
-    return single('chargers:' + version, async () => {
+    const poll = Boolean(opts?.poll)
+    return single('chargers:' + version + ':' + (poll ? 'poll' : 'user'), async () => {
       try {
-        const data = await chargers.collect()
+        const data = await chargers.collect({ backend: chargeBackend, poll })
         log('chargers', data && data.rows ? data.rows.length : 'none')
         if (version !== publicCacheVersion) throw new DOMException('充电桩缓存已清理，请重试', 'AbortError')
         if (data && data.rows) return write('chargers', data)
@@ -2141,11 +2167,29 @@ export const androidApi = {
       } catch (e: any) {
         log('chargers FAIL', e && e.message)
         const cached = version === publicCacheVersion && read('chargers')
-        if (cached) return { ...(cached as object), stale: true, error: String(e?.message || e) }
+        if (cached) return { ...(cached as object), stale: true, localCache: true, error: String(e?.message || e) }
         throw e
       }
     })
   },
+
+  /* ---------------- 充电后端（匿名设备） ---------------- */
+  chargeStations: (opts?: { slim?: boolean; onlyFree?: boolean; provider?: string; poll?: boolean }) => chargeBackend.fetchStations(opts),
+  chargeSiteDetail: (name: string, provider: string, opts?: { poll?: boolean }) => chargeBackend.fetchSiteDetail(name, provider, opts),
+  chargeFavorites: () => chargeBackend.listFavorites(),
+  chargeAddFavorite: (fav: import('./lib/charge-backend').ChargeFavorite) => chargeBackend.addFavorite(fav),
+  chargeRemoveFavorite: (favKey: string) => chargeBackend.removeFavorite(favKey),
+  chargeNotifySubs: () => chargeBackend.listNotifySubs(),
+  chargeAddNotifySub: (sub: import('./lib/charge-backend').NotifySubPayload) => chargeBackend.addNotifySub(sub),
+  chargeRemoveNotifySub: (favKey: string) => chargeBackend.removeNotifySub(favKey),
+  chargePollEvents: () => chargeBackend.pollNotifyPending(),
+  chargeAckEvents: (ids: number[]) => chargeBackend.ackNotifyEvents(ids),
+  chargeRotateDevice: () => chargeBackend.rotateDeviceToken(),
+  chargeRevokeDevice: () => chargeBackend.revokeDevice(),
+  chargeDeviceState: () => chargeBackend.deviceState(),
+  chargeAppConfig: () => chargeBackend.appConfig(),
+  chargeTrackEvents: (payload: ChargeTrackBatchPayload) => chargeBackend.trackEvents(payload),
+  chargeVisitorId: () => chargeVisitorId,
 
   cached: () => withEngine(async () => {
     const buildChanged = await checkRuntimeVersion()
@@ -2163,11 +2207,12 @@ export const androidApi = {
     const noticeCache = idbNotices.length > 0
       ? { fetchedAt: new Date().toISOString(), items: idbNotices }
       : read('notices')
+    const cachedChargers = read('chargers')
     return {
       courses: read('courses'),
       exams: read('exams'),
       notices: noticeCache,
-      chargers: read('chargers'),
+      chargers: cachedChargers ? { ...(cachedChargers as object), localCache: true } : cachedChargers,
       card: read('card'),
       session
     }
@@ -2263,7 +2308,8 @@ export const androidApi = {
   },
 
   openExternal: async (url: string) => {
-    if (!/^(https?:\/\/|androidamap:\/\/|baidumap:\/\/|geo:)/.test(url || '')) return false
+    if (!/^(https?:\/\/|androidamap:\/\/|baidumap:\/\/|geo:)/.test(url || '') &&
+        !/^weixin:\/\/dl\/business\/\?appid=wx[a-zA-Z0-9]{16}$/.test(url || '')) return false
     try {
       await browser.openExternal({ url })
       return true

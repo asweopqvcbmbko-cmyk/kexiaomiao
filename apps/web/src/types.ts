@@ -298,19 +298,50 @@ export type ClassroomQueryResult = {
 }
 
 /** 充电桩：一行 = 一个楼栋（同一栋的多个平台点位已聚合） */
+export type ChargerConnector = {
+  connectorId: string
+  status: 'AVAILABLE' | 'CHARGING' | 'OFFLINE' | 'FAULT' | 'UNKNOWN'
+  power?: number | null
+  elapsedMinutes?: number | null
+  chargingSince?: string | null
+  remainingMinutes?: number | null
+  estimatedEndTime?: string | null
+  elapsedSource?: string | null
+  stationId?: string
+}
+
+export type ChargerJump = { name?: string | null; appId?: string | null }
+
 export type ChargerRow = {
   area: string
   display: string
   raw: string
+  /** 聚合键 provider|name|areaId，跨端 favKey（CONTRACT §4.5）。 */
+  key?: string
+  provider?: string
+  providerName?: string
+  areaId?: string
+  zone?: string | null
+  zoneLabel?: string
+  stationIds?: string[]
+  /** 原始站点名（详情接口按 name 查询用）。 */
+  stationName?: string
   devices: string
   deviceCount: number
   points: number
   total: number
   free: number
   charging: number
-  distance: number
+  /** 真实距离（米）或 null；禁止使用 999999 之类的哨兵值。 */
+  distance: number | null
+  /** 后端原始距离（米）；null 表示服务端没给起点，界面必须显示「距离未知」。 */
+  distanceMeters?: number | null
   lat?: number | null
   lng?: number | null
+  maxElapsedMinutes?: number | null
+  full?: boolean
+  connectors?: ChargerConnector[]
+  jump?: ChargerJump | null
   error?: string | null
 }
 
@@ -326,11 +357,16 @@ export type ChargerData = {
   anchor: { name: string; lat: number; lng: number }
   radius?: number
   rawDevices?: number
+  /** 后端数据新鲜度（秒），唯一可信信号（CONTRACT §6.3）。 */
+  ageSec?: number | null
+  providers?: string[]
   rows: ChargerRow[]
   byArea: Record<string, ChargerAreaStat>
   totals: ChargerAreaStat
   coverageNote: string
   stale?: boolean
+  /** true 表示本机离线缓存或启动快照；false 且 stale=true 表示服务端缓存延迟。 */
+  localCache?: boolean
   error?: string
   blocked?: boolean
 }

@@ -3799,3 +3799,583 @@ b, strong { font-weight: 650; }
   margin-top: 2px;
   text-align: left;
 }
+
+/* ── 充电桩（路线 A）：对齐小程序信息架构，复用 --ik-* 变量与四态色 ────── */
+/* 隔离长列表的绘制层，防止 WebView 捕获画面时压缩统计卡和搜索框背景。 */
+.cc-stats, .cc-search, .cc-telemetry, .cc-fav-banner { transform: translateZ(0); }
+.cc-search { margin-bottom: var(--ik-space-gap); }
+.cc-coverage {
+  padding: var(--ik-space-pad);
+  margin-bottom: var(--ik-space-gap);
+  color: var(--ik-slate);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.cc-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cc-row-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--ik-radius-full);
+  flex: none;
+}
+
+/* 收藏站点有空闲横幅 */
+.cc-fav-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: var(--ik-space-gap);
+  background: color-mix(in srgb, #34C759 10%, var(--ik-card));
+  border: 1px solid color-mix(in srgb, #34C759 24%, transparent);
+  text-align: left;
+  color: var(--ik-ink);
+}
+.cc-fav-banner-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--ik-radius-full);
+  background: #34C759;
+  color: var(--brand-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.cc-fav-banner-icon svg { width: 16px; height: 16px; }
+.cc-fav-banner-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cc-fav-banner-copy b { font-size: 13px; color: var(--ik-ink); }
+.cc-fav-banner-copy small { font-size: 11px; color: #34C759; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-fav-banner > svg { width: 15px; height: 15px; color: #34C759; flex: none; }
+
+/* 4 宫格 KPI（充电站 / 总接口 / 空闲中 / 充电中） */
+.cc-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: var(--ik-space-gap);
+}
+.cc-kpi-card {
+  padding: 12px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: var(--ik-radius-tile);
+}
+.cc-kpi-card strong {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--ik-ink);
+}
+.cc-kpi-card small { font-size: 11px; color: var(--ik-grey); }
+.cc-kpi-card.is-free strong, .cc-kpi-card.is-free small { color: #34C759; }
+.cc-kpi-card.is-charging strong, .cc-kpi-card.is-charging small { color: #FF9500; }
+
+/* 遥测状态心跳条 */
+.cc-telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--ik-grey);
+}
+.cc-telemetry-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.cc-telemetry-left span { color: var(--ik-slate); font-weight: 500; }
+.cc-telemetry-left small { font-size: 11px; color: var(--ik-grey); }
+.cc-telemetry-dev { font-size: 11px; color: var(--ik-grey); flex: none; }
+.cc-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--ik-radius-full);
+  flex: none;
+}
+.cc-pulse-dot.is-online { background: #34C759; box-shadow: 0 0 0 3px color-mix(in srgb, #34C759 22%, transparent); }
+.cc-pulse-dot.is-stale { background: #FF9500; box-shadow: 0 0 0 3px color-mix(in srgb, #FF9500 22%, transparent); }
+.cc-pulse-dot.is-offline { background: #FF3B30; box-shadow: 0 0 0 3px color-mix(in srgb, #FF3B30 20%, transparent); }
+
+/* 筛选胶囊（带平台点与数量徽章） */
+.cc-filters { align-items: center; padding-bottom: 2px; }
+.cc-chip { display: inline-flex; align-items: center; gap: 5px; }
+.cc-chip svg { width: 13px; height: 13px; }
+.cc-chip.is-fav-idle { color: #FF9500; border-color: color-mix(in srgb, #FF9500 28%, var(--ik-hairline)); }
+.cc-chip.is-fav-chip { background: #FF9500; color: var(--brand-ink); border-color: transparent; }
+.cc-chip-count {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--ik-radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, #FF9500 18%, transparent);
+  color: #FF9500;
+  font-variant-numeric: tabular-nums;
+}
+.cc-chip.selected .cc-chip-count { background: var(--ik-card); color: var(--ik-ink); }
+.cc-chip-dot { width: 6px; height: 6px; border-radius: var(--ik-radius-full); flex: none; }
+.cc-chip-dot.is-zzsx { background: #34C759; }
+.cc-chip-dot.is-cdz { background: #8E8E93; }
+.cc-chip-dot.is-leyaoyao { background: var(--ik-iris); }
+.cc-chip-dot.is-isfdz { background: #FF9500; }
+
+.cc-sort-row { margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+.cc-sort-label { font-size: 12px; color: var(--ik-grey); flex: none; }
+
+/* 平台色签 */
+.cc-prov-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+.cc-prov-tag.is-zzsx { color: #34C759; background: color-mix(in srgb, #34C759 13%, transparent); }
+.cc-prov-tag.is-cdz { color: var(--ik-slate); background: var(--ik-chip); }
+.cc-prov-tag.is-leyaoyao { color: var(--ik-iris); background: var(--ik-iris-tint); }
+.cc-prov-tag.is-isfdz { color: #FF9500; background: color-mix(in srgb, #FF9500 14%, transparent); }
+
+/* 列表站点卡片（对齐小程序 StationCard） */
+.cc-station-list { display: flex; flex-direction: column; gap: var(--ik-space-gap); }
+.cc-station-card { overflow: hidden; }
+.cc-station-main {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 16px 13px;
+  text-align: left;
+  background: transparent;
+}
+.cc-station-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-station-name { font-size: 15px; font-weight: 650; color: var(--ik-ink); }
+.cc-dist-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--ik-grey);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.cc-dist-tag svg { width: 12px; height: 12px; }
+.cc-station-mid { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cc-free-figure { display: flex; align-items: baseline; gap: 6px; }
+.cc-free-num { font-size: 26px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.cc-free-num.is-free { color: #34C759; }
+.cc-free-num.is-muted { color: #8E8E93; }
+.cc-free-sub { font-size: 12px; color: var(--ik-grey); }
+.cc-meta-pills { display: flex; align-items: center; gap: 6px; flex: none; }
+.cc-meta-pill {
+  font-size: 11px;
+  color: var(--ik-slate);
+  background: var(--ik-chip);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+/* 占用进度条与分级提示 */
+.cc-occ-wrap { display: flex; flex-direction: column; gap: 5px; }
+.cc-occ-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--ik-radius-full);
+  background: var(--ik-chip-ground);
+  overflow: hidden;
+}
+.cc-occ-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--ik-radius-full);
+  transition: width 0.35s var(--ik-spring);
+}
+.cc-occ-fill.is-free { background: #34C759; }
+.cc-occ-fill.is-high { background: #FF9500; }
+.cc-occ-fill.is-full { background: #FF3B30; }
+.cc-occ-fill.is-offline { background: #8E8E93; }
+.cc-occ-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-occ-charging { font-size: 11px; color: var(--ik-grey); }
+.cc-occ-label { font-size: 11px; font-weight: 550; text-align: right; }
+.cc-occ-label.is-free { color: #34C759; }
+.cc-occ-label.is-high { color: #FF9500; }
+.cc-occ-label.is-full { color: #FF3B30; }
+.cc-occ-label.is-offline { color: #8E8E93; }
+
+/* 卡片底部快捷操作条（收藏 + 空闲提醒） */
+.cc-station-foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--ik-hairline);
+  background: color-mix(in srgb, var(--ik-chip) 36%, var(--ik-card));
+}
+.cc-foot-btn {
+  min-height: 42px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ik-slate);
+  background: transparent;
+}
+.cc-foot-btn + .cc-foot-btn { border-left: 1px solid var(--ik-hairline); }
+.cc-foot-btn svg { width: 14px; height: 14px; flex: none; }
+.cc-foot-btn.is-fav {
+  color: #FF9500;
+  background: color-mix(in srgb, #FF9500 10%, transparent);
+}
+.cc-foot-btn.is-sub {
+  color: var(--ik-iris);
+  background: var(--ik-iris-tint);
+}
+.cc-foot-btn:disabled { opacity: 0.48; }
+
+/* ── 站点详情：摘要三宫格 + 图例 + 竖向电池格插口阵列 ─────────────────── */
+.cc-site-summary {
+  padding: 15px 16px;
+  margin-bottom: var(--ik-space-gap);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cc-site-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-capacity-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--ik-radius-thumb);
+  background: var(--ik-ground);
+  font-size: 12px;
+  color: var(--ik-slate);
+}
+.cc-capacity-bar small { font-size: 11px; color: var(--ik-grey); }
+.cc-site-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.cc-site-kpi {
+  padding: 11px 6px;
+  border-radius: var(--ik-radius-picture);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.cc-site-kpi strong { font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.cc-site-kpi small { font-size: 11px; color: var(--ik-slate); }
+.cc-site-kpi.is-free { background: color-mix(in srgb, #34C759 11%, transparent); }
+.cc-site-kpi.is-free strong { color: #34C759; }
+.cc-site-kpi.is-charging { background: color-mix(in srgb, #FF9500 11%, transparent); }
+.cc-site-kpi.is-charging strong { color: #FF9500; }
+.cc-site-kpi.is-offline { background: var(--ik-chip); }
+.cc-site-kpi.is-offline strong { color: #8E8E93; }
+
+.cc-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: var(--ik-space-gap);
+  border-radius: var(--ik-radius-picture);
+}
+.cc-legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ik-slate); }
+.cc-zone-bar { margin-bottom: var(--ik-space-gap); }
+
+/* 设备卡片与竖向电池格插口进度阵列 */
+.cc-device-list { display: flex; flex-direction: column; gap: var(--ik-space-gap); }
+.cc-device-card { padding: 14px 14px 12px; }
+.cc-device-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.cc-device-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cc-device-id b { font-size: 15px; font-weight: 700; color: var(--ik-ink); letter-spacing: -0.01em; }
+.cc-dev-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: #8E8E93;
+  background: var(--ik-chip);
+  flex: none;
+}
+.cc-dev-badge.is-free { color: #34C759; background: color-mix(in srgb, #34C759 13%, transparent); }
+
+.cc-port-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 8px 4px;
+  padding: 10px 8px;
+  border-radius: var(--ik-radius-picture);
+  background: var(--ik-ground);
+  border: 1px solid var(--ik-hairline);
+}
+.cc-port-grid.is-compact { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cc-port-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  background: transparent;
+}
+.cc-port-col:active { transform: scale(0.92); }
+.cc-port-bar {
+  width: 100%;
+  max-width: 18px;
+  height: 44px;
+  border-radius: 5px;
+  background: var(--ik-chip-ground);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.cc-port-fill {
+  width: 100%;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--brand-ink);
+  transition: height 0.35s var(--ik-spring);
+}
+.cc-port-fill.is-available { background: #34C759; }
+.cc-port-fill.is-charging { background: #FF9500; }
+.cc-port-fill.is-fault { background: #FF3B30; }
+.cc-port-fill.is-offline { background: #8E8E93; }
+.cc-port-num {
+  font-size: 10px;
+  line-height: 1.1;
+  color: var(--ik-grey);
+  font-variant-numeric: tabular-nums;
+}
+.cc-port-num.is-free { color: #34C759; font-weight: 700; }
+
+.cc-device-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 0 2px;
+  font-size: 11px;
+}
+.cc-device-time { display: inline-flex; align-items: center; gap: 4px; color: var(--ik-grey); min-width: 0; }
+.cc-device-time svg { width: 12px; height: 12px; flex: none; }
+.cc-device-time span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-device-rec { color: #34C759; font-weight: 600; flex: none; }
+
+/* ── 单插口详情页（对齐海报 04） ──────────────────────────────────────── */
+.cc-port-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: var(--ik-space-gap);
+}
+.cc-telemetry-pill, .cc-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--ik-radius-full);
+  font-size: 12px;
+  font-weight: 550;
+  background: var(--ik-chip);
+  color: var(--ik-slate);
+}
+.cc-status-pill.is-available { color: #34C759; background: color-mix(in srgb, #34C759 13%, transparent); }
+.cc-status-pill.is-charging { color: #FF9500; background: color-mix(in srgb, #FF9500 13%, transparent); }
+.cc-status-pill.is-fault { color: #FF3B30; background: color-mix(in srgb, #FF3B30 13%, transparent); }
+.cc-status-pill.is-offline, .cc-status-pill.is-unknown { color: #8E8E93; background: var(--ik-chip); }
+
+.cc-port-hero {
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: var(--ik-space-gap);
+}
+.cc-port-hero-head h2 { font-size: 19px; font-weight: 700; color: var(--ik-ink); margin: 0; }
+.cc-port-hero-sub {
+  margin: 4px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ik-grey);
+}
+
+.cc-state-box {
+  padding: 14px;
+  border-radius: var(--ik-radius-tile);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cc-state-box.is-free {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: color-mix(in srgb, #34C759 10%, transparent);
+  color: #34C759;
+}
+.cc-state-box.is-charging {
+  background: var(--ik-ground);
+  border: 1px solid var(--ik-hairline);
+}
+.cc-state-box.is-muted { background: var(--ik-chip); color: var(--ik-slate); }
+.cc-state-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cc-state-row-left { display: flex; align-items: center; gap: 8px; }
+.cc-elapsed-chip {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: var(--ik-radius-full);
+  background: var(--ik-chip);
+  color: var(--ik-ink);
+  font-variant-numeric: tabular-nums;
+}
+.cc-charge-big { display: flex; align-items: baseline; gap: 6px; }
+.cc-charge-big strong { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cc-charge-big strong.is-normal { color: #34C759; }
+.cc-charge-big strong.is-overtime { color: #FF3B30; }
+.cc-charge-big small { font-size: 12px; color: var(--ik-grey); }
+.cc-charge-sub { margin: 0; font-size: 12px; font-weight: 600; color: #34C759; }
+.cc-charge-sub.is-overtime { color: #FF3B30; }
+.cc-charge-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--ik-grey); }
+
+.cc-port-notify {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--ik-radius-picture);
+  background: var(--ik-ground);
+  border: 1px solid var(--ik-hairline);
+}
+.cc-port-notify-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cc-port-notify-copy b { font-size: 13px; color: var(--ik-ink); }
+.cc-port-notify-copy small { font-size: 11px; color: var(--ik-grey); }
+.cc-port-notify .chip { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.cc-port-notify .chip svg { width: 14px; height: 14px; }
+
+.cc-telemetry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cc-metric-box {
+  padding: 12px;
+  border-radius: var(--ik-radius-picture);
+  background: var(--ik-ground);
+  border: 1px solid var(--ik-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cc-metric-box small { font-size: 11px; color: var(--ik-grey); }
+.cc-metric-box strong { font-size: 20px; font-weight: 700; color: var(--ik-ink); font-variant-numeric: tabular-nums; }
+.cc-metric-box em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--ik-grey); }
+.cc-metric-box span { font-size: 11px; color: var(--ik-grey); }
+
+.cc-kv-list {
+  border-radius: var(--ik-radius-picture);
+  background: var(--ik-ground);
+  border: 1px solid var(--ik-hairline);
+  padding: 2px 12px;
+}
+.cc-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 13px;
+}
+.cc-kv-row + .cc-kv-row { border-top: 1px solid var(--ik-hairline); }
+.cc-kv-row span { color: var(--ik-grey); flex: none; }
+.cc-kv-row b { color: var(--ik-ink); font-weight: 550; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.cc-port-cta { display: flex; flex-direction: column; gap: 8px; }
+.cc-port-primary { margin-top: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.cc-port-primary svg { width: 16px; height: 16px; }
+.cc-port-secondary { width: 100%; }
+
+.cc-note-card { padding: 14px 16px; }
+.cc-note-card b { display: block; font-size: 13px; color: var(--ik-ink); margin-bottom: 6px; }
+.cc-note-card p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--ik-grey); }
+
+.cc-jump-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  margin-top: 14px;
+}
+/* 详情页操作条：按钮在窄屏放不下时换行，不横向截断 */
+.cc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.cc-actions .chip { display: inline-flex; align-items: center; gap: 6px; }
+.cc-actions .chip svg { width: 15px; height: 15px; }
+
+/* 矢量地图与充电页实时测距标签（沿用 --ik-* 变量） */
+.cm-selected-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cm-dist-pill { background: var(--ik-chip); color: var(--ik-accent); font-variant-numeric: tabular-nums; }
+.cm-dist-btn {
+  background: var(--ik-chip);
+  color: var(--ik-ink-2);
+  border: 1px solid var(--ik-hairline);
+  cursor: pointer;
+}
+.hpc-dist { font-size: 11px; color: var(--ik-grey); font-variant-numeric: tabular-nums; margin-left: 2px; }
+.cc-locate-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  flex: none;
+}
+.cc-locate-btn svg { width: 13px; height: 13px; }
+
+/* Stage 3 后台提醒与充电灵动岛引导弹窗 */
+.cc-port-live-btns { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.cc-guide-list {
+  margin-top: 12px;
+  padding: 2px 12px;
+  border-radius: var(--ik-radius-picture);
+  background: var(--ik-ground);
+  border: 1px solid var(--ik-hairline);
+}
+.cc-guide-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  font-size: 13px;
+}
+.cc-guide-item + .cc-guide-item { border-top: 1px solid var(--ik-hairline); }
+.cc-guide-item span { color: var(--ik-grey); flex: none; }
+.cc-guide-item b { color: var(--ik-ink); font-weight: 600; text-align: right; }
+.cc-guide-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.cc-guide-actions .primary,
+.cc-guide-actions .softbtn { width: 100%; margin-top: 0; }
+.cc-guide-banner { margin-bottom: 10px; }

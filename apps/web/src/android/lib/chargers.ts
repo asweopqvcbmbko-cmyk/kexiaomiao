@@ -1,133 +1,105 @@
-// @ts-nocheck —— 从桌面端逐行移植的纯逻辑模块（解析/筛选），保持与桌面版一字不差。
-// 移植方式：require → import，module.exports → export；逻辑本身没有改。
-import * as areas from './areas'
-import * as zzsx from './zzsx'
-import DEFAULT_RULES from './rules-chargers'
-
+// 充电聚合层：数据源为自建后端 /api/v1（路线 A）。
+import { groupByStation, providerLabel } from './charge-core.ts'
+import type { StationItem } from './charge-core.ts'
+import type { ChargerAreaStat, ChargerData, ChargerRow } from '../../types'
 
 /**
- * 充电桩采集入口（智惠充电）
+ * 充电桩采集入口（自建 Go 后端 /api/v1）
  *
- * 纯 Node 实现：不 require electron、不开浏览器窗口、不用学校登录态，
- * 所以既能被主进程调用，也能被 scripts/parity-chargers.cjs 直接用 node 跑。
+ * 数据源：GET https://charge.qianze.top/api/v1/stations（完整 connectors）
+ * 鉴权与重试在 charge-backend.ts 内完成；本层只做聚合与落库结构。
  */
 
-const COVERAGE_NOTE = '智惠充电仅覆盖生活区（菁园/嘉园/乾园/德园/小北门等），教学楼区域暂无桩位数据'
+const COVERAGE_NOTE = '数据来自自建充电后端（双新电器 / 充电桩平台 / 乐摇摇 / 大功率快充）'
 
-/**
- * 同一个楼栋会被平台拆成多个点位（嘉园4号楼 ×4、菁园1号楼 ×4），
- * 直接展示会刷出一堆同名卡片，所以按「区域 + 展示名」再聚合一次。
- */
-function aggregate(points, rules) {
-  const aliases = areas.getAreaAliases(rules)
-  const byKey = new Map()
-
-  for (const p of points) {
-    const codes = (p.codes || []).filter(Boolean)
-    const device = codes.join(',')
-    const area = areas.canonicalArea(p.name, aliases)
-    const display = areas.displayName(p.name, device, rules)
-    const key = area + '\u0000' + display
-
-    let row = byKey.get(key)
-    if (!row) {
-      row = {
-        area,
-        display,
-        raw: p.name,
-        devices: [],
-        points: 0,
-        total: 0,
-        free: 0,
-        charging: 0,
-        distance: p.distance,
-        latSum: 0,
-        lngSum: 0,
-        coordCount: 0,
-        error: null
-      }
-      byKey.set(key, row)
-    }
-    row.points += 1
-    row.total += p.total || 0
-    row.free += p.free || 0
-    row.charging += p.charging || 0
-    row.distance = Math.min(row.distance, p.distance)
-    if (Number.isFinite(p.lat) && Number.isFinite(p.lng)) {
-      row.latSum += p.lat
-      row.lngSum += p.lng
-      row.coordCount += 1
-    }
-    for (const c of codes) if (row.devices.indexOf(c) < 0) row.devices.push(c)
-    if (row.raw !== p.name && row.raw.split(' / ').indexOf(p.name) < 0) row.raw += ' / ' + p.name
-  }
-
-  const rows = [...byKey.values()].map((r) => ({
-    area: r.area,
-    display: r.display,
-    raw: r.raw,
-    devices: r.devices.join(','),
-    deviceCount: r.devices.length,
-    points: r.points,
-    total: r.total,
-    free: r.free,
-    charging: r.charging,
-    distance: Math.round(r.distance),
-    lat: r.coordCount > 0 ? +(r.latSum / r.coordCount).toFixed(6) : null,
-    lng: r.coordCount > 0 ? +(r.lngSum / r.coordCount).toFixed(6) : null,
-    error: r.error
+/** 把后端站点列表聚合为按楼栋分组的 ChargerRow；不改变后端原始插口编号。 */
+function aggregate(items: StationItem[]): {
+  rows: ChargerRow[]
+  byArea: Record<string, ChargerAreaStat>
+  totals: ChargerAreaStat
+} {
+  const grouped = groupByStation(items || [])
+  const rows: ChargerRow[] = grouped.map((row) => ({
+    area: row.zoneLabel || row.areaId || '其他',
+    // 卡片展示用短名（乾园8号楼），stationName 保留后端原名供 /site 查询
+    display: row.name,
+    raw: row.rawName,
+    key: row.key,
+    provider: row.provider,
+    providerName: row.providerName,
+    areaId: row.areaId,
+    zone: row.zone,
+    zoneLabel: row.zoneLabel,
+    stationIds: row.stationIds,
+    stationName: row.rawName,
+    devices: row.stationIds.join(','),
+    deviceCount: row.deviceCount,
+    points: row.stationIds.length,
+    total: row.totalPorts,
+    free: row.freePorts,
+    charging: row.chargingPorts,
+    // 真实距离或 null；999999 只用于排序，绝不能透传给 UI（CONTRACT §4.6）
+    distance: row.distanceMeters,
+    distanceMeters: row.distanceMeters,
+    lat: row.lat,
+    lng: row.lng,
+    maxElapsedMinutes: row.maxElapsedMinutes,
+    full: row.full,
+    connectors: row.connectors,
+    jump: row.jump,
+    error: null
   }))
 
-  // 空闲多的先看；同为 0 时按总容量和距离排
-  rows.sort(
-    (a, b) => b.free - a.free || b.total - a.total || a.distance - b.distance || a.display.localeCompare(b.display)
-  )
-  return rows
+  const byArea: Record<string, ChargerAreaStat> = {}
+  const totals: ChargerAreaStat = { points: 0, devices: 0, total: 0, free: 0 }
+  for (const row of rows) {
+    const area = row.area
+    const bucket = (byArea[area] = byArea[area] || { points: 0, devices: 0, total: 0, free: 0 })
+    bucket.points += 1
+    bucket.devices += row.deviceCount
+    bucket.total += row.total
+    bucket.free += row.free
+    totals.points += 1
+    totals.devices += row.deviceCount
+    totals.total += row.total
+    totals.free += row.free
+  }
+  return { rows, byArea, totals }
 }
 
-function summarize(rows) {
-  const byArea = {}
-  const totals = { points: 0, devices: 0, total: 0, free: 0 }
-  for (const r of rows) {
-    const a = (byArea[r.area] = byArea[r.area] || { points: 0, devices: 0, total: 0, free: 0 })
-    a.points += r.points
-    a.devices += r.deviceCount
-    a.total += r.total
-    a.free += r.free
-    totals.points += r.points
-    totals.devices += r.deviceCount
-    totals.total += r.total
-    totals.free += r.free
-  }
-  return { byArea, totals }
+/** 统一把后端返回的距离转成 number | null，绝不返回哨兵值。 */
+function toDistance(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 ? n : null
 }
 
 /**
- * @param {{rules?: object, timeoutMs?: number, retries?: number}} [opts]
- * @returns {Promise<object>} ChargerData
+ * @param {{ backend: import('./charge-backend').ChargeBackend }} opts
  */
-async function collect(opts = {}) {
-  const rules = opts.rules || DEFAULT_RULES
-  const anchor = rules.anchor
-  if (!anchor || !Number.isFinite(anchor.lat) || !Number.isFinite(anchor.lng)) {
-    throw new Error('rules.json 缺少有效的锚点坐标（anchor.lat / anchor.lng）')
-  }
-
-  const fetched = await zzsx.fetchWithLadder(rules, anchor, opts)
-  const points = zzsx.mergeDevices(zzsx.normalize(fetched.rows), Number(rules.merge_within_m) || 80)
-  if (!points.length) {
+async function collect(opts: { backend: import('./charge-backend').ChargeBackend; poll?: boolean }): Promise<ChargerData> {
+  if (!opts.backend) throw new Error('充电后端未初始化')
+  // 不要 slim=1：站点详情需要 connectors 才能渲染插口网格；自动轮询显式带 poll=1 避免虚增 PV/UV
+  const list = await opts.backend.fetchStations({ slim: false, poll: Boolean(opts.poll) })
+  const items = list.items || []
+  if (!items.length) {
     // 拿到 0 条不能当成功：调用方会据此回落缓存
-    throw new Error('智惠充电没有返回任何点位（接口可能改版或 srcId 失效）')
+    throw new Error('充电后端没有返回任何站点（接口可能变更或采集器离线）')
   }
 
-  const rows = aggregate(points, rules)
-  const { byArea, totals } = summarize(rows)
-
+  const normalized = items.map((item) => ({
+    ...item,
+    distanceMeters: toDistance(item.distanceMeters)
+  }))
+  const { rows, byArea, totals } = aggregate(normalized)
   return {
     fetchedAt: new Date().toISOString(),
-    anchor: { name: anchor.name, lat: anchor.lat, lng: anchor.lng },
-    radius: fetched.radius,
-    rawDevices: fetched.rows.length,
+    anchor: { name: '河南科技大学开元校区', lat: 34.59693, lng: 112.4208 },
+    rawDevices: items.length,
+    ageSec: list.ageSec ?? null,
+    stale: Boolean(list.stale),
+    localCache: false,
+    providers: [...new Set(items.map((item) => item.provider).filter(Boolean))],
     rows,
     byArea,
     totals,
@@ -135,5 +107,4 @@ async function collect(opts = {}) {
   }
 }
 
-export { collect, aggregate, summarize, COVERAGE_NOTE, DEFAULT_RULES }
-export const API_URL = zzsx.API_URL
+export { collect, aggregate, COVERAGE_NOTE, providerLabel }

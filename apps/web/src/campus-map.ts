@@ -28,6 +28,9 @@ export type CampusBuilding = {
   desc?: string
   badge?: string
   isPoi?: boolean
+  chargerKey?: string
+  /** 仅靠片区中心兜底落点（无实测/后端坐标），不参与真实测距 */
+  approximate?: boolean
 }
 
 type CampusAreas<Properties = Record<string, unknown>> = FeatureCollection<Polygon | MultiPolygon, Properties>
@@ -375,7 +378,7 @@ export const KAIYUAN_AREA_CENTERS: Record<string, [number, number]> = {
   开元: [112.415295, 34.602624]
 }
 
-/** 智惠充电各实测站点精确坐标（优先于按楼栋名猜测，支持标点校准台拖拽微调） */
+/** 各充电站点实测精确坐标（优先于按楼栋名猜测，支持标点校准台拖拽微调） */
 export const KAIYUAN_CHARGER_CENTERS: Record<string, [number, number]> = {
   乾园1号楼: [112.42082, 34.60305],
   乾园8号楼: [112.422179, 34.60178],
@@ -526,6 +529,27 @@ export function getCampusAreaCenters(campusId: MapCampusId): Record<string, [num
 
 export function getCampusChargerCenters(campusId: MapCampusId): Record<string, [number, number]> {
   return campusId === 'xiyuan' ? XIYUAN_CHARGER_CENTERS : KAIYUAN_CHARGER_CENTERS
+}
+
+export const ALL_CALIBRATED_CHARGER_CENTERS: Record<string, [number, number]> = {
+  ...KAIYUAN_CHARGER_CENTERS,
+  ...XIYUAN_CHARGER_CENTERS
+}
+
+/** 判断 WGS-84 坐标 [lng, lat] 是否落在指定校区矢量图边界内（与 KaiyuanMap maxBounds 一致） */
+export function isCoordInCampus(coord: readonly [number, number] | null | undefined, campusId: MapCampusId, pad = 0.004): boolean {
+  if (!coord) return false
+  const [lng, lat] = coord
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false
+  const b = CAMPUS_DATA_MAP[campusId].bounds
+  return lng >= b[0][0] - pad && lng <= b[1][0] + pad && lat >= b[0][1] - pad && lat <= b[1][1] + pad
+}
+
+/** 判断 WGS-84 坐标落在开元还是西苑校区；都不在则返回 null */
+export function detectCampusAtLocation(coord: readonly [number, number] | null | undefined, pad = 0.004): MapCampusId | null {
+  if (isCoordInCampus(coord, 'kaiyuan', pad)) return 'kaiyuan'
+  if (isCoordInCampus(coord, 'xiyuan', pad)) return 'xiyuan'
+  return null
 }
 
 /** 从教室名/宿舍名/站点名判断所属校区 */
@@ -693,7 +717,7 @@ export function matchRoomToBuilding(roomText: string, buildings: CampusBuilding[
   return named.find((b) => text.includes(b.name)) ?? null
 }
 
-/** 将 GCJ-02（高德/腾讯/微信定位与智惠充电接口）坐标转换为 OSM MapLibre 使用的 WGS-84 坐标 */
+/** 将 GCJ-02（高德/腾讯/微信定位等）坐标转换为 OSM MapLibre 使用的 WGS-84 坐标 */
 export function gcj02ToWgs84(lng: number, lat: number): [number, number] {
   const PI = Math.PI
   const a = 6378245.0

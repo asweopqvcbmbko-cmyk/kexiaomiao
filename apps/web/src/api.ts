@@ -69,6 +69,15 @@ function electricityService() {
   return bridge?.airconRequest ? createAirconElectricityService(localStorage, bridge.airconRequest) : undefined
 }
 
+export const supportsChargeBackend = () => !!haust()?.chargeSiteDetail
+
+// 设备操作、读回确认和实时详情必须保留服务端错误，失败时不能伪造成功或空集合。
+function chargeMethod<K extends keyof Haust>(key: K) {
+  const method = haust()?.[key]
+  if (!method) throw new Error('当前客户端未接入充电服务')
+  return method
+}
+
 export const data = {
   nativeAuth: (request: AuthRequest, options: AuthOptions): Promise<AuthResult> => {
     const authenticate = haust()?.nativeAuth
@@ -98,7 +107,7 @@ export const data = {
   courses: () => guard<CourseTable | null>(haust()?.refreshCourses, null),
   exams: () => guard<{ fetchedAt: string; exams: Exam[] } | null>(haust()?.refreshExams, null),
   notices: () => guard<{ fetchedAt: string; items: NoticeItem[]; stale?: boolean } | null>(haust()?.refreshNotices, null),
-  chargers: () => guard<ChargerData | null>(haust()?.refreshChargers, null),
+  chargers: async (opts?: { poll?: boolean }): Promise<ChargerData | null> => haust()?.refreshChargers?.(opts) ?? null,
   tasks: async (_force = false): Promise<TaskData | null> => null,
   card: () => guard<CardInfo | null>(haust()?.refreshCard, null),
   classroomMeta: (campus?: string) =>
@@ -160,7 +169,23 @@ export const data = {
     guard<{ launched: boolean; installed: boolean }>(
       () => (haust()?.launchApp && packageName ? (haust() as Haust).launchApp!(packageName) : Promise.resolve({ launched: false, installed: false })),
       { launched: false, installed: false }
-    )
+    ),
+
+  /* ---------------- 充电后端（匿名设备，仅 charge.qianze.top） ---------------- */
+  chargeSiteDetail: async (...args: Parameters<NonNullable<Haust['chargeSiteDetail']>>) => chargeMethod('chargeSiteDetail')(...args),
+  chargeFavorites: async (...args: Parameters<NonNullable<Haust['chargeFavorites']>>) => chargeMethod('chargeFavorites')(...args),
+  chargeAddFavorite: async (...args: Parameters<NonNullable<Haust['chargeAddFavorite']>>) => chargeMethod('chargeAddFavorite')(...args),
+  chargeRemoveFavorite: async (...args: Parameters<NonNullable<Haust['chargeRemoveFavorite']>>) => chargeMethod('chargeRemoveFavorite')(...args),
+  chargeNotifySubs: async (...args: Parameters<NonNullable<Haust['chargeNotifySubs']>>) => chargeMethod('chargeNotifySubs')(...args),
+  chargeAddNotifySub: async (...args: Parameters<NonNullable<Haust['chargeAddNotifySub']>>) => chargeMethod('chargeAddNotifySub')(...args),
+  chargeRemoveNotifySub: async (...args: Parameters<NonNullable<Haust['chargeRemoveNotifySub']>>) => chargeMethod('chargeRemoveNotifySub')(...args),
+  chargePollEvents: async (...args: Parameters<NonNullable<Haust['chargePollEvents']>>) => chargeMethod('chargePollEvents')(...args),
+  chargeAckEvents: async (...args: Parameters<NonNullable<Haust['chargeAckEvents']>>) => chargeMethod('chargeAckEvents')(...args),
+  chargeDeviceState: async (...args: Parameters<NonNullable<Haust['chargeDeviceState']>>) => chargeMethod('chargeDeviceState')(...args),
+  chargeRotateDevice: async (...args: Parameters<NonNullable<Haust['chargeRotateDevice']>>) => chargeMethod('chargeRotateDevice')(...args),
+  chargeRevokeDevice: async (...args: Parameters<NonNullable<Haust['chargeRevokeDevice']>>) => chargeMethod('chargeRevokeDevice')(...args),
+  chargeTrackEvents: async (...args: Parameters<NonNullable<Haust['chargeTrackEvents']>>) => chargeMethod('chargeTrackEvents')(...args),
+  chargeVisitorId: () => haust()?.chargeVisitorId?.() ?? ''
 }
 
 export const events = {
