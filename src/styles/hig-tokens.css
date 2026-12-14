@@ -44,9 +44,9 @@
   --hig-accent: #007aff;
   --hig-accent-soft: rgba(0, 122, 255, 0.14);
 }
-:root[data-accent='vermilion'] {
-  --hig-accent: #c83e37;
-  --hig-accent-soft: rgba(200, 62, 55, 0.14);
+:root[data-accent='indigo'] {
+  --hig-accent: #4f46e5;
+  --hig-accent-soft: rgba(79, 70, 229, 0.14);
 }
 :root[data-accent='celadon'] {
   --hig-accent: #248a6d;

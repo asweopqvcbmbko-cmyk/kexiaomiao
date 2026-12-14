@@ -1,6 +1,6 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type AccentColorKey = 'blue' | 'vermilion' | 'celadon' | 'amber' | 'violet';
+export type AccentColorKey = 'blue' | 'indigo' | 'celadon' | 'amber' | 'violet';
 
 export type FontFamilyKey = 'system' | 'song' | 'mono';
 

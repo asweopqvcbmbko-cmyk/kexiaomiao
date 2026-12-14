@@ -55,8 +55,8 @@ interface ProfilePageProps {
 }
 
 const ACCENT_OPTIONS: readonly { key: AccentColorKey; label: string; color: string }[] = [
-  { key: 'vermilion', label: '印泥朱红', color: '#C83E37' },
   { key: 'blue', label: '系统蓝', color: '#007AFF' },
+  { key: 'indigo', label: '靛青蓝', color: '#4F46E5' },
   { key: 'celadon', label: '青瓷绿', color: '#248A6D' },
   { key: 'amber', label: '暖琥珀', color: '#D97706' },
   { key: 'violet', label: '烟霞紫', color: '#8944AB' },
@@ -311,7 +311,7 @@ export const ProfilePage: FC<ProfilePageProps> = ({
       >
         <InsetGroupedRow
           icon={
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500 text-white">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500 text-white">
               <Bell className="h-4 w-4" />
             </div>
           }

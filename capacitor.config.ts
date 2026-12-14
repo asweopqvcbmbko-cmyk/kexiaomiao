@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
       showSpinner: false,
     },
     LocalNotifications: {
-      iconColor: '#C83E37',
+      iconColor: '#007AFF',
     },
     CapacitorUpdater: {
       autoUpdate: false,

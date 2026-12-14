@@ -12,20 +12,24 @@ const PREFS_STORAGE_KEY = 'hekehui:prefs:v1';
 
 const DEFAULT_PREFS: UserPreferences = {
   theme: 'system',
-  accent: 'vermilion',
+  accent: 'blue',
   font: 'system',
   textSize: 'standard',
   notificationsEnabled: true,
 };
+
+const ALLOWED_ACCENTS = new Set<AccentColorKey>(['blue', 'indigo', 'celadon', 'amber', 'violet']);
 
 function readInitialPreferences(): UserPreferences {
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    const accent =
+      parsed.accent && ALLOWED_ACCENTS.has(parsed.accent) ? parsed.accent : DEFAULT_PREFS.accent;
     return {
       theme: parsed.theme ?? DEFAULT_PREFS.theme,
-      accent: parsed.accent ?? DEFAULT_PREFS.accent,
+      accent,
       font: parsed.font ?? DEFAULT_PREFS.font,
       textSize: parsed.textSize ?? DEFAULT_PREFS.textSize,
       notificationsEnabled: parsed.notificationsEnabled ?? DEFAULT_PREFS.notificationsEnabled,

@@ -167,7 +167,7 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
               onClick={() => setVacationOnly((v) => !v)}
               className="shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors"
               style={{
-                backgroundColor: vacationOnly ? '#C83E37' : 'var(--hig-fill-pill)',
+                backgroundColor: vacationOnly ? 'var(--hig-accent)' : 'var(--hig-fill-pill)',
                 color: vacationOnly ? '#FFFFFF' : 'var(--hig-text-secondary)',
               }}
             >
@@ -176,8 +176,15 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
           </div>
 
           {filteredJobs.length === 0 ? (
-            <div className="px-4 py-12 text-center text-[13.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
-              当前筛选条件下暂无兼职岗位。
+            <div
+              className="mx-4 rounded-[20px] border-[0.5px] px-4 py-12 text-center text-[13.5px] md:mx-0"
+              style={{
+                borderColor: 'var(--hig-separator)',
+                backgroundColor: 'var(--hig-bg-card)',
+                color: 'var(--hig-text-secondary)',
+              }}
+            >
+              暂无已核验兼职信息，审核通过后将自动同步显示。
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 px-4 md:grid-cols-2 md:px-0">
@@ -210,8 +217,8 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
                             <span
                               className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
                               style={{
-                                backgroundColor: 'rgba(200, 62, 55, 0.12)',
-                                color: '#C83E37',
+                                backgroundColor: 'var(--hig-accent-soft)',
+                                color: 'var(--hig-accent)',
                               }}
                             >
                               寒暑假专项

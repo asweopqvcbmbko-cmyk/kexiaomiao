@@ -9,6 +9,7 @@ import { DiscoverPage } from './pages/DiscoverPage';
 import { HomePage } from './pages/HomePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ResourcesPage } from './pages/ResourcesPage';
+import type { ResourcesSubTab } from './pages/ResourcesPage';
 import { useAppStore } from './store/useAppStore';
 import { useFavorites } from './store/useFavorites';
 import { useGpaStore } from './store/useGpaStore';
@@ -20,6 +21,7 @@ export type DiscoverSubTab = 'jobs' | 'ai' | 'gpa';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('home');
+  const [resourcesInitialSection, setResourcesInitialSection] = useState<ResourcesSubTab>('study');
   const [discoverInitialModule, setDiscoverInitialModule] = useState<DiscoverSubTab>('jobs');
 
   const {
@@ -42,6 +44,11 @@ export function App() {
   const [selectedJob, setSelectedJob] = useState<JobItem | null>(null);
   const [selectedAiNews, setSelectedAiNews] = useState<AiNewsItem | null>(null);
   const [lightboxJob, setLightboxJob] = useState<JobItem | null>(null);
+
+  const navigateToResources = (section: ResourcesSubTab = 'study') => {
+    setResourcesInitialSection(section);
+    setActiveTab('resources');
+  };
 
   const navigateToDiscover = (module: DiscoverSubTab) => {
     setDiscoverInitialModule(module);
@@ -73,17 +80,21 @@ export function App() {
             onOpenResource={setSelectedResource}
             onOpenJob={setSelectedJob}
             onOpenAiNews={setSelectedAiNews}
-            onNavigateResources={() => setActiveTab('resources')}
+            onNavigateResources={navigateToResources}
             onNavigateDiscover={navigateToDiscover}
           />
         )}
 
         {activeTab === 'resources' && (
           <ResourcesPage
+            key={resourcesInitialSection}
+            initialSection={resourcesInitialSection}
             resources={appStore.catalog.resources}
+            aiNews={appStore.catalog.aiNews}
             isFavorited={isFavorited}
-            onToggleFavorite={(id) => toggleFavorite(id, 'resource')}
+            onToggleFavorite={(id, type) => toggleFavorite(id, type)}
             onOpenResource={setSelectedResource}
+            onOpenAiNews={setSelectedAiNews}
           />
         )}
 
