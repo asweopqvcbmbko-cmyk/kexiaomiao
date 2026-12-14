@@ -44,6 +44,8 @@ jobs:
           cat <<EOF > ota-latest.json
           {
             "version": "${APP_VER}",
+            "apkVersion": "${APP_VER}",
+            "apkUrl": "https://github.com/yanm50408-ctrl/haust-campus-hub/releases/download/v${APP_VER}/hekehui-v${APP_VER}.apk",
             "url": "https://files.luoyangcampus.cn/ota/${BUNDLE_NAME}",
             "notes": "内置热更新包 v${APP_VER}",
             "publishedAt": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"

@@ -1,3 +1,4 @@
+export const R2_UPDATE_MANIFEST_URL = 'https://files.luoyangcampus.cn/ota/latest.json';
 export const GITHUB_LATEST_RELEASE_API =
   'https://api.github.com/repos/yanm50408-ctrl/haust-campus-hub/releases/latest';
 
@@ -10,6 +11,14 @@ export interface AppReleaseInfo {
   publishedAt: string;
   apkDownloadUrl: string | null;
   releasePageUrl: string;
+}
+
+interface R2UpdatePayload {
+  version?: string;
+  apkVersion?: string;
+  apkUrl?: string;
+  notes?: string;
+  publishedAt?: string;
 }
 
 interface GitHubAsset {
@@ -53,11 +62,44 @@ export function compareSemver(latest: string, current: string): number {
 }
 
 export async function checkLatestApkRelease(timeoutMs = 8000): Promise<AppReleaseInfo> {
-  const currentVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0';
+  const currentVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.2.0';
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    // 1. 优先通过自有 Cloudflare R2 清单检查（国内直连极速、零 GitHub API 限流）
+    try {
+      const r2Res = await fetch(`${R2_UPDATE_MANIFEST_URL}?t=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (r2Res.ok) {
+        const r2Data = (await r2Res.json()) as R2UpdatePayload;
+        const latestVersion = (r2Data.apkVersion || r2Data.version || currentVersion).replace(
+          /^v/i,
+          '',
+        );
+        const apkUrl =
+          r2Data.apkUrl ||
+          `https://github.com/yanm50408-ctrl/haust-campus-hub/releases/download/v${latestVersion}/hekehui-v${latestVersion}.apk`;
+
+        return {
+          latestVersion,
+          currentVersion,
+          hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+          releaseName: `v${latestVersion}`,
+          releaseNotes: r2Data.notes?.trim() || '包含界面动效优化与稳定性提升。',
+          publishedAt: r2Data.publishedAt || new Date().toISOString(),
+          apkDownloadUrl: apkUrl,
+          releasePageUrl: `https://github.com/yanm50408-ctrl/haust-campus-hub/releases/tag/v${latestVersion}`,
+        };
+      }
+    } catch {
+      // R2 不可用时降级到 GitHub Releases API
+    }
+
+    // 2. 降级：请求 GitHub Releases latest 接口
     const response = await fetch(GITHUB_LATEST_RELEASE_API, {
       method: 'GET',
       headers: {
@@ -72,7 +114,7 @@ export async function checkLatestApkRelease(timeoutMs = 8000): Promise<AppReleas
         currentVersion,
         hasUpdate: false,
         releaseName: `v${currentVersion}`,
-        releaseNotes: '当前仓库尚未发布正式 Release，您正在使用最新版本。',
+        releaseNotes: '您正在使用最新版本。',
         publishedAt: new Date().toISOString(),
         apkDownloadUrl: null,
         releasePageUrl: 'https://github.com/yanm50408-ctrl/haust-campus-hub/releases',
