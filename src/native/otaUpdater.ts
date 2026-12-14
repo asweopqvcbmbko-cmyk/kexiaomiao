@@ -1,6 +1,7 @@
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { compareSemver } from '../api/updater';
 import { isNativePlatform } from './bridge';
+import { notifySimpleMessage } from './notifications';
 
 export const OTA_MANIFEST_URL = 'https://files.luoyangcampus.cn/ota/latest.json';
 
@@ -85,6 +86,10 @@ export async function checkAndApplyOtaUpdate(options?: {
       await CapacitorUpdater.set(downloaded);
     } else {
       await CapacitorUpdater.next({ id: downloaded.id });
+      void notifySimpleMessage(
+        `河科汇已自动下载新版本 v${manifest.version}`,
+        manifest.notes || '重启应用即可生效，无需重新安装 APK。',
+      );
     }
 
     return {

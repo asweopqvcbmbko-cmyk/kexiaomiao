@@ -6,7 +6,7 @@ import {
   syncCatalogWithETag,
 } from '../api/catalogClient';
 import type { CatalogSyncOutcome } from '../api/catalogClient';
-import { notifyCatalogDiff } from '../native/notifications';
+import { notifyCatalogDiff, requestNotificationPermission } from '../native/notifications';
 import { checkAndApplyOtaUpdate, markOtaBundleReady } from '../native/otaUpdater';
 import { hideSplashGracefully } from '../native/splash';
 import { registerNativeLifecycle } from '../native/lifecycle';
@@ -56,13 +56,16 @@ export function useAppStore(notificationsEnabled: boolean) {
     [notificationsEnabled],
   );
 
-  // 首屏缓存渲染完成后平滑淡出启动屏，标记热更新包就绪，并静默执行 ETag 同步与 OTA 检查
+  // 首屏缓存渲染完成后平滑淡出启动屏，标记热更新包就绪，申请通知权限，并静默执行 ETag 同步与 OTA 检查
   useEffect(() => {
     void markOtaBundleReady();
     void hideSplashGracefully();
+    if (notificationsEnabled) {
+      void requestNotificationPermission();
+    }
     void performSync({ force: false });
     void checkAndApplyOtaUpdate({ applyImmediately: false });
-  }, [performSync]);
+  }, [performSync, notificationsEnabled]);
 
   // 监听原生切回前台与物理返回键
   useEffect(() => {

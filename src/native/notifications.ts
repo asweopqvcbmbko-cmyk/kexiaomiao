@@ -40,6 +40,34 @@ async function ensureChannel(): Promise<void> {
   }
 }
 
+export async function notifySimpleMessage(title: string, body: string): Promise<void> {
+  if (!isNativePlatform()) {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification(title, { body });
+    }
+    return;
+  }
+
+  try {
+    const status = await LocalNotifications.checkPermissions();
+    if (status.display !== 'granted') return;
+    await ensureChannel();
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: Math.floor((Date.now() + 7) % 2_000_000_000),
+          title,
+          body,
+          channelId: CHANNEL_ID,
+          schedule: { at: new Date(Date.now() + 250) },
+        },
+      ],
+    });
+  } catch {
+    // ignore
+  }
+}
+
 export async function notifyCatalogDiff(diff: SyncDiffResult): Promise<void> {
   const annCount = diff.newAnnouncements.length;
   const resCount = diff.newResources.length;

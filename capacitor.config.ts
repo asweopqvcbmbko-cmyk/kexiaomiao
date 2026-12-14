@@ -15,7 +15,6 @@ const config: CapacitorConfig = {
       showSpinner: false,
     },
     LocalNotifications: {
-      smallIcon: 'ic_stat_hekehui',
       iconColor: '#C83E37',
     },
     CapacitorUpdater: {
