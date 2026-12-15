@@ -15,14 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { formatBytes } from '../components/preview/DocumentPreviewSheet';
-import type { ResourcesSubTab } from './ResourcesPage';
 import type {
   AiNewsItem,
   AnnouncementItem,
   CampusCatalog,
   FeaturedItem,
   FeedItemType,
-  JobItem,
   ResourceItem,
   UnifiedFeedEntry,
 } from '../types/catalog';
@@ -33,21 +31,20 @@ interface HomePageProps {
   syncing: boolean;
   syncStatusText: string;
   isFavorited: (id: string) => boolean;
-  onToggleFavorite: (id: string, type: 'resource' | 'job' | 'ai') => void;
+  onToggleFavorite: (id: string, type: 'resource' | 'ai') => void;
   onManualSync: () => void;
   onOpenAnnouncement: (item: AnnouncementItem) => void;
   onOpenResource: (item: ResourceItem) => void;
-  onOpenJob: (item: JobItem) => void;
   onOpenAiNews: (item: AiNewsItem) => void;
-  onNavigateResources: (section?: ResourcesSubTab) => void;
-  onNavigateDiscover: (module: 'jobs' | 'ai' | 'gpa') => void;
+  onNavigateResources: () => void;
+  onNavigateAiZone: () => void;
+  onOpenGpaCalculator: () => void;
 }
 
 const FEED_FILTERS: readonly { key: 'all' | FeedItemType; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'resource', label: '学习资料' },
   { key: 'ai', label: 'AI 知识' },
-  { key: 'job', label: '兼职' },
 ];
 
 const HOT_KEYWORDS: readonly string[] = [
@@ -87,10 +84,10 @@ export const HomePage: FC<HomePageProps> = ({
   onToggleFavorite,
   onOpenAnnouncement,
   onOpenResource,
-  onOpenJob,
   onOpenAiNews,
   onNavigateResources,
-  onNavigateDiscover,
+  onNavigateAiZone,
+  onOpenGpaCalculator,
 }) => {
   const [query, setQuery] = useState('');
   const [feedFilter, setFeedFilter] = useState<'all' | FeedItemType>('all');
@@ -100,17 +97,13 @@ export const HomePage: FC<HomePageProps> = ({
   const openEntry = (entry: UnifiedFeedEntry) => {
     if (entry.type === 'announcement') onOpenAnnouncement(entry.raw as AnnouncementItem);
     else if (entry.type === 'resource') onOpenResource(entry.raw as ResourceItem);
-    else if (entry.type === 'job') onOpenJob(entry.raw as JobItem);
-    else onOpenAiNews(entry.raw as AiNewsItem);
+    else if (entry.type === 'ai') onOpenAiNews(entry.raw as AiNewsItem);
   };
 
   const handleOpenFeatured = (feat: FeaturedItem) => {
     if (feat.targetType === 'resource') {
       const target = catalog.resources.find((r) => r.id === feat.targetId);
       if (target) onOpenResource(target);
-    } else if (feat.targetType === 'job') {
-      const target = catalog.jobs.find((j) => j.id === feat.targetId);
-      if (target) onOpenJob(target);
     } else if (feat.targetType === 'ai') {
       const target = catalog.aiNews.find((a) => a.id === feat.targetId);
       if (target) onOpenAiNews(target);
@@ -192,7 +185,7 @@ export const HomePage: FC<HomePageProps> = ({
 
             <button
               type="button"
-              onClick={() => onNavigateResources('study')}
+              onClick={onNavigateResources}
               className="hidden shrink-0 items-center justify-center gap-1.5 rounded-[14px] px-5 py-2.5 text-[14px] font-semibold text-white transition-opacity active:opacity-80 sm:inline-flex"
               style={{ backgroundColor: 'var(--hig-accent)' }}
             >
@@ -271,7 +264,7 @@ export const HomePage: FC<HomePageProps> = ({
                 <div>
                   <button
                     type="button"
-                    onClick={() => onNavigateDiscover('gpa')}
+                    onClick={onOpenGpaCalculator}
                     className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium transition-opacity hover:opacity-80"
                     style={{
                       backgroundColor: 'var(--hig-fill-pill)',
@@ -382,11 +375,11 @@ export const HomePage: FC<HomePageProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onNavigateResources('ai')}
+                  onClick={onNavigateAiZone}
                   className="inline-flex items-center gap-0.5 text-[13px] font-medium"
                   style={{ color: 'var(--hig-accent)' }}
                 >
-                  全部 AI 知识 <ChevronRight className="h-3.5 w-3.5" />
+                  进入 AI 专区 <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
@@ -495,7 +488,7 @@ export const HomePage: FC<HomePageProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onNavigateResources('study')}
+                  onClick={onNavigateResources}
                   className="inline-flex items-center gap-0.5 text-[13px] font-medium"
                   style={{ color: 'var(--hig-accent)' }}
                 >

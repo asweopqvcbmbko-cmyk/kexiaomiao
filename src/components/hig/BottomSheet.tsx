@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FC, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface BottomSheetProps {
@@ -43,7 +44,7 @@ export const BottomSheet: FC<BottomSheetProps> = ({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center">
       {/* 遮罩背景 */}
       <div
@@ -136,6 +137,7 @@ export const BottomSheet: FC<BottomSheetProps> = ({
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

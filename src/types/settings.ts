@@ -14,7 +14,7 @@ export interface UserPreferences {
   notificationsEnabled: boolean;
 }
 
-export type FavoriteTargetType = 'resource' | 'job' | 'ai';
+export type FavoriteTargetType = 'resource' | 'ai';
 
 export interface FavoriteEntry {
   id: string;
@@ -31,4 +31,4 @@ export interface GpaCourse {
   score: number; // 0 - 100
 }
 
-export type TabKey = 'home' | 'resources' | 'discover' | 'profile';
+export type TabKey = 'home' | 'resources' | 'ai' | 'profile';

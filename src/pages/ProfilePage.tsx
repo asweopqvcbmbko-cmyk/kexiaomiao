@@ -4,29 +4,25 @@ import {
   ArrowUpRight,
   Bell,
   BookOpen,
-  Briefcase,
   Check,
   ChevronRight,
-  Download,
   RefreshCw,
   Sparkles,
   Star,
   Trash2,
 } from 'lucide-react';
-import { checkLatestApkRelease } from '../api/updater';
-import type { AppReleaseInfo } from '../api/updater';
 import { SongSealLogo } from '../components/brand/SongSealLogo';
 import { BottomSheet } from '../components/hig/BottomSheet';
 import { InsetGroupedList, InsetGroupedRow } from '../components/hig/InsetGroupedList';
 import { SegmentedControl } from '../components/hig/SegmentedControl';
 import { formatBytes } from '../components/preview/DocumentPreviewSheet';
-import { openExternalUrl } from '../native/browser';
 import { requestNotificationPermission } from '../native/notifications';
 import { checkAndApplyOtaUpdate } from '../native/otaUpdater';
-import type { AiNewsItem, CampusCatalog, JobItem, ResourceItem } from '../types/catalog';
+import type { AiNewsItem, CampusCatalog, ResourceItem } from '../types/catalog';
 import type {
   AccentColorKey,
   FavoriteEntry,
+  FavoriteTargetType,
   FontFamilyKey,
   TextSizeKey,
   ThemeMode,
@@ -42,9 +38,8 @@ interface ProfilePageProps {
   onSetTextSize: (size: TextSizeKey) => void;
   onSetNotifications: (enabled: boolean) => void;
   favorites: FavoriteEntry[];
-  onToggleFavorite: (id: string, type: 'resource' | 'job' | 'ai') => void;
+  onToggleFavorite: (id: string, type: FavoriteTargetType) => void;
   onOpenResource: (item: ResourceItem) => void;
-  onOpenJob: (item: JobItem) => void;
   onOpenAiNews: (item: AiNewsItem) => void;
   syncing: boolean;
   syncedAt: string | null;
@@ -74,7 +69,6 @@ export const ProfilePage: FC<ProfilePageProps> = ({
   favorites,
   onToggleFavorite,
   onOpenResource,
-  onOpenJob,
   onOpenAiNews,
   syncing,
   syncedAt,
@@ -86,30 +80,25 @@ export const ProfilePage: FC<ProfilePageProps> = ({
 }) => {
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [checkingOta, setCheckingOta] = useState(false);
   const [otaMessage, setOtaMessage] = useState<string | null>(null);
-  const [releaseInfo, setReleaseInfo] = useState<AppReleaseInfo | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  const currentVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0';
+  const currentVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.2.2';
 
   const resolvedFavorites = useMemo(() => {
-    return favorites
-      .map((fav) => {
-        if (fav.type === 'resource') {
-          const item = catalog.resources.find((r) => r.id === fav.id);
-          return item ? { fav, title: item.title, sub: `${item.discipline} · ${item.course}`, item } : null;
-        }
-        if (fav.type === 'job') {
-          const item = catalog.jobs.find((j) => j.id === fav.id);
-          return item ? { fav, title: item.title, sub: `${item.tier} 级兼职 · ${item.salaryText}`, item } : null;
-        }
-        const item = catalog.aiNews.find((a) => a.id === fav.id);
-        return item ? { fav, title: item.title, sub: `AI 前沿 · ${item.category}`, item } : null;
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return favorites.map((fav) => {
+      if (fav.type === 'resource') {
+        const item = catalog.resources.find((r) => r.id === fav.id);
+        return item
+          ? { fav, title: item.title, sub: `${item.discipline} · ${item.course}`, item, missing: false }
+          : { fav, title: `学习资料（${fav.id}）`, sub: '条目已更新或下线，点击右侧可移除', item: null, missing: true };
+      }
+      const item = catalog.aiNews.find((a) => a.id === fav.id);
+      return item
+        ? { fav, title: item.title, sub: `AI 知识 · ${item.category}`, item, missing: false }
+        : { fav, title: `AI 知识（${fav.id}）`, sub: '条目已更新或下线，点击右侧可移除', item: null, missing: true };
+    });
   }, [favorites, catalog]);
 
   const handleToggleNotify = async () => {
@@ -138,19 +127,6 @@ export const ProfilePage: FC<ProfilePageProps> = ({
     }
   };
 
-  const handleCheckUpdate = async () => {
-    setCheckingUpdate(true);
-    setUpdateError(null);
-    try {
-      const info = await checkLatestApkRelease();
-      setReleaseInfo(info);
-    } catch (err) {
-      setUpdateError(err instanceof Error ? err.message : '检查更新失败');
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
-
   return (
     <div className="mx-auto max-w-3xl space-y-5 pt-3.5 pb-28 md:pt-0 md:pb-12">
       <header
@@ -163,7 +139,7 @@ export const ProfilePage: FC<ProfilePageProps> = ({
         <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
       </header>
 
-      {/* 流体极光品牌 Hero 卡（参考 ColorOS / iOS 液态玻璃质感） */}
+      {/* 流体极光品牌 Hero 卡 */}
       <section className="px-4 md:px-0">
         <div
           className="relative overflow-hidden rounded-[28px] border-[0.5px] px-6 py-8 text-center text-white"
@@ -174,7 +150,6 @@ export const ProfilePage: FC<ProfilePageProps> = ({
             boxShadow: '0 14px 36px -10px rgba(30, 39, 97, 0.5)',
           }}
         >
-          {/* 流体极光叠加圆弧光斑 */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full opacity-45 blur-xl"
@@ -227,7 +202,7 @@ export const ProfilePage: FC<ProfilePageProps> = ({
             </div>
           }
           title="我的星标收藏"
-          subtitle="无需登录，资料、兼职与 AI 资讯均保存在本机"
+          subtitle="无需登录，学习资料与 AI 知识均保存在本机"
           trailing={
             <div className="flex items-center gap-1.5">
               <span className="tabular-nums text-[14px]" style={{ color: 'var(--hig-text-secondary)' }}>
@@ -243,7 +218,6 @@ export const ProfilePage: FC<ProfilePageProps> = ({
       {/* 分组 2：Apple HIG 外观与阅读设置 */}
       <InsetGroupedList header="Apple HIG 外观与阅读设置">
         <div className="space-y-4 p-4">
-          {/* 主题模式 */}
           <div>
             <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
               外观主题
@@ -259,7 +233,6 @@ export const ProfilePage: FC<ProfilePageProps> = ({
             />
           </div>
 
-          {/* 5 种强调色 */}
           <div>
             <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
               强调色
@@ -292,7 +265,6 @@ export const ProfilePage: FC<ProfilePageProps> = ({
             </div>
           </div>
 
-          {/* 3 套字体 */}
           <div>
             <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
               阅读字体
@@ -308,7 +280,6 @@ export const ProfilePage: FC<ProfilePageProps> = ({
             />
           </div>
 
-          {/* 3 档字号 */}
           <div>
             <div className="mb-2 text-[13px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
               阅读字号
@@ -337,7 +308,7 @@ export const ProfilePage: FC<ProfilePageProps> = ({
               <Bell className="h-4 w-4" />
             </div>
           }
-          title="新公告与新资料本地通知"
+          title="新资料与新知识本地通知"
           subtitle={prefs.notificationsEnabled ? '后台同步到新内容时推送通知' : '已关闭本地通知提醒'}
           trailing={
             <span
@@ -384,53 +355,7 @@ export const ProfilePage: FC<ProfilePageProps> = ({
           }
           title="清除本地目录缓存"
           subtitle={<span className="tabular-nums">当前目录缓存占用 {formatBytes(cacheBytes)}</span>}
-          danger
           onClick={() => setClearConfirmOpen(true)}
-        />
-      </InsetGroupedList>
-
-      {/* 分组 4：应用更新 */}
-      <InsetGroupedList
-        header="应用版本与内置热更新"
-        footer="界面与功能迭代优先通过 Cloudflare R2 内置热更新完成，无需卸载或重装 APK；仅底层原生能力升级时才需更新 APK。"
-      >
-        <InsetGroupedRow
-          icon={
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500 text-white">
-              <Sparkles className={`h-4 w-4 ${checkingOta ? 'animate-pulse' : ''}`} />
-            </div>
-          }
-          title={checkingOta ? '正在检查内置热更新...' : '检查内置热更新（免重装 APK）'}
-          subtitle={otaMessage ?? '直接拉取最新界面与功能包，应用内静默生效'}
-          trailing={
-            <ChevronRight className="h-4 w-4" style={{ color: 'var(--hig-text-tertiary)' }} />
-          }
-          onClick={() => void handleCheckOta()}
-        />
-
-        <InsetGroupedRow
-          showDivider={false}
-          icon={
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
-              <Download className="h-4 w-4" />
-            </div>
-          }
-          title={checkingUpdate ? '正在检查 GitHub Releases...' : '检查 APK 底层外壳更新'}
-          subtitle={
-            updateError
-              ? updateError
-              : releaseInfo
-                ? releaseInfo.hasUpdate
-                  ? `发现新版本 v${releaseInfo.latestVersion}，点击下载`
-                  : `已是最新版本 v${currentVersion}`
-                : '通过 GitHub Releases 检测并覆盖安装新版本'
-          }
-          trailing={
-            <span className="tabular-nums text-[13px]" style={{ color: 'var(--hig-text-secondary)' }}>
-              v{currentVersion}
-            </span>
-          }
-          onClick={() => void handleCheckUpdate()}
         />
       </InsetGroupedList>
 
@@ -443,13 +368,12 @@ export const ProfilePage: FC<ProfilePageProps> = ({
       >
         {resolvedFavorites.length === 0 ? (
           <div className="py-12 text-center text-[13.5px]" style={{ color: 'var(--hig-text-secondary)' }}>
-            还没有收藏内容，可在「资料」或「发现」中点击星标保存。
+            还没有收藏内容，可在「资料」或「AI 专区」中点击星标/书签保存。
           </div>
         ) : (
           <div className="space-y-2.5">
-            {resolvedFavorites.map(({ fav, title, sub, item }) => {
-              const Icon =
-                fav.type === 'resource' ? BookOpen : fav.type === 'job' ? Briefcase : Sparkles;
+            {resolvedFavorites.map(({ fav, title, sub, item, missing }) => {
+              const Icon = fav.type === 'resource' ? BookOpen : Sparkles;
               return (
                 <div
                   key={`${fav.type}-${fav.id}`}
@@ -459,11 +383,12 @@ export const ProfilePage: FC<ProfilePageProps> = ({
                   <Icon className="h-4 w-4 shrink-0" style={{ color: 'var(--hig-accent)' }} />
                   <button
                     type="button"
-                    className="min-w-0 flex-1 text-left"
+                    disabled={missing}
+                    className="min-w-0 flex-1 text-left disabled:opacity-60"
                     onClick={() => {
+                      if (!item) return;
                       setFavoritesOpen(false);
                       if (fav.type === 'resource') onOpenResource(item as ResourceItem);
-                      else if (fav.type === 'job') onOpenJob(item as JobItem);
                       else onOpenAiNews(item as AiNewsItem);
                     }}
                   >
@@ -511,56 +436,12 @@ export const ProfilePage: FC<ProfilePageProps> = ({
               setClearConfirmOpen(false);
               setActionFeedback('已清除本地缓存');
             }}
-            className="flex-1 rounded-xl bg-red-500 py-3 text-[14.5px] font-semibold text-white"
+            className="flex-1 rounded-xl py-3 text-[14.5px] font-semibold text-white"
+            style={{ backgroundColor: 'var(--hig-accent)' }}
           >
             确认清除
           </button>
         </div>
-      </BottomSheet>
-
-      {/* 更新结果抽屉 */}
-      <BottomSheet
-        open={Boolean(releaseInfo)}
-        onClose={() => setReleaseInfo(null)}
-        title={releaseInfo?.hasUpdate ? `发现新版本 v${releaseInfo.latestVersion}` : '版本检查'}
-        subtitle={releaseInfo ? `当前版本 v${releaseInfo.currentVersion}` : undefined}
-      >
-        {releaseInfo && (
-          <div className="space-y-4">
-            <div
-              className="whitespace-pre-wrap rounded-2xl p-3.5 text-[13.5px] leading-relaxed"
-              style={{
-                backgroundColor: 'var(--hig-fill-pill)',
-                color: 'var(--hig-text-primary)',
-              }}
-            >
-              {releaseInfo.releaseNotes}
-            </div>
-            {releaseInfo.hasUpdate && releaseInfo.apkDownloadUrl ? (
-              <button
-                type="button"
-                onClick={() => void openExternalUrl(releaseInfo.apkDownloadUrl!)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-[15px] font-semibold"
-                style={{
-                  backgroundColor: 'var(--hig-accent)',
-                  color: 'var(--hig-accent-contrast)',
-                }}
-              >
-                <Download className="h-4 w-4" />
-                在系统浏览器下载 APK 覆盖安装
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setReleaseInfo(null)}
-                className="w-full rounded-xl py-3 text-[14.5px] font-semibold"
-                style={{ backgroundColor: 'var(--hig-fill-pill)' }}
-              >
-                我知道了
-              </button>
-            )}
-          </div>
-        )}
       </BottomSheet>
     </div>
   );

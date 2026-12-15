@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import { BookOpen, Compass, Home, Moon, RefreshCw, Sun, User } from 'lucide-react';
+import { BookOpen, Home, Moon, RefreshCw, Sparkles, Sun, User } from 'lucide-react';
 import { SongSealLogo } from '../brand/SongSealLogo';
 import type { TabKey } from '../../types/settings';
 
@@ -15,7 +15,7 @@ interface GlassTabBarProps {
 const TABS: readonly { key: TabKey; label: string; Icon: typeof Home }[] = [
   { key: 'home', label: '首页', Icon: Home },
   { key: 'resources', label: '资料', Icon: BookOpen },
-  { key: 'discover', label: '发现', Icon: Compass },
+  { key: 'ai', label: 'AI 专区', Icon: Sparkles },
   { key: 'profile', label: '我的', Icon: User },
 ];
 
