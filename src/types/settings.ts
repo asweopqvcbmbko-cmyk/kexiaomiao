@@ -2,7 +2,7 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type AccentColorKey = 'blue' | 'indigo' | 'celadon' | 'amber' | 'violet';
 
-export type FontFamilyKey = 'system' | 'song' | 'mono';
+export type FontFamilyKey = 'system' | 'kai' | 'mono';
 
 export type TextSizeKey = 'compact' | 'standard' | 'comfortable';
 

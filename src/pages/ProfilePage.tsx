@@ -6,12 +6,14 @@ import {
   BookOpen,
   Check,
   ChevronRight,
+  Heart,
   RefreshCw,
   Sparkles,
   Star,
   Trash2,
 } from 'lucide-react';
 import { SongSealLogo } from '../components/brand/SongSealLogo';
+import donateQrUrl from '../assets/donate-qr.jpg';
 import { BottomSheet } from '../components/hig/BottomSheet';
 import { InsetGroupedList, InsetGroupedRow } from '../components/hig/InsetGroupedList';
 import { SegmentedControl } from '../components/hig/SegmentedControl';
@@ -80,6 +82,7 @@ export const ProfilePage: FC<ProfilePageProps> = ({
 }) => {
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [donateOpen, setDonateOpen] = useState(false);
   const [checkingOta, setCheckingOta] = useState(false);
   const [otaMessage, setOtaMessage] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
@@ -271,8 +274,8 @@ export const ProfilePage: FC<ProfilePageProps> = ({
             </div>
             <SegmentedControl<FontFamilyKey>
               options={[
+                { value: 'kai', label: '楷体' },
                 { value: 'system', label: '系统黑体' },
-                { value: 'song', label: '宋韵衬线' },
                 { value: 'mono', label: '等宽字体' },
               ]}
               value={prefs.font}
@@ -358,6 +361,61 @@ export const ProfilePage: FC<ProfilePageProps> = ({
           onClick={() => setClearConfirmOpen(true)}
         />
       </InsetGroupedList>
+
+      {/* 分组 4：公益维护赞赏 */}
+      <InsetGroupedList
+        header="支持公益维护"
+        footer="河科汇是学生自建的公益项目：免费、无广告、无需登录。赞赏完全自愿、金额随意，仅用于域名、Cloudflare 存储与流量等维护成本，不赞赏也不影响任何功能。"
+      >
+        <InsetGroupedRow
+          showDivider={false}
+          icon={
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500 text-white">
+              <Heart className="h-4 w-4" fill="currentColor" />
+            </div>
+          }
+          title="赞赏支持公益维护"
+          subtitle="自愿随意，感谢每一份心意"
+          trailing={
+            <ChevronRight className="h-4 w-4" style={{ color: 'var(--hig-text-tertiary)' }} />
+          }
+          onClick={() => setDonateOpen(true)}
+        />
+      </InsetGroupedList>
+
+      {/* 赞赏码抽屉 */}
+      <BottomSheet
+        open={donateOpen}
+        onClose={() => setDonateOpen(false)}
+        title="赞赏支持 · 公益维护"
+        subtitle="河科汇完全免费、无广告，赞赏仅用于域名与云存储等维护成本"
+      >
+        <div className="flex flex-col items-center pb-2">
+          <div
+            className="rounded-[22px] bg-white p-3 shadow-lg ring-1 ring-black/5"
+            style={{ boxShadow: 'var(--hig-shadow-card)' }}
+          >
+            <img
+              src={donateQrUrl}
+              alt="deepsleep 的赞赏码"
+              className="h-60 w-60 rounded-xl object-contain"
+              draggable={false}
+            />
+          </div>
+          <div className="mt-3 text-[14px] font-semibold">deepsleep 的赞赏码</div>
+          <ol
+            className="mt-3 w-full list-decimal space-y-1 rounded-2xl py-3 pr-4 pl-8 text-[12.5px] leading-relaxed"
+            style={{
+              backgroundColor: 'var(--hig-fill-pill)',
+              color: 'var(--hig-text-secondary)',
+            }}
+          >
+            <li>按手机截图键保存本页面（或用另一部设备直接扫码）。</li>
+            <li>打开微信「扫一扫」，点右上角「相册」选择刚才的截图。</li>
+            <li>金额随意，感谢你对河科汇公益维护的支持。</li>
+          </ol>
+        </div>
+      </BottomSheet>
 
       {/* 收藏夹抽屉 */}
       <BottomSheet

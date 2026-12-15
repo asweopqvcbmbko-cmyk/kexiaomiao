@@ -9,28 +9,49 @@ import type {
 } from '../types/settings';
 
 const PREFS_STORAGE_KEY = 'hekehui:prefs:v1';
+const KAI_MIGRATION_KEY = 'hekehui:font-kai-migrated:v1';
 
 const DEFAULT_PREFS: UserPreferences = {
   theme: 'system',
   accent: 'blue',
-  font: 'system',
+  font: 'kai',
   textSize: 'standard',
   notificationsEnabled: true,
 };
 
 const ALLOWED_ACCENTS = new Set<AccentColorKey>(['blue', 'indigo', 'celadon', 'amber', 'violet']);
+const ALLOWED_FONTS = new Set<FontFamilyKey>(['system', 'kai', 'mono']);
+
+/** 全局默认字体升级为楷体：仅对老用户执行一次迁移，之后尊重用户的手动选择 */
+function resolveFont(stored: unknown): FontFamilyKey {
+  let migrated = false;
+  try {
+    migrated = localStorage.getItem(KAI_MIGRATION_KEY) === '1';
+    if (!migrated) {
+      localStorage.setItem(KAI_MIGRATION_KEY, '1');
+    }
+  } catch {
+    // ignore
+  }
+  if (!migrated) return 'kai';
+  return typeof stored === 'string' && ALLOWED_FONTS.has(stored as FontFamilyKey)
+    ? (stored as FontFamilyKey)
+    : DEFAULT_PREFS.font;
+}
 
 function readInitialPreferences(): UserPreferences {
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return DEFAULT_PREFS;
+    if (!raw) {
+      return { ...DEFAULT_PREFS, font: resolveFont(undefined) };
+    }
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
     const accent =
       parsed.accent && ALLOWED_ACCENTS.has(parsed.accent) ? parsed.accent : DEFAULT_PREFS.accent;
     return {
       theme: parsed.theme ?? DEFAULT_PREFS.theme,
       accent,
-      font: parsed.font ?? DEFAULT_PREFS.font,
+      font: resolveFont(parsed.font),
       textSize: parsed.textSize ?? DEFAULT_PREFS.textSize,
       notificationsEnabled: parsed.notificationsEnabled ?? DEFAULT_PREFS.notificationsEnabled,
     };

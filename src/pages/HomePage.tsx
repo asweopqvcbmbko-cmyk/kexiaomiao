@@ -146,10 +146,7 @@ export const HomePage: FC<HomePageProps> = ({
           <div className="tabular-nums text-[12px] font-medium" style={{ color: 'var(--hig-text-secondary)' }}>
             {todayLabel}
           </div>
-          <h1
-            className="mt-1.5 text-[24px] font-bold tracking-wide md:text-[30px]"
-            style={{ fontFamily: "'Noto Serif SC', 'Songti SC', serif" }}
-          >
+          <h1 className="mt-1.5 text-[24px] font-bold tracking-wide md:text-[30px]">
             知其所来，明其所往
           </h1>
 
