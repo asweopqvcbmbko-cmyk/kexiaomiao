@@ -229,8 +229,9 @@ export function CampusHub(props: CampusHubProps) {
         </div>
       </div>
 
-      {/* 底部半透明真毛玻璃「校园服务」3×3 宫格面板（对齐方案图状态 02） */}
+      {/* 底部半透明暗色玻璃「校园服务」3×3 宫格面板 */}
       <section className="campus-glass-sheet" aria-label="校园服务">
+        <div className="campus-sheet-handle" aria-hidden="true" />
         <div className="home-services-head">
           <h3>校园服务</h3>
           {props.onCloseToHome ? (
@@ -264,10 +265,27 @@ export function CampusHub(props: CampusHubProps) {
                 {tile.badge ? <em className={`campus-hub-orb-badge is-${tile.tone}`}>{tile.badge}</em> : null}
               </span>
               <b>{tile.title}</b>
-              <small>{tile.desc}</small>
+              <small>
+                {tile.key === 'chargers' && chargers && chargers.free > 0 ? (
+                  <span className="campus-hub-free-dot" aria-hidden="true" />
+                ) : null}
+                {tile.desc}
+              </small>
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          className="campus-glass-slot-dashed"
+          onClick={() => {
+            haptic('light')
+            props.onOpenGuide()
+          }}
+          aria-label="预留扩展位，点击查看校园生存指北"
+        >
+          <span>+ 预留扩展位 · 待添加</span>
+        </button>
       </section>
     </div>
   )
