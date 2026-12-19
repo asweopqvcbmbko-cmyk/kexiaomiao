@@ -6355,40 +6355,63 @@ b, strong { font-weight: 650; }
   border-color: rgba(192, 132, 252, 0.28);
 }
 
-/* Dark Glassmorphism refinement (aligned with v0.3.9 design sheet) */
+/* Dark Glassmorphism refinement (aligned with v0.3.9 design sheet)
+ * 注意：.study-hub-switcher 不启用 backdrop-filter，避免 Android/鸿蒙 WebView 在 .page transform 容器内将其合成隐身为纯黑 */
 .study-hub-switcher {
   gap: 5px;
   padding: 4px;
-  margin: 0 0 14px;
+  margin: 0 0 2px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.08);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  background: #e6ebf3;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 [data-theme="dark"] .study-hub-switcher {
-  background: rgba(255, 255, 255, 0.068);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: #171e2b;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.34);
 }
 .study-hub-tab {
   height: 38px;
-  font-size: 13px;
-  font-weight: 620;
+  font-size: 13.5px;
+  font-weight: 640;
+  color: #475569;
 }
 [data-theme="dark"] .study-hub-tab {
-  color: rgba(226, 232, 240, 0.58);
+  color: rgba(226, 232, 240, 0.72);
 }
 .study-hub-tab.is-active {
   background: #4f6b8a;
   color: #ffffff;
-  box-shadow: 0 3px 10px rgba(79, 107, 138, 0.30);
+  box-shadow: 0 3px 10px rgba(79, 107, 138, 0.32);
 }
 [data-theme="dark"] .study-hub-tab.is-active {
-  background: rgba(111, 141, 173, 0.32);
+  background: #334b6b;
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.study-hub-badge {
+  font-style: normal;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  background: rgba(15, 23, 42, 0.12);
+  color: inherit;
+}
+[data-theme="dark"] .study-hub-badge {
+  background: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+.study-hub-tab.is-active .study-hub-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
 }
 
 [data-theme="dark"] .campus-hub-ambient {

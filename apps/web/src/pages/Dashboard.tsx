@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { TouchEvent } from 'react'
+import type { ReactNode, TouchEvent } from 'react'
 import { Icon } from '../icons'
 import { Empty, Modal, PageHeader } from '../components/ui'
 import { LiquidSegmented } from '../components/LiquidSegmented'
@@ -389,6 +389,7 @@ export function Dashboard(props: {
   onLogout?: () => void
   onOpenItem: (url: string, title: string, downloadSubDir?: string) => void
   onLaunchApp: () => void
+  topSlot?: ReactNode
 }) {
   const [section, setSection] = useState<Section>('todo')
   const [todoFilter, setTodoFilter] = useState<TodoFilter>('all')
@@ -761,7 +762,7 @@ export function Dashboard(props: {
   return (
     <div className="dashboard">
       <PageHeader
-        title="学习通"
+        title="学习助手"
         sub={subtitle}
         refreshing={props.loading || courseLoading}
         onRefresh={() => courseSection && canLoad ? void load(courseSection, ignored, true) : props.onRefresh()}
@@ -774,12 +775,14 @@ export function Dashboard(props: {
             )}
             {props.supported && (
               <button className="mark-all-btn" type="button" onClick={props.onLaunchApp}>
-                打开 App
+                学习通 ↗
               </button>
             )}
           </div>
         }
       />
+
+      {props.topSlot}
 
       {settingsOpen && (
         <Modal title="学习设置" onClose={() => setSettingsOpen(false)}>
