@@ -1,0 +1,3166 @@
+{
+ "ageSec": 7,
+ "cachedAt": "0001-01-01T00:00:00Z",
+ "stale": true,
+ "syncedAt": "2026-12-18T15:02:59+08:00",
+ "total": 174,
+ "totalPorts": 1752,
+ "freePorts": 454,
+ "chargingPorts": 1197,
+ "items": [
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560005757",
+   "name": "科技大学校区（乾元5757）",
+   "totalPorts": 20,
+   "freePorts": 0,
+   "chargingPorts": 20,
+   "lat": 34.601525,
+   "lng": 112.42741,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:02:11+08:00",
+   "syncedAt": "2026-12-18T15:02:26.961606375+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": 100,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:57:28.218417515+08:00",
+     "elapsedMinutes": 65,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": 110,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:12:28.218417515+08:00",
+     "elapsedMinutes": 170,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": 10,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:43:28.218417515+08:00",
+     "elapsedMinutes": 319,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": 140,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:34:28.218417515+08:00",
+     "elapsedMinutes": 88,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": 40,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:18:28.218417515+08:00",
+     "elapsedMinutes": 164,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:17:28.218417515+08:00",
+     "elapsedMinutes": 165,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": 150,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:56:28.218417515+08:00",
+     "elapsedMinutes": 66,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:02:28.218417515+08:00",
+     "elapsedMinutes": 60,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": 90,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:17:28.218417515+08:00",
+     "elapsedMinutes": 165,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:12:28.218417515+08:00",
+     "elapsedMinutes": 170,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "11",
+     "status": "CHARGING",
+     "power": 140,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:26:28.218417515+08:00",
+     "elapsedMinutes": 156,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "12",
+     "status": "CHARGING",
+     "power": 50,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T08:45:28.218417515+08:00",
+     "elapsedMinutes": 377,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "13",
+     "status": "CHARGING",
+     "power": 130,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:11:28.218417515+08:00",
+     "elapsedMinutes": 171,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:21:28.218417515+08:00",
+     "elapsedMinutes": 41,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "CHARGING",
+     "power": 170,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:21:28.218417515+08:00",
+     "elapsedMinutes": 41,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:51:28.218417515+08:00",
+     "elapsedMinutes": 71,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "CHARGING",
+     "power": 30,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:22:28.218417515+08:00",
+     "elapsedMinutes": 160,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "18",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:46:28.218417515+08:00",
+     "elapsedMinutes": 196,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "19",
+     "status": "CHARGING",
+     "power": 90,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:51:28.218417515+08:00",
+     "elapsedMinutes": 71,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": 30,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:51:28.218417515+08:00",
+     "elapsedMinutes": 251,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 377,
+   "jump": {
+    "name": "国网电动"
+   }
+  },
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560005753",
+   "name": "菁园2台5753",
+   "totalPorts": 20,
+   "freePorts": 0,
+   "chargingPorts": 20,
+   "lat": 34.597315809461804,
+   "lng": 112.42003499348958,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:01:48+08:00",
+   "syncedAt": "2026-12-18T15:02:46.661073826+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:55:46.663269241+08:00",
+     "elapsedMinutes": 307,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:01:46.663269241+08:00",
+     "elapsedMinutes": 61,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:36:46.663269241+08:00",
+     "elapsedMinutes": 206,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:05:46.663269241+08:00",
+     "elapsedMinutes": 297,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:10:46.663269241+08:00",
+     "elapsedMinutes": 232,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:41:46.663269241+08:00",
+     "elapsedMinutes": 201,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:52:46.663269241+08:00",
+     "elapsedMinutes": 190,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:57:46.663269241+08:00",
+     "elapsedMinutes": 245,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:11:46.663269241+08:00",
+     "elapsedMinutes": 231,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:30:46.663269241+08:00",
+     "elapsedMinutes": 92,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "11",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:14:46.663269241+08:00",
+     "elapsedMinutes": 228,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "12",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:41:46.663269241+08:00",
+     "elapsedMinutes": 321,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "13",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:36:46.663269241+08:00",
+     "elapsedMinutes": 266,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:15:46.663269241+08:00",
+     "elapsedMinutes": 347,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:33:46.663269241+08:00",
+     "elapsedMinutes": 329,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:32:46.663269241+08:00",
+     "elapsedMinutes": 150,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:42:46.663269241+08:00",
+     "elapsedMinutes": 260,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "18",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:55:46.663269241+08:00",
+     "elapsedMinutes": 7,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "19",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:40:46.663269241+08:00",
+     "elapsedMinutes": 142,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:27:46.663269241+08:00",
+     "elapsedMinutes": 275,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 347,
+   "jump": {
+    "name": "国网电动"
+   }
+  },
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560005755",
+   "name": "菁园2台5755",
+   "totalPorts": 20,
+   "freePorts": 0,
+   "chargingPorts": 20,
+   "lat": 34.59732584635417,
+   "lng": 112.42020453559027,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:01:45+08:00",
+   "syncedAt": "2026-12-18T15:02:46.661071099+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:05:46.663269241+08:00",
+     "elapsedMinutes": 117,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:04:46.663269241+08:00",
+     "elapsedMinutes": 118,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:41:46.663269241+08:00",
+     "elapsedMinutes": 321,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:37:46.663269241+08:00",
+     "elapsedMinutes": 265,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:53:46.663269241+08:00",
+     "elapsedMinutes": 69,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:21:46.663269241+08:00",
+     "elapsedMinutes": 281,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:01:46.663269241+08:00",
+     "elapsedMinutes": 61,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:48:46.663269241+08:00",
+     "elapsedMinutes": 134,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:38:46.663269241+08:00",
+     "elapsedMinutes": 204,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:40:46.663269241+08:00",
+     "elapsedMinutes": 322,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "11",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:26:46.663269241+08:00",
+     "elapsedMinutes": 336,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "12",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:08:46.663269241+08:00",
+     "elapsedMinutes": 234,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "13",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:48:46.663269241+08:00",
+     "elapsedMinutes": 194,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:34:46.663269241+08:00",
+     "elapsedMinutes": 148,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:37:46.663269241+08:00",
+     "elapsedMinutes": 265,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:02:46.663269241+08:00",
+     "elapsedMinutes": 180,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:57:46.663269241+08:00",
+     "elapsedMinutes": 5,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "18",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:14:46.663269241+08:00",
+     "elapsedMinutes": 228,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "19",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:38:46.663269241+08:00",
+     "elapsedMinutes": 24,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:36:46.663269241+08:00",
+     "elapsedMinutes": 206,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 336,
+   "jump": {
+    "name": "国网电动"
+   }
+  },
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560004279",
+   "name": "乾元东棚3台4279",
+   "totalPorts": 20,
+   "freePorts": 1,
+   "chargingPorts": 19,
+   "lat": 34.601617,
+   "lng": 112.42799,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:01:33+08:00",
+   "syncedAt": "2026-12-18T15:02:26.961606375+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:18:28.218417515+08:00",
+     "elapsedMinutes": 164,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:24:28.218417515+08:00",
+     "elapsedMinutes": 218,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": 110,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:48:28.218417515+08:00",
+     "elapsedMinutes": 14,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": 30,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:48:28.218417515+08:00",
+     "elapsedMinutes": 194,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:51:28.218417515+08:00",
+     "elapsedMinutes": 191,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:59:28.218417515+08:00",
+     "elapsedMinutes": 123,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": 50,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:40:28.218417515+08:00",
+     "elapsedMinutes": 202,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": 120,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:09:28.218417515+08:00",
+     "elapsedMinutes": 353,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": 20,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:27:28.218417515+08:00",
+     "elapsedMinutes": 275,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "CHARGING",
+     "power": 40,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:29:28.218417515+08:00",
+     "elapsedMinutes": 93,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "11",
+     "status": "CHARGING",
+     "power": 20,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:09:28.218417515+08:00",
+     "elapsedMinutes": 353,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "12",
+     "status": "CHARGING",
+     "power": 150,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:41:28.218417515+08:00",
+     "elapsedMinutes": 201,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "13",
+     "status": "CHARGING",
+     "power": 90,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:14:28.218417515+08:00",
+     "elapsedMinutes": 48,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": 110,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:56:28.218417515+08:00",
+     "elapsedMinutes": 66,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "CHARGING",
+     "power": 30,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:32:28.218417515+08:00",
+     "elapsedMinutes": 270,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": 20,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:48:28.218417515+08:00",
+     "elapsedMinutes": 254,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "CHARGING",
+     "power": 20,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:10:28.218417515+08:00",
+     "elapsedMinutes": 292,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "18",
+     "status": "CHARGING",
+     "power": 120,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:51:28.218417515+08:00",
+     "elapsedMinutes": 11,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "19",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:01:28.218417515+08:00",
+     "elapsedMinutes": 121,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 353,
+   "jump": {
+    "name": "国网电动"
+   }
+  },
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560005754",
+   "name": "嘉园01西区",
+   "totalPorts": 20,
+   "freePorts": 2,
+   "chargingPorts": 18,
+   "lat": 34.604814,
+   "lng": 112.416415,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:02:14+08:00",
+   "syncedAt": "2026-12-18T15:02:26.961606375+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:49:28.218417515+08:00",
+     "elapsedMinutes": 193,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": 10,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:54:28.218417515+08:00",
+     "elapsedMinutes": 308,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": 120,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:43:28.218417515+08:00",
+     "elapsedMinutes": 79,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "5",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": 30,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:16:28.218417515+08:00",
+     "elapsedMinutes": 106,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": 110,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:47:28.218417515+08:00",
+     "elapsedMinutes": 15,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:01:28.218417515+08:00",
+     "elapsedMinutes": 121,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": 20,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:26:28.218417515+08:00",
+     "elapsedMinutes": 156,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "CHARGING",
+     "power": 80,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:32:28.218417515+08:00",
+     "elapsedMinutes": 210,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "11",
+     "status": "CHARGING",
+     "power": 10,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:03:28.218417515+08:00",
+     "elapsedMinutes": 179,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "12",
+     "status": "CHARGING",
+     "power": 180,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:45:28.218417515+08:00",
+     "elapsedMinutes": 77,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "13",
+     "status": "CHARGING",
+     "power": 100,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:10:28.218417515+08:00",
+     "elapsedMinutes": 112,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:18:28.218417515+08:00",
+     "elapsedMinutes": 104,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:31:28.218417515+08:00",
+     "elapsedMinutes": 151,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:23:28.218417515+08:00",
+     "elapsedMinutes": 159,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "CHARGING",
+     "power": 20,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:23:28.218417515+08:00",
+     "elapsedMinutes": 219,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "18",
+     "status": "CHARGING",
+     "power": 110,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:43:28.218417515+08:00",
+     "elapsedMinutes": 139,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "19",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:55:28.218417515+08:00",
+     "elapsedMinutes": 127,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": 20,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:45:28.218417515+08:00",
+     "elapsedMinutes": 197,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 308,
+   "jump": {
+    "name": "国网电动"
+   }
+  },
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560005659",
+   "name": "公教楼05南区",
+   "totalPorts": 20,
+   "freePorts": 10,
+   "chargingPorts": 10,
+   "lat": 34.60144061838727,
+   "lng": 112.42063992362446,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:02:11+08:00",
+   "syncedAt": "2026-12-18T15:02:26.961606375+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": 80,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:35:28.218417515+08:00",
+     "elapsedMinutes": 207,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "6",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:45:28.218417515+08:00",
+     "elapsedMinutes": 317,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:07:28.218417515+08:00",
+     "elapsedMinutes": 295,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:55:28.218417515+08:00",
+     "elapsedMinutes": 67,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "11",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "12",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "13",
+     "status": "CHARGING",
+     "power": 150,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:04:28.218417515+08:00",
+     "elapsedMinutes": 118,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": 110,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:06:28.218417515+08:00",
+     "elapsedMinutes": 56,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": 50,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:41:28.218417515+08:00",
+     "elapsedMinutes": 201,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "CHARGING",
+     "power": 130,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:30:28.218417515+08:00",
+     "elapsedMinutes": 152,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "18",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "19",
+     "status": "CHARGING",
+     "power": 140,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:47:28.218417515+08:00",
+     "elapsedMinutes": 75,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:15:28.218417515+08:00",
+     "elapsedMinutes": 107,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 317,
+   "jump": {
+    "name": "国网电动"
+   }
+  },
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560005656",
+   "name": "公教楼04南区",
+   "totalPorts": 20,
+   "freePorts": 10,
+   "chargingPorts": 10,
+   "lat": 34.60156262547695,
+   "lng": 112.42074992352124,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:01:29+08:00",
+   "syncedAt": "2026-12-18T15:02:26.961606375+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": 140,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:03:28.218417515+08:00",
+     "elapsedMinutes": 119,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": 40,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:17:28.218417515+08:00",
+     "elapsedMinutes": 225,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": 240,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:01:28.218417515+08:00",
+     "elapsedMinutes": 121,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": 80,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:35:28.218417515+08:00",
+     "elapsedMinutes": 207,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": 80,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:55:28.218417515+08:00",
+     "elapsedMinutes": 187,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": 120,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:43:28.218417515+08:00",
+     "elapsedMinutes": 79,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "11",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "12",
+     "status": "CHARGING",
+     "power": 90,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:26:28.218417515+08:00",
+     "elapsedMinutes": 276,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "13",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:02:28.218417515+08:00",
+     "elapsedMinutes": 180,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": 130,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:58:28.218417515+08:00",
+     "elapsedMinutes": 124,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "18",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "19",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": 240,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:07:28.218417515+08:00",
+     "elapsedMinutes": 55,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 276,
+   "jump": {
+    "name": "国网电动"
+   }
+  },
+  {
+   "provider": "isfdz",
+   "providerHost": "wx.isfdz.com",
+   "areaId": "10810",
+   "stationId": "2DL00000107",
+   "name": "河科大大功率",
+   "totalPorts": 0,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": null,
+   "lng": null,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.607958393+08:00",
+   "maxElapsedMinutes": null,
+   "jump": {
+    "name": "爱闪充"
+   }
+  },
+  {
+   "provider": "isfdz",
+   "providerHost": "wx.isfdz.com",
+   "areaId": "10810",
+   "stationId": "2DL00000112",
+   "name": "河科大大功率",
+   "totalPorts": 0,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": null,
+   "lng": null,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.607987055+08:00",
+   "maxElapsedMinutes": null,
+   "jump": {
+    "name": "爱闪充"
+   }
+  },
+  {
+   "provider": "isfdz",
+   "providerHost": "wx.isfdz.com",
+   "areaId": "10810",
+   "stationId": "2DL00000154",
+   "name": "河科大大功率",
+   "totalPorts": 2,
+   "freePorts": 0,
+   "chargingPorts": 2,
+   "lat": null,
+   "lng": null,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.608020577+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:42:28.218417515+08:00",
+     "elapsedMinutes": 20,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:51:28.218417515+08:00",
+     "elapsedMinutes": 11,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 20,
+   "jump": {
+    "name": "爱闪充"
+   }
+  },
+  {
+   "provider": "isfdz",
+   "providerHost": "wx.isfdz.com",
+   "areaId": "10810",
+   "stationId": "2DL00000176",
+   "name": "河科大大功率",
+   "totalPorts": 0,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": null,
+   "lng": null,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.608048216+08:00",
+   "maxElapsedMinutes": null,
+   "jump": {
+    "name": "爱闪充"
+   }
+  },
+  {
+   "provider": "isfdz",
+   "providerHost": "wx.isfdz.com",
+   "areaId": "10810",
+   "stationId": "2DL00000187",
+   "name": "河科大大功率",
+   "totalPorts": 0,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": null,
+   "lng": null,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.608147964+08:00",
+   "maxElapsedMinutes": null,
+   "jump": {
+    "name": "爱闪充"
+   }
+  },
+  {
+   "provider": "isfdz",
+   "providerHost": "wx.isfdz.com",
+   "areaId": "10810",
+   "stationId": "2DL00000188",
+   "name": "河科大大功率",
+   "totalPorts": 0,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": null,
+   "lng": null,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.608190979+08:00",
+   "maxElapsedMinutes": null,
+   "jump": {
+    "name": "爱闪充"
+   }
+  },
+  {
+   "provider": "isfdz",
+   "providerHost": "wx.isfdz.com",
+   "areaId": "10810",
+   "stationId": "2DL00000222",
+   "name": "河科大大功率",
+   "totalPorts": 0,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": null,
+   "lng": null,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.608213707+08:00",
+   "maxElapsedMinutes": null,
+   "jump": {
+    "name": "爱闪充"
+   }
+  },
+  {
+   "provider": "leyaoyao",
+   "providerHost": "m.leyaoyao.com",
+   "areaId": "1717331",
+   "stationId": "87140284",
+   "name": "河科大校区",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": 34.602222,
+   "lng": 112.421188,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.941999122+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "5",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "6",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "7",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "8",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "9",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "10",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    }
+   ],
+   "maxElapsedMinutes": null,
+   "jump": {
+    "appId": "wx03b9eb654a246877",
+    "name": "智惠充电"
+   }
+  },
+  {
+   "provider": "leyaoyao",
+   "providerHost": "m.leyaoyao.com",
+   "areaId": "1717331",
+   "stationId": "87140279",
+   "name": "河科大校区",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": 34.602222,
+   "lng": 112.421188,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.941999122+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "5",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "6",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "7",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "8",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "9",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "10",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    }
+   ],
+   "maxElapsedMinutes": null,
+   "jump": {
+    "appId": "wx03b9eb654a246877",
+    "name": "智惠充电"
+   }
+  },
+  {
+   "provider": "leyaoyao",
+   "providerHost": "m.leyaoyao.com",
+   "areaId": "1717331",
+   "stationId": "87140296",
+   "name": "河科大校区",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": 34.602222,
+   "lng": 112.421188,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.941999122+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "5",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "6",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "7",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "8",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "9",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "10",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    }
+   ],
+   "maxElapsedMinutes": null,
+   "jump": {
+    "appId": "wx03b9eb654a246877",
+    "name": "智惠充电"
+   }
+  },
+  {
+   "provider": "leyaoyao",
+   "providerHost": "m.leyaoyao.com",
+   "areaId": "1717331",
+   "stationId": "87140297",
+   "name": "河科大校区",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": 34.602222,
+   "lng": 112.421188,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.941999122+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "5",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "6",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "7",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "8",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "9",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "10",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    }
+   ],
+   "maxElapsedMinutes": null,
+   "jump": {
+    "appId": "wx03b9eb654a246877",
+    "name": "智惠充电"
+   }
+  },
+  {
+   "provider": "leyaoyao",
+   "providerHost": "m.leyaoyao.com",
+   "areaId": "1717331",
+   "stationId": "87140288",
+   "name": "河科大校区",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 0,
+   "lat": 34.602222,
+   "lng": 112.421188,
+   "distanceMeters": null,
+   "online": false,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.941999122+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "5",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "6",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "7",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "8",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "9",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "10",
+     "status": "OFFLINE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    }
+   ],
+   "maxElapsedMinutes": null,
+   "jump": {
+    "appId": "wx03b9eb654a246877",
+    "name": "智惠充电"
+   }
+  },
+  {
+   "provider": "leyaoyao",
+   "providerHost": "m.leyaoyao.com",
+   "areaId": "1717526",
+   "stationId": "87140291",
+   "name": "河科大德园",
+   "totalPorts": 4,
+   "freePorts": 4,
+   "chargingPorts": 0,
+   "lat": 34.61055,
+   "lng": 112.42515,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.891109549+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    }
+   ],
+   "maxElapsedMinutes": null,
+   "jump": {
+    "appId": "wx03b9eb654a246877",
+    "name": "智惠充电"
+   }
+  },
+  {
+   "provider": "leyaoyao",
+   "providerHost": "m.leyaoyao.com",
+   "areaId": "1717526",
+   "stationId": "87140294",
+   "name": "河科大德园",
+   "totalPorts": 4,
+   "freePorts": 4,
+   "chargingPorts": 0,
+   "lat": 34.61055,
+   "lng": 112.42515,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T15:02:26.891109549+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "2",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "3",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    }
+   ],
+   "maxElapsedMinutes": null,
+   "jump": {
+    "appId": "wx03b9eb654a246877",
+    "name": "智惠充电"
+   }
+  },
+  {
+   "provider": "zzsx",
+   "providerHost": "app.zzsx.cn",
+   "areaId": "27",
+   "stationId": "SGR00000322",
+   "name": "河科大开元校区乾园8",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 10,
+   "lat": 34.601311,
+   "lng": 112.42863,
+   "distanceMeters": 65,
+   "online": true,
+   "zone": "north",
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T14:57:27.350052843+08:00",
+   "connectors": [
+    {
+     "connectorId": "0",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T08:14:28.218417515+08:00",
+     "elapsedMinutes": 408,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:32:28.218417515+08:00",
+     "elapsedMinutes": 330,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:08:28.218417515+08:00",
+     "elapsedMinutes": 114,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:01:28.218417515+08:00",
+     "elapsedMinutes": 121,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:05:28.218417515+08:00",
+     "elapsedMinutes": 237,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T15:02:28.218417515+08:00",
+     "elapsedMinutes": 0,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:47:28.218417515+08:00",
+     "elapsedMinutes": 195,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:08:28.218417515+08:00",
+     "elapsedMinutes": 174,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T08:14:28.218417515+08:00",
+     "elapsedMinutes": 408,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:59:28.218417515+08:00",
+     "elapsedMinutes": 63,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 408,
+   "jump": {
+    "appId": "wx986de4fda8248a2f",
+    "name": "中州充电"
+   }
+  },
+  {
+   "provider": "zzsx",
+   "providerHost": "app.zzsx.cn",
+   "areaId": "27",
+   "stationId": "SGR00000321",
+   "name": "河科大开元校区乾园8",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 10,
+   "lat": 34.601311,
+   "lng": 112.42863,
+   "distanceMeters": 65,
+   "online": true,
+   "zone": "north",
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T14:57:27.350052843+08:00",
+   "connectors": [
+    {
+     "connectorId": "0",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:45:28.218417515+08:00",
+     "elapsedMinutes": 17,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:51:28.218417515+08:00",
+     "elapsedMinutes": 11,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:01:28.218417515+08:00",
+     "elapsedMinutes": 61,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:45:28.218417515+08:00",
+     "elapsedMinutes": 257,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T08:05:28.218417515+08:00",
+     "elapsedMinutes": 417,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:39:28.218417515+08:00",
+     "elapsedMinutes": 23,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:45:28.218417515+08:00",
+     "elapsedMinutes": 77,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:02:28.218417515+08:00",
+     "elapsedMinutes": 60,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:20:28.218417515+08:00",
+     "elapsedMinutes": 162,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:52:28.218417515+08:00",
+     "elapsedMinutes": 70,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 417,
+   "jump": {
+    "appId": "wx986de4fda8248a2f",
+    "name": "中州充电"
+   }
+  },
+  {
+   "provider": "zzsx",
+   "providerHost": "app.zzsx.cn",
+   "areaId": "27",
+   "stationId": "SGR00000313",
+   "name": "河科大开元校区乾园8",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 10,
+   "lat": 34.601311,
+   "lng": 112.42863,
+   "distanceMeters": 65,
+   "online": true,
+   "zone": "south",
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T14:57:27.350052843+08:00",
+   "connectors": [
+    {
+     "connectorId": "0",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:33:28.218417515+08:00",
+     "elapsedMinutes": 89,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:01:28.218417515+08:00",
+     "elapsedMinutes": 241,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:50:28.218417515+08:00",
+     "elapsedMinutes": 192,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:24:28.218417515+08:00",
+     "elapsedMinutes": 218,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:15:28.218417515+08:00",
+     "elapsedMinutes": 167,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:48:28.218417515+08:00",
+     "elapsedMinutes": 254,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:48:28.218417515+08:00",
+     "elapsedMinutes": 314,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:43:28.218417515+08:00",
+     "elapsedMinutes": 199,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:15:28.218417515+08:00",
+     "elapsedMinutes": 47,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:51:28.218417515+08:00",
+     "elapsedMinutes": 71,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 314,
+   "jump": {
+    "appId": "wx986de4fda8248a2f",
+    "name": "中州充电"
+   }
+  },
+  {
+   "provider": "zzsx",
+   "providerHost": "app.zzsx.cn",
+   "areaId": "27",
+   "stationId": "SGR00000688",
+   "name": "河科大开元校区乾园8",
+   "totalPorts": 10,
+   "freePorts": 1,
+   "chargingPorts": 9,
+   "lat": 34.601204,
+   "lng": 112.42846,
+   "distanceMeters": 76,
+   "online": true,
+   "zone": "north",
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T14:57:27.350052843+08:00",
+   "connectors": [
+    {
+     "connectorId": "0",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:39:28.218417515+08:00",
+     "elapsedMinutes": 143,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:54:28.218417515+08:00",
+     "elapsedMinutes": 188,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:05:28.218417515+08:00",
+     "elapsedMinutes": 297,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "AVAILABLE",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "elapsedSource": "UNAVAILABLE"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:19:28.218417515+08:00",
+     "elapsedMinutes": 223,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:15:28.218417515+08:00",
+     "elapsedMinutes": 47,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:11:28.218417515+08:00",
+     "elapsedMinutes": 351,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:52:28.218417515+08:00",
+     "elapsedMinutes": 190,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:12:28.218417515+08:00",
+     "elapsedMinutes": 50,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:57:28.218417515+08:00",
+     "elapsedMinutes": 245,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 351,
+   "jump": {
+    "appId": "wx986de4fda8248a2f",
+    "name": "中州充电"
+   }
+  },
+  {
+   "provider": "zzsx",
+   "providerHost": "app.zzsx.cn",
+   "areaId": "27",
+   "stationId": "SGR00000375",
+   "name": "河科大开元校区乾园8",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 10,
+   "lat": 34.601067,
+   "lng": 112.42839,
+   "distanceMeters": 80,
+   "online": true,
+   "zone": "south",
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T14:57:27.350052843+08:00",
+   "connectors": [
+    {
+     "connectorId": "0",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:04:28.218417515+08:00",
+     "elapsedMinutes": 58,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:56:28.218417515+08:00",
+     "elapsedMinutes": 6,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T07:44:28.218417515+08:00",
+     "elapsedMinutes": 438,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:05:28.218417515+08:00",
+     "elapsedMinutes": 297,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:34:28.218417515+08:00",
+     "elapsedMinutes": 28,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:32:28.218417515+08:00",
+     "elapsedMinutes": 270,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T08:56:28.218417515+08:00",
+     "elapsedMinutes": 366,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:39:28.218417515+08:00",
+     "elapsedMinutes": 263,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:39:28.218417515+08:00",
+     "elapsedMinutes": 323,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T15:01:28.218417515+08:00",
+     "elapsedMinutes": 1,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 438,
+   "jump": {
+    "appId": "wx986de4fda8248a2f",
+    "name": "中州充电"
+   }
+  },
+  {
+   "provider": "zzsx",
+   "providerHost": "app.zzsx.cn",
+   "areaId": "27",
+   "stationId": "SGR00000763",
+   "name": "河科大开元校区乾园8",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 10,
+   "lat": 34.60043,
+   "lng": 112.42858,
+   "distanceMeters": 92,
+   "online": true,
+   "zone": "north",
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T14:57:27.350052843+08:00",
+   "connectors": [
+    {
+     "connectorId": "0",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:01:28.218417515+08:00",
+     "elapsedMinutes": 61,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:52:28.218417515+08:00",
+     "elapsedMinutes": 70,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:35:28.218417515+08:00",
+     "elapsedMinutes": 27,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:01:28.218417515+08:00",
+     "elapsedMinutes": 301,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:56:28.218417515+08:00",
+     "elapsedMinutes": 6,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:52:28.218417515+08:00",
+     "elapsedMinutes": 130,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:38:28.218417515+08:00",
+     "elapsedMinutes": 144,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:58:28.218417515+08:00",
+     "elapsedMinutes": 304,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:55:28.218417515+08:00",
+     "elapsedMinutes": 247,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:36:28.218417515+08:00",
+     "elapsedMinutes": 326,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 326,
+   "jump": {
+    "appId": "wx986de4fda8248a2f",
+    "name": "中州充电"
+   }
+  },
+  {
+   "provider": "zzsx",
+   "providerHost": "app.zzsx.cn",
+   "areaId": "27",
+   "stationId": "SGR00000767",
+   "name": "河科大开元校区乾园8",
+   "totalPorts": 10,
+   "freePorts": 0,
+   "chargingPorts": 10,
+   "lat": 34.600418,
+   "lng": 112.42854,
+   "distanceMeters": 95,
+   "online": true,
+   "zone": "south",
+   "sourceUpdatedAt": null,
+   "syncedAt": "2026-12-18T14:57:27.350052843+08:00",
+   "connectors": [
+    {
+     "connectorId": "0",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:15:28.218417515+08:00",
+     "elapsedMinutes": 287,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:17:28.218417515+08:00",
+     "elapsedMinutes": 225,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:48:28.218417515+08:00",
+     "elapsedMinutes": 14,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:17:28.218417515+08:00",
+     "elapsedMinutes": 225,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:18:28.218417515+08:00",
+     "elapsedMinutes": 104,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:35:28.218417515+08:00",
+     "elapsedMinutes": 327,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:40:28.218417515+08:00",
+     "elapsedMinutes": 142,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T07:45:28.218417515+08:00",
+     "elapsedMinutes": 437,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:48:28.218417515+08:00",
+     "elapsedMinutes": 314,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": null,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:41:28.218417515+08:00",
+     "elapsedMinutes": 201,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 437,
+   "jump": {
+    "appId": "wx986de4fda8248a2f",
+    "name": "中州充电"
+   }
+  }
+ ]
+}

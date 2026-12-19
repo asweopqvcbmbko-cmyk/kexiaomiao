@@ -5,6 +5,8 @@
 
 一款面向科大学生的轻量级校园日常助手，采用 **React + TypeScript + Capacitor Android**（兼顾 Electron 桌面端复用）架构，纯本地直连校园服务，**无任何第三方中转服务器**，所有账号凭据仅保存在本机安全存储中。
 
+iPhone 可使用 [iOS 原生版（SwiftUI）](./apps/ios)，自签 IPA 和安装说明见 [v0.3.9 发布页](https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/tag/v0.3.9)。
+
 ## 应用预览
 
 画面使用 v0.2.3 的演示数据。点击海报可查看原图。

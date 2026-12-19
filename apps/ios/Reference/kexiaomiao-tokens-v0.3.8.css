@@ -1,0 +1,179 @@
+/* ============================================================================
+   科小喵 · Iris Keepsake（克制靛蓝校准版）统一设计令牌
+   对应根目录 DESIGN.md（含第 10 节项目校准说明）
+   ============================================================================ */
+
+:root {
+  color-scheme: light;
+
+  /* ── 1. 品牌与唯一主动作色（Tier 1: Iris / Indigo） ───────────────────── */
+  --ik-iris: #5548d9;
+  --ik-iris-top: #675ce4;
+  --ik-iris-pale: #a99cf0;
+  --ik-iris-tint: rgba(85, 72, 217, 0.1);
+
+  /* ── 2. 顶部唯一焦点卡渐变（Tier 2: Restrained Indigo Wash） ──────────── */
+  --ik-wash-top: #524fd0;
+  --ik-wash-bottom: #6f6ce0;
+
+  /* ── 3. 底面、卡片与分隔线（Cool Pearl Ground & Pure White Cards） ───── */
+  --ik-ground: #f2f4f8;
+  --ik-ground-top: #f5f6fa;
+  --ik-page: #fdfcfd;
+  --ik-card: #ffffff;
+  --ik-chip: #eceaf0;
+  --ik-chip-ground: #e4e2ea;
+  --ik-hairline: #e9e7ec;
+  --ik-outline: #dddae3;
+
+  /* ── 4. 文字层级 ─────────────────────────────────────────────────────── */
+  --ik-ink: #111114;
+  --ik-body: #1f1f24;
+  --ik-grey: #8a8a92;
+  --ik-faint: #b9b8c0;
+  --ik-slate: #47465e;
+
+  /* ── 5. 内容柔色（Tier 3: Soft Content Hues） ────────────────────────── */
+  --ik-hue-apricot: #f0a23a;
+  --ik-hue-rose: #ec6f78;
+  --ik-hue-blue: #5c82c0;
+  --ik-hue-iris: #5548d9;
+  --ik-hue-teal: #3fafb8;
+  --ik-hue-neutral: #8e8e96;
+
+  /* ── 6. AI 柔光晕（Halo · 仅限主动建议/AI 场景） ─────────────────────── */
+  --ik-halo-ice: #d6e8fb;
+  --ik-halo-lilac: #dcd5fb;
+  --ik-halo-mist: #e5ecfc;
+
+  /* ── 7. 紫灰柔光阴影（Wide & Barely-There Violet-Grey Shadows） ──────── */
+  --ik-shadow-card: 0 6px 28px rgba(58, 46, 92, 0.068), 0 1px 4px rgba(58, 46, 92, 0.028);
+  --ik-shadow-control: 0 3px 14px rgba(58, 46, 92, 0.1);
+  --ik-shadow-tab: 0 6px 28px rgba(58, 46, 92, 0.11), 0 1px 4px rgba(58, 46, 92, 0.04);
+  --ik-shadow-wash: 0 8px 28px rgba(82, 79, 208, 0.28);
+  --ik-shadow-iris: 0 4px 16px rgba(85, 72, 217, 0.34);
+  --ik-shadow-sheet: 0 -6px 44px rgba(90, 62, 140, 0.14);
+
+  /* ── 8. 圆角刻度（Continuous / Squircle Scale） ──────────────────────── */
+  --ik-radius-thumb: 10px;
+  --ik-radius-picture: 13px;
+  --ik-radius-tile: 18px;
+  --ik-radius-card: 20px;
+  --ik-radius-suggestion: 22px;
+  --ik-radius-sheet: 34px;
+  --ik-radius-full: 9999px;
+
+  /* ── 9. 间距与控件尺寸 ───────────────────────────────────────────────── */
+  --ik-space-side: 16px;
+  --ik-space-gap: 12px;
+  --ik-space-pad: 14px;
+  --ik-control-size: 38px;
+  --ik-float-size: 56px;
+
+  /* ── 10. 动效曲线 ────────────────────────────────────────────────────── */
+  --ik-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ik-press: cubic-bezier(0.2, 0.9, 0.3, 1);
+
+  /* ── 11. 兼容既有全局 CSS 变量（确保其余页面与桌面端无缝衔接） ─────── */
+  --spring: var(--ik-spring);
+  --press: var(--ik-press);
+  --bg: var(--ik-ground);
+  --card: var(--ik-card);
+  --raised: var(--ik-chip);
+  --text: var(--ik-ink);
+  --muted: var(--ik-grey);
+  --line: var(--ik-hairline);
+  --brand: var(--ik-iris);
+  --brand-ink: #ffffff;
+  --tint: var(--ik-iris-tint);
+  --danger: var(--ik-hue-rose);
+  --nav: var(--ik-card);
+  --radius: var(--ik-radius-card);
+  --shadow: var(--ik-shadow-card);
+
+  --focus-from: var(--ik-wash-top);
+  --focus-to: var(--ik-wash-bottom);
+  --power-from: #2d9aa3;
+  --power-to: #3fafb8;
+  --warn-from: #d95d67;
+  --warn-to: #ec6f78;
+
+  --c-math: #5c82c0;
+  --c-mech: #3fafb8;
+  --c-elec: #4a96e2;
+  --c-polit: #8677d8;
+  --c-sport: #f0a23a;
+  --c-lab: #ec6f78;
+
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --nav-h: 60px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ik-iris: #8f85ff;
+  --ik-iris-top: #9e95ff;
+  --ik-iris-pale: #b6aef8;
+  --ik-iris-tint: rgba(143, 133, 255, 0.16);
+
+  --ik-wash-top: #373789;
+  --ik-wash-bottom: #534da8;
+
+  --ik-ground: #0e0d12;
+  --ik-ground-top: #121118;
+  --ik-page: #0e0d12;
+  --ik-card: #1c1b22;
+  --ik-chip: #272630;
+  --ik-chip-ground: #23222b;
+  --ik-hairline: rgba(255, 255, 255, 0.08);
+  --ik-outline: rgba(255, 255, 255, 0.14);
+
+  --ik-ink: #f4f3f7;
+  --ik-body: #d8d7e0;
+  --ik-grey: #a3a2ac;
+  --ik-faint: #686774;
+  --ik-slate: #c9c7db;
+
+  --ik-hue-apricot: #f2b45a;
+  --ik-hue-rose: #f2838c;
+  --ik-hue-blue: #7aa0db;
+  --ik-hue-iris: #9e95ff;
+  --ik-hue-teal: #58c4cc;
+  --ik-hue-neutral: #9897a4;
+
+  --ik-shadow-card: none;
+  --ik-shadow-control: 0 2px 10px rgba(0, 0, 0, 0.32);
+  --ik-shadow-tab: 0 8px 28px rgba(0, 0, 0, 0.45);
+  --ik-shadow-wash: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --ik-shadow-iris: 0 4px 16px rgba(94, 85, 214, 0.42);
+  --ik-shadow-sheet: 0 -8px 36px rgba(0, 0, 0, 0.5);
+
+  --bg: var(--ik-ground);
+  --card: var(--ik-card);
+  --raised: var(--ik-chip);
+  --text: var(--ik-ink);
+  --muted: var(--ik-grey);
+  --line: var(--ik-hairline);
+  --brand: var(--ik-iris);
+  --brand-ink: #0f1018;
+  --tint: var(--ik-iris-tint);
+  --danger: var(--ik-hue-rose);
+  --nav: var(--ik-card);
+  --shadow: none;
+
+  --focus-from: var(--ik-wash-top);
+  --focus-to: var(--ik-wash-bottom);
+  --power-from: #1b5e66;
+  --power-to: #267c85;
+  --warn-from: #8c3b44;
+  --warn-to: #b34d57;
+
+  --c-math: #8aa8e6;
+  --c-mech: #58c4cc;
+  --c-elec: #6eb3f0;
+  --c-polit: #b5a6f5;
+  --c-sport: #f2b45a;
+  --c-lab: #f2838c;
+}

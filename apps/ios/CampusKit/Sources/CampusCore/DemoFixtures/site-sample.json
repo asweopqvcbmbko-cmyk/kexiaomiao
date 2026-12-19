@@ -1,0 +1,231 @@
+{
+ "chargingPorts": 20,
+ "devices": [
+  {
+   "provider": "cdz",
+   "providerHost": "cdz.gpsserver.cn",
+   "stationId": "18560005757",
+   "name": "科技大学校区（乾元5757）",
+   "totalPorts": 20,
+   "freePorts": 0,
+   "chargingPorts": 20,
+   "lat": 34.601525,
+   "lng": 112.42741,
+   "distanceMeters": null,
+   "online": true,
+   "sourceUpdatedAt": "2026-12-18T15:02:11+08:00",
+   "syncedAt": "2026-12-18T15:02:56.959834967+08:00",
+   "connectors": [
+    {
+     "connectorId": "1",
+     "status": "CHARGING",
+     "power": 100,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:57:59.889035741+08:00",
+     "elapsedMinutes": 65,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "2",
+     "status": "CHARGING",
+     "power": 110,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:12:59.889035741+08:00",
+     "elapsedMinutes": 170,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "3",
+     "status": "CHARGING",
+     "power": 10,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T09:43:59.889035741+08:00",
+     "elapsedMinutes": 319,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "4",
+     "status": "CHARGING",
+     "power": 140,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:34:59.889035741+08:00",
+     "elapsedMinutes": 88,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "5",
+     "status": "CHARGING",
+     "power": 40,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:18:59.889035741+08:00",
+     "elapsedMinutes": 164,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "6",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:16:59.889035741+08:00",
+     "elapsedMinutes": 166,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "7",
+     "status": "CHARGING",
+     "power": 150,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:56:59.889035741+08:00",
+     "elapsedMinutes": 66,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "8",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:01:59.889035741+08:00",
+     "elapsedMinutes": 61,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "9",
+     "status": "CHARGING",
+     "power": 90,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:17:59.889035741+08:00",
+     "elapsedMinutes": 165,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "10",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:11:59.889035741+08:00",
+     "elapsedMinutes": 171,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "11",
+     "status": "CHARGING",
+     "power": 140,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:25:59.889035741+08:00",
+     "elapsedMinutes": 157,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "12",
+     "status": "CHARGING",
+     "power": 50,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T08:44:59.889035741+08:00",
+     "elapsedMinutes": 378,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "13",
+     "status": "CHARGING",
+     "power": 130,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:11:59.889035741+08:00",
+     "elapsedMinutes": 171,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "14",
+     "status": "CHARGING",
+     "power": 70,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:20:59.889035741+08:00",
+     "elapsedMinutes": 42,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "15",
+     "status": "CHARGING",
+     "power": 170,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T14:20:59.889035741+08:00",
+     "elapsedMinutes": 42,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "16",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:51:59.889035741+08:00",
+     "elapsedMinutes": 71,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "17",
+     "status": "CHARGING",
+     "power": 30,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T12:21:59.889035741+08:00",
+     "elapsedMinutes": 161,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "18",
+     "status": "CHARGING",
+     "power": 60,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T11:46:59.889035741+08:00",
+     "elapsedMinutes": 196,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "19",
+     "status": "CHARGING",
+     "power": 90,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T13:50:59.889035741+08:00",
+     "elapsedMinutes": 72,
+     "elapsedSource": "SAMPLED"
+    },
+    {
+     "connectorId": "20",
+     "status": "CHARGING",
+     "power": 30,
+     "remainingMinutes": null,
+     "estimatedEndTime": null,
+     "chargingSince": "2026-12-18T10:51:59.889035741+08:00",
+     "elapsedMinutes": 251,
+     "elapsedSource": "SAMPLED"
+    }
+   ],
+   "maxElapsedMinutes": 378,
+   "jump": {
+    "name": "国网电动"
+   }
+  }
+ ],
+ "freePorts": 0,
+ "generatedAt": "2026-12-18T15:02:59+08:00",
+ "name": "科技大学校区（乾元5757）",
+ "provider": "cdz",
+ "totalPorts": 20
+}

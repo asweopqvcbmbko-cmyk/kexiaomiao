@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-15T01:40:00+08:00",
+  "featured": [],
+  "announcements": [],
+  "resources": [
+    {
+      "id": "res-mech-01",
+      "title": "工程制图：截交线与相贯线高清图解讲义",
+      "discipline": "机械与车辆",
+      "course": "工程制图",
+      "materialType": "课程笔记",
+      "fileType": "pdf",
+      "fileSizeBytes": 5050507,
+      "year": "2026",
+      "summary": "平面与曲面立体截交线完整图解，适合机械、车辆及近机类专业复习。",
+      "r2Url": "https://files.luoyangcampus.cn/uploads/haust_engineering_drawing_truncated_solids.pdf",
+      "publishedAt": "2026-12-12"
+    },
+    {
+      "id": "res-lang-01",
+      "title": "2026 大学英语四六级高频词汇讲义（DOCX）",
+      "discipline": "外语与四六级",
+      "course": "大学英语四六级",
+      "materialType": "期末复习",
+      "fileType": "docx",
+      "fileSizeBytes": 2250659,
+      "year": "2026",
+      "summary": "支持手机端直接排版阅读与导出打印，含真题高频同义替换词群。",
+      "r2Url": "https://files.luoyangcampus.cn/uploads/haust_cet46_vocabulary_handout_2026.docx",
+      "publishedAt": "2026-12-13"
+    },
+    {
+      "id": "res-lang-03",
+      "title": "大学英语六级进阶词汇汇编（PDF）",
+      "discipline": "外语与四六级",
+      "course": "大学英语六级",
+      "materialType": "课程笔记",
+      "fileType": "pdf",
+      "fileSizeBytes": 2379169,
+      "year": "2026",
+      "summary": "六级阅读高频学术词汇与长难句核心词组整理。",
+      "r2Url": "https://files.luoyangcampus.cn/uploads/haust_cet6_vocabulary_advanced.pdf",
+      "publishedAt": "2026-12-06"
+    }
+  ],
+  "jobs": [],
+  "aiNews": [
+    {
+      "id": "ai-01",
+      "title": "高校理工科学生如何用本地知识库重构期末复习工作流",
+      "category": "科研效率",
+      "summary": "将教材 PDF、课堂笔记与历年真题构建为结构化检索库，告别盲目刷题与碎片化记忆。",
+      "keyPoints": [
+        "先用目录拆解章节权重，再对照真题标注高频定理",
+        "将错题按「概念不清 / 计算失误 / 思路断点」三类打标",
+        "借助离线检索工具实现零网络延迟的公式与例题回溯"
+      ],
+      "content": "进入期末复习周，很多同学手头攒了十几份 PDF 讲义和往年真题，却往往陷入「资料下载了很多，真正吸收的很少」的困境。\n\n高效的复习工作流应当遵循「结构化索引 → 高频验证 → 错题闭环」三步：\n1. 建立课程大纲索引：把教材目录与老师划重点范围合并成一页纸清单；\n2. 题型反向映射：拿近三年真题去匹配讲义里的对应例题，明确哪些定理是必考推导；\n3. 离线工具辅助：在无网自习室环境下，使用本地收藏夹与按学科分类的便携资料库快速查阅公式与附录，减少刷手机带来的注意力切换损耗。",
+      "sourceName": "河科汇 AI 研习社",
+      "sourceUrl": "https://github.com/yanm50408-ctrl/haust-campus-hub",
+      "publishedAt": "2026-12-14"
+    },
+    {
+      "id": "ai-02",
+      "title": "轻量级端侧推理模型进化：手机本地运行 3B 参数助手的实用边界",
+      "category": "模型动态",
+      "summary": "随着 4-bit 量化与 NPU 加速普及，中端安卓手机已能流畅完成离线摘要、翻译与代码补全。",
+      "keyPoints": [
+        "3B 级量化模型内存占用可控制在 2.2GB 以内",
+        "适合英文文献段落翻译、语法润色与基础算法思路提示",
+        "复杂数学严密证明仍需人工核验或结合云端大模型"
+      ],
+      "content": "过去一年，端侧小模型（SLM）在指令遵循和长上下文压缩上进步显著。\n\n对于在校学生而言，端侧模型的最大价值在于「隐私可控」与「完全离线」——例如在图书馆信号不佳的角落快速梳理英文文献摘要、生成实验报告结构草稿或检查 Python 脚本语法错误。\n\n不过需要注意，端侧小模型在多步复杂微积分推导或冷门专业名词上仍可能出现幻觉，关键学术结论务必以教材与权威文献为准。",
+      "sourceName": "AI 前沿观察",
+      "sourceUrl": "https://huggingface.co/",
+      "publishedAt": "2026-12-11"
+    },
+    {
+      "id": "ai-03",
+      "title": "工科生必备：AI 辅助编码中的「先写测试与类型契约」法则",
+      "category": "编程工具",
+      "summary": "无论是课程大作业还是竞赛原型，先定义 TypeScript 类型或边界测试用例，能让 AI 生成代码准确率翻倍。",
+      "keyPoints": [
+        "先定义数据结构与输入输出边界，再让 AI 填充实现",
+        "开启严格类型检查（tsc --noEmit）拦截隐式 undefined",
+        "将核心算法与 UI 视图分离，便于独立验证正确性"
+      ],
+      "content": "很多同学在用 AI 写课程设计或数学建模代码时，习惯直接给一句模糊的需求，结果生成的代码虽然能跑，但改一处坏三处。\n\n在现代前端与工程实践中，先写清楚数据 Schema（例如 JSON 契约或 TypeScript 接口）和异常降级规则，再让 AI 围绕契约实现具体逻辑，可以极大降低返工率，同时也能在答辩时清晰讲出系统的架构设计。",
+      "sourceName": "工程效率周刊",
+      "sourceUrl": "https://www.typescriptlang.org/",
+      "publishedAt": "2026-12-09"
+    },
+    {
+      "id": "ai-04",
+      "title": "智能体与自动化脚本在校园社团数据整理中的实践",
+      "category": "校园实践",
+      "summary": "用静态 JSON + GitHub Actions 替代昂贵的云服务器，实现零运维成本的校园信息分发。",
+      "keyPoints": [
+        "静态目录文件经 ETag 校验，客户端可做到极低流量更新",
+        "Git 版本历史天然充当审核日志与回滚机制",
+        "结合 Cloudflare R2 对象存储免去自建后端维护压力"
+      ],
+      "content": "传统的校园应用往往需要租用云服务器、维护数据库与处理各种登录态问题，学生团队毕业交接后极易停摆。\n\n采用「Git 仓库维护静态结构化数据 + CI 自动校验同步对象存储 + 移动端离线缓存」的无后端架构，不仅每年运维成本趋近于零，还能保证应用在校园弱网环境下依然稳定秒开。",
+      "sourceName": "河科汇技术专栏",
+      "sourceUrl": "https://developers.cloudflare.com/r2/",
+      "publishedAt": "2026-12-06"
+    }
+  ]
+}

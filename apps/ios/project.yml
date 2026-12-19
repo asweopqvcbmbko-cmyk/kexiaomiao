@@ -1,0 +1,144 @@
+# XcodeGen spec — CampusCharge (iOS)
+# Generate the Xcode project with:  xcodegen generate
+# The generated `.xcodeproj` is build output; this file is the source of truth.
+name: CampusCharge
+options:
+  bundleIdPrefix: top.qianze
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  defaultConfig: Debug
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_STRICT_CONCURRENCY: minimal
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.3.9"
+    CURRENT_PROJECT_VERSION: "45"
+
+packages:
+  CampusKit:
+    path: CampusKit
+
+schemes:
+  CampusCharge:
+    build:
+      targets:
+        CampusCharge: all
+      postActions:
+        - name: Sign Simulator Debug Products
+          settingsTarget: CampusCharge
+          script: /bin/sh "$SRCROOT/Scripts/sign-simulator-debug.sh"
+    run:
+      config: Debug
+  ChargeActivityWidget:
+    build:
+      targets:
+        ChargeActivityWidget: all
+        CampusCharge: all
+      postActions:
+        - name: Sign Simulator Debug Products
+          settingsTarget: ChargeActivityWidget
+          script: /bin/sh "$SRCROOT/Scripts/sign-simulator-debug.sh"
+    run:
+      config: Debug
+      executable: ChargeActivityWidget
+      macroExpansion: ChargeActivityWidget
+      launchAutomaticallySubstyle: '2'
+      environmentVariables:
+        _XCWidgetKind: campus.today
+        _XCWidgetFamily: medium
+
+targets:
+  CampusCharge:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+    dependencies:
+      - target: ChargeActivityWidget
+        embed: true
+      - package: CampusKit
+        product: CampusDesign
+      - package: CampusKit
+        product: CampusCore
+      - package: CampusKit
+        product: CampusUI
+    info:
+      path: App/Info.plist
+      properties:
+        BGTaskSchedulerPermittedIdentifiers:
+          - top.qianze.campuscharge.ios.empty-port-refresh
+        CFBundleDisplayName: 科小喵
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: top.qianze.campuscharge.ios
+            CFBundleURLSchemes:
+              - kexiaomiao
+        NSSupportsLiveActivities: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIBackgroundModes:
+          - fetch
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+        NSLocationWhenInUseUsageDescription: 用于在校园地图上显示当前位置并估算到地点的距离。位置仅在本机使用。
+        NSPhotoLibraryAddUsageDescription: 用于将你选择的二维码与资料图片保存到相册。
+        LSRequiresIPhoneOS: true
+        UISupportedDevices:
+          - iPhone
+    entitlements:
+      path: App/CampusCharge.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.top.qianze.campuscharge.ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.qianze.campuscharge.ios
+        PRODUCT_NAME: CampusCharge
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_IDENTITY: "-"
+        SUPPORTS_MACCATALYST: NO
+  ChargeActivityWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes:
+          - Info.plist
+    dependencies:
+      - package: CampusKit
+        product: CampusCore
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: 科小喵
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/ChargeActivityWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.top.qianze.campuscharge.ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.qianze.campuscharge.ios.ChargeActivityWidget
+        INFOPLIST_FILE: Widget/Info.plist
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_IDENTITY: "-"

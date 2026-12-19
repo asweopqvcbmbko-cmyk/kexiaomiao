@@ -1,0 +1,30 @@
+科小喵 iOS 0.3.9 自签安装说明
+
+适用设备为 iOS 17 或更新版本的 iPhone。请使用随附的「kexiaomiao-ios-v0.3.9.ipa」，准备一台 Mac 或 Windows 电脑、一根数据线，以及自己的 Apple 账号。IPA 可直接存到 iPhone 的「文件」App。
+
+一、首次安装
+
+1. 在电脑上安装并运行 AltServer。首次安装 AltStore 时，用数据线连接并解锁 iPhone，按提示信任这台电脑。
+   Mac 官方教程 https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos
+   Windows 官方教程 https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows
+2. 在电脑菜单栏或任务栏点击 AltServer 图标，选「Install AltStore」，再选你的 iPhone。用自己的 Apple 账号登录。账号密码和验证码请在自己设备的登录界面输入。
+3. 如果手机提示信任开发者，到「设置 → 通用 → VPN 与设备管理」完成信任。如果提示开启开发者模式，到「设置 → 隐私与安全性 → 开发者模式」按提示开启，并在重启后确认。
+4. 保持电脑上的 AltServer 运行和手机连接。打开手机上的 AltStore Classic，进入「My Apps」，点「＋」，选择「文件」里的自签版 IPA。若再次要求登录，请使用安装 AltStore 时使用的同一个 Apple 账号。
+5. 弹出扩展选项时，务必选择「Keep App Extensions（保留 App 扩展）」。选择「Remove App Extensions」会省略科小喵的小组件和灵动岛实况所需的扩展。保留扩展会额外占用一个 App ID。
+
+二、确认并添加小组件
+
+1. 安装后至少打开一次科小喵。需要展示课表等个人数据时，请先登录并完成同步。
+2. 长按 iPhone 主屏幕空白处，点「编辑 → 添加小组件」。部分系统版本可直接点「＋」。搜索「科小喵」，选择「今日课表」「整周课表」或「校园状态」。
+3. 如果能添加但没有数据，先回科小喵确认对应数据已同步，再回主屏幕查看。如果系统组件库里始终搜不到科小喵，先确认签名安装时保留了扩展。若当时移除了扩展，用同一账号重新导入原 IPA 并选择保留。
+
+三、续签和到期恢复
+
+1. 免费 Apple 账号签名通常 7 天有效。在 AltStore 的「My Apps」查看剩余天数，建议剩 1–2 天时刷新。
+2. 启动电脑上的 AltServer。手机和电脑连接到同一个 Wi‑Fi，并已在 Finder 或 iTunes 开启 Wi‑Fi 同步。也可直接用数据线连接，解锁 iPhone 并确认已信任电脑。
+3. 打开手机上的 AltStore，进入「My Apps → Refresh All（全部刷新）」。等刷新完成，确认 AltStore 和科小喵的到期时间都已更新。每次续签直接刷新现有安装即可。
+4. 如果提示找不到 AltServer，先检查电脑上的 AltServer 是否正在运行。Wi‑Fi 连不上时改用数据线，再试一次刷新。
+5. 如果 AltStore 已过期打不开，连接电脑，在 AltServer 中用同一个 Apple 账号重新执行「Install AltStore」覆盖安装。保留手机上已有的 AltStore 和科小喵，恢复后再进「My Apps → Refresh All」。
+   AltServer 刷新说明 https://faq.altstore.io/altstore-classic/altserver
+
+如果安装、续签或组件显示失败，可反馈 iOS 版本、失败步骤和报错截图。截图请遮住账号和验证码。
