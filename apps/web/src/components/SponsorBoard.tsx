@@ -1,38 +1,39 @@
 import { useEffect, useState } from 'react'
-import { data, supportsChargeSponsors } from '../api'
+import { fetchRemoteSponsors, readCachedSponsors, type SponsorRecipient } from '../sponsors-remote'
 import { Icon } from '../icons'
 import type { ChargeSponsorEntry } from '../types'
 
-export function useChargeSponsorBoard(enabled: boolean) {
-  const supported = supportsChargeSponsors()
-  const [entries, setEntries] = useState<ChargeSponsorEntry[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [failed, setFailed] = useState(false)
+export function useSponsorBoard(recipient: SponsorRecipient, enabled: boolean) {
+  const [snapshots, setSnapshots] = useState<Partial<Record<SponsorRecipient, ChargeSponsorEntry[] | null>>>({})
+  const [request, setRequest] = useState<{ recipient: SponsorRecipient; loading: boolean; failed: boolean } | null>(null)
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
-    if (!enabled || !supported) return
-    let active = true
-    setLoading(true)
-    setFailed(false)
-    void data.chargeAppSponsors().then((result) => {
-      if (active) setEntries(result)
+    if (!enabled) return
+    const controller = new AbortController()
+    setSnapshots((current) => ({ ...current, [recipient]: current[recipient] ?? readCachedSponsors(recipient) }))
+    setRequest({ recipient, loading: true, failed: false })
+    void fetchRemoteSponsors(recipient, controller.signal).then((entries) => {
+      if (controller.signal.aborted) return
+      setSnapshots((current) => ({ ...current, [recipient]: entries }))
+      setRequest({ recipient, loading: false, failed: false })
     }).catch(() => {
-      if (active) setFailed(true)
-    }).finally(() => {
-      if (active) setLoading(false)
+      if (!controller.signal.aborted) setRequest({ recipient, loading: false, failed: true })
     })
-    return () => { active = false }
-  }, [enabled, revision, supported])
+    return () => controller.abort()
+  }, [enabled, recipient, revision])
 
-  if (!supported) return null
+  const entries = snapshots[recipient]
+  const current = request?.recipient === recipient ? request : null
   return {
     title: '感谢你的投喂喵～',
     subtitle: '未来也会持续更新优化！',
     entries: entries ?? [],
-    loading: loading || (enabled && entries === null && !failed),
+    loading: enabled && (current?.loading ?? true),
     emptyMessage: '暂无已公示的贡献记录',
-    status: failed ? (entries?.length ? '刷新失败，显示上一次读取的名单' : '暂时无法读取贡献名单，请重试') : undefined,
+    status: current?.failed
+      ? (entries?.length ? '刷新失败，显示上一次读取的名单' : '暂时无法读取贡献名单，请重试')
+      : undefined,
     onRefresh: () => setRevision((value) => value + 1)
   }
 }

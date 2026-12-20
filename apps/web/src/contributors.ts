@@ -1,9 +1,11 @@
 import { REWARD_QR_IMAGE } from './sponsors'
+import type { SponsorRecipient } from './sponsors-remote'
 
 export type ContributorId = 'kexiaomiao' | 'hekehui' | 'charge'
 
 export type ContributorProfile = {
   id: ContributorId
+  sponsorRecipient: SponsorRecipient
   /** 切换标签短名 */
   tabLabel: string
   /** 负责模块名称 */
@@ -53,9 +55,10 @@ function findContributorQr(slug: string): string | null {
 export const CONTRIBUTORS: readonly ContributorProfile[] = [
   {
     id: 'kexiaomiao',
+    sponsorRecipient: 'shiyun',
     tabLabel: '科小喵',
     moduleName: '科小喵主应用',
-    authorName: '科小喵开发者',
+    authorName: '诗云',
     github: 'asweopqvcbmbko-cmyk',
     tagline: '科小喵客户端维护与校园适配',
     supportNote:
@@ -65,19 +68,21 @@ export const CONTRIBUTORS: readonly ContributorProfile[] = [
   },
   {
     id: 'hekehui',
+    sponsorRecipient: 'weiming',
     tabLabel: '河科汇',
     moduleName: '河科汇资料库',
-    authorName: '砚渡古今',
+    authorName: '未名',
     github: 'yanm50408-ctrl',
     tagline: '资料整理、西苑 3D 建模与河科汇维护',
     supportNote:
-      '河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由 砚渡古今 独立整理与维护。如果这些资料与功能帮到了你，欢迎请作者喝杯奶茶。',
+      '河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由 未名 独立整理与维护。如果这些资料与功能帮到了你，欢迎请作者喝杯奶茶。',
     qrImage: findContributorQr('hekehui'),
     qrFilePrefix: 'Hekehui-Reward-QR',
     expectedAssetName: 'reward-qr-hekehui.jpg'
   },
   {
     id: 'charge',
+    sponsorRecipient: 'qianze',
     tabLabel: '充电桩',
     moduleName: '校园充电桩服务',
     authorName: '谴责',
