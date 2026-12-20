@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-18T09:32:00Z",
+  "updatedAt": "2026-12-20T16:45:00Z",
   "schemaVersion": 1,
   "beta": {
     "mirrors": [
@@ -17,17 +17,17 @@
   },
   "stable": {
     "mirrors": [
-      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.3.9/kexiaomiao-v0.3.9.apk",
-      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.3.9/kexiaomiao-v0.3.9.apk"
+      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.0/kexiaomiao-v0.4.0.apk",
+      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.0/kexiaomiao-v0.4.0.apk"
     ],
-    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.3.9/kexiaomiao-v0.3.9.apk",
-    "size": 10240859,
-    "notes": "1. 修复教务处漏通知与更新延迟：支持教务处静态路径（info/*.htm）通知解析，补回研究生考试停课等重要公告；放开增量分页上限并修复弱网失败后 10 分钟不自动重试的问题\n2. 修复部分机型教务与学习通登录卡死：修复教务首页登录态误判导致停在网页超时的问题，并为学习通密码登录增加 10 秒卡住自动显露网页兜底\n3. 低版本安卓 WebView 全面兼容：移除依赖高版本内核的 JS 语法（兼容 Chrome 80+），解决旧版安卓设备登录报错与通知解析异常\n4. 地图勘误与补全：修正「生命科学馆」坐标至医学院南侧入口，回正 2.5D 五栋公教楼角度，并补全嘉园餐厅东侧「嘉园广场」",
-    "publishedAt": "2026-12-18T09:32:00Z",
-    "sha256": "aad6d00cbebfccc86c3f3d66b1775ed5745735190ac388d63184d7ab953ba857",
+    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.0/kexiaomiao-v0.4.0.apk",
+    "size": 10520732,
+    "notes": "1. 新增「导师查询」模块（首页上滑菜单直达）：收录河科大 21 个学院共 1181 位博导/硕导公开信息，支持离线秒搜、按学院与职称筛选、收藏置顶、一键复制邮箱及官网精读模式直达，按需懒加载不拖慢冷启动\n2. 西苑校区 3D 校园全景精修：补齐北苑与实验楼全量建筑建模、露天泳池、梧桐大道、小吃街夜景、国旗/太极广场、新菜鸟驿站及 71 盏校园路灯与夜间窗灯\n3. 充电桩服务提速与体验升级：接入分布式站点读取路由提升高峰期加载速度，支持充电站公告/活动轮播与全屏详情查看\n4. 流畅度与低版本 WebView 全面加固：地图渲染像素比收敛至 1.5x、优化移动端底栏与长列表离屏裁剪；修复旧版安卓 WebView 下 JS/CSS 兼容问题与深色模式显示细节",
+    "publishedAt": "2026-12-20T16:45:00Z",
+    "sha256": "993967c1734422bc50c50f1a2ffc57b2dca96c4747af847df94e0d0359335521",
     "channel": "stable",
-    "versionName": "0.3.9",
-    "versionCode": 45
+    "versionName": "0.4.0",
+    "versionCode": 46
   },
   "changelog": [
     {
@@ -167,6 +167,12 @@
       "versionCode": 45,
       "versionName": "0.3.9",
       "notes": "1. 修复教务处漏通知与更新延迟：支持教务处静态路径（info/*.htm）通知解析，补回研究生考试停课等重要公告；放开增量分页上限并修复弱网失败后 10 分钟不自动重试的问题\n2. 修复部分机型教务与学习通登录卡死：修复教务首页登录态误判导致停在网页超时的问题，并为学习通密码登录增加 10 秒卡住自动显露网页兜底\n3. 低版本安卓 WebView 全面兼容：移除依赖高版本内核的 JS 语法（兼容 Chrome 80+），解决旧版安卓设备登录报错与通知解析异常\n4. 地图勘误与补全：修正「生命科学馆」坐标至医学院南侧入口，回正 2.5D 五栋公教楼角度，并补全嘉园餐厅东侧「嘉园广场」"
+    },
+    {
+      "channel": "stable",
+      "versionCode": 46,
+      "versionName": "0.4.0",
+      "notes": "1. 新增「导师查询」模块（首页上滑菜单直达）：收录河科大 21 个学院共 1181 位博导/硕导公开信息，支持离线秒搜、按学院与职称筛选、收藏置顶、一键复制邮箱及官网精读模式直达，按需懒加载不拖慢冷启动\n2. 西苑校区 3D 校园全景精修：补齐北苑与实验楼全量建筑建模、露天泳池、梧桐大道、小吃街夜景、国旗/太极广场、新菜鸟驿站及 71 盏校园路灯与夜间窗灯\n3. 充电桩服务提速与体验升级：接入分布式站点读取路由提升高峰期加载速度，支持充电站公告/活动轮播与全屏详情查看\n4. 流畅度与低版本 WebView 全面加固：地图渲染像素比收敛至 1.5x、优化移动端底栏与长列表离屏裁剪；修复旧版安卓 WebView 下 JS/CSS 兼容问题与深色模式显示细节"
     }
   ]
 }

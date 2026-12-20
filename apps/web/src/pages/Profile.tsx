@@ -16,19 +16,12 @@ import { PushSettingsView } from '../components/PushSettingsView'
 import { WidgetSettingsView } from '../components/WidgetSettingsView'
 import { AppGlassButton, AppHeader } from '../components/AppGlassKit'
 import { LiquidSegmented } from '../components/LiquidSegmented'
-import { SponsorBoard, useChargeSponsorBoard } from '../components/SponsorBoard'
+import { SponsorBoard, useSponsorBoard } from '../components/SponsorBoard'
 import { saveImageAssetToGallery } from '../components/ContributorSupport'
 import { Modal } from '../components/ui'
 import { CONTRIBUTORS, getContributor, type ContributorId } from '../contributors'
 import type { NativePushPrefs, NativePushScheduleItem } from '../android/lib/native-push'
 import { isAndroidWidgetSupported, type WidgetSnapshot } from '../android/lib/campus-widget'
-import {
-  DEFAULT_SPONSORS_MANIFEST,
-  SPONSORS,
-  fetchRemoteSponsors,
-  readCachedSponsors,
-  type SponsorsManifest
-} from '../sponsors'
 import appIconUrl from '../assets/app-icon.png'
 import qqGroupQrImg from '../assets/qq-group-qr.jpg'
 import type { Theme } from '../theme'
@@ -236,20 +229,6 @@ export function Profile(props: ProfileProps) {
   const [accountModalOpen, setAccountModalOpen] = useState(false)
   const [credSavedState, setCredSavedState] = useState<boolean | null>(null)
   const [analyticsEnabled, setAnalyticsEnabled] = useState<boolean>(() => readDauEnabled())
-  const [sponsorsState, setSponsorsState] = useState<{
-    manifest: SponsorsManifest
-    hasCache: boolean
-    loading: boolean
-  }>(() => {
-    const cached = readCachedSponsors()
-    const fallback: SponsorsManifest = { ...DEFAULT_SPONSORS_MANIFEST, entries: SPONSORS }
-    return {
-      manifest: cached ?? fallback,
-      hasCache: Boolean(cached),
-      loading: false
-    }
-  })
-  const sponsorsReqId = useRef(0)
   const qrSavedTimer = useRef<number | null>(null)
   const groupQrSavedTimer = useRef<number | null>(null)
   const groupCopiedTimer = useRef<number | null>(null)
@@ -258,44 +237,14 @@ export function Profile(props: ProfileProps) {
   const aboutTrigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => () => {
-    sponsorsReqId.current += 1
     if (qrSavedTimer.current !== null) window.clearTimeout(qrSavedTimer.current)
     if (groupQrSavedTimer.current !== null) window.clearTimeout(groupQrSavedTimer.current)
     if (groupCopiedTimer.current !== null) window.clearTimeout(groupCopiedTimer.current)
   }, [])
 
   const page = props.subPage ?? internalPage
-  const chargeSponsorBoard = useChargeSponsorBoard(page === 'support' && supportTarget === 'charge')
+  const sponsorBoard = useSponsorBoard(getContributor(supportTarget).sponsorRecipient, page === 'support')
   const prevPage = useRef<ProfileSubPage>(page)
-
-  const refreshSponsors = async (manual: boolean) => {
-    const reqId = ++sponsorsReqId.current
-    if (manual) haptic('light')
-    setSponsorsState((prev) => ({ ...prev, loading: true }))
-    const res = await fetchRemoteSponsors({
-      fallback: { ...DEFAULT_SPONSORS_MANIFEST, entries: SPONSORS }
-    })
-    if (reqId !== sponsorsReqId.current) return
-    setSponsorsState({
-      manifest: res.manifest,
-      hasCache: res.ok || res.fromCache,
-      loading: false
-    })
-    if (manual) {
-      if (res.ok) {
-        haptic('success')
-        props.onToast?.('致谢名单已更新')
-      } else {
-        props.onToast?.('暂时无法同步云端名单，已展示本地内容')
-      }
-    }
-  }
-
-  useEffect(() => {
-    if (page === 'support') {
-      void refreshSponsors(false)
-    }
-  }, [page])
 
   useEffect(() => {
     if (page !== prevPage.current) {
@@ -733,8 +682,6 @@ export function Profile(props: ProfileProps) {
 
   /* ── 捐赠支持子页 ── */
   if (page === 'support') {
-    const { manifest, loading } = sponsorsState
-
     return (
       <div key="support" className={`profile-system pf-page ${pageAnimClass}`}>
         <AppHeader title="捐赠支持" onBack={() => navigate('root')} backLabel="返回设置" />
@@ -747,12 +694,12 @@ export function Profile(props: ProfileProps) {
               setSupportTarget(next as ContributorId)
               setQrSaved(false)
             }}
-            options={CONTRIBUTORS.map((c) => ({ value: c.id, label: c.tabLabel }))}
+            options={CONTRIBUTORS.map((c) => ({ value: c.id, label: c.authorName }))}
           />
         </div>
 
         <section className="pf-card pf-support-note">
-          <h2>{activeContributor.id === 'kexiaomiao' ? '感谢支持' : `${activeContributor.moduleName} · ${activeContributor.authorName}`}</h2>
+          <h2>{`${activeContributor.moduleName} · ${activeContributor.authorName}`}</h2>
           <p>{activeContributor.supportNote}</p>
         </section>
 
@@ -792,15 +739,7 @@ export function Profile(props: ProfileProps) {
           </p>
         </section>
 
-        {activeContributor.id === 'kexiaomiao' && manifest.published ? (
-          <SponsorBoard title={manifest.title} subtitle={manifest.subtitle}
-            entries={manifest.entries} loading={loading} onRefresh={() => void refreshSponsors(true)}
-            emptyMessage="虚位以待，成为第一位投喂科小喵的同学～" />
-        ) : null}
-
-        {activeContributor.id === 'charge' && chargeSponsorBoard ? (
-          <SponsorBoard {...chargeSponsorBoard} />
-        ) : null}
+        <SponsorBoard {...sponsorBoard} />
 
         {sponsorGuideOpen && typeof document !== 'undefined'
           ? createPortal(

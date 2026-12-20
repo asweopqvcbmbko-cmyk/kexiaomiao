@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChargeAdVisit } from '../android/lib/charge-backend'
 import { data } from '../api'
 import { Icon } from '../icons'
+import { readDauEnabled } from '../lib/dau'
 import { Modal } from './ui'
 
 const ORIGIN = 'https://charge.qianze.top'
@@ -182,9 +183,9 @@ export function ChargeAnnouncements({ config, toast }: { config: unknown; toast:
   const showingDialog = Boolean(open)
 
   useEffect(() => {
-    if (!activeCampaign || !activeSlot || showingDialog || !window.haust?.chargeRecordAdVisit) return
+    if (!activeCampaign || !activeSlot || showingDialog || !window.haust?.chargeRecordAdVisit || !readDauEnabled()) return
     const card = viewportRef.current?.querySelector('.cc-announcement[aria-hidden="false"]')
-    if (!card || !window.IntersectionObserver || !window.crypto?.randomUUID) return
+    if (!card || !window.IntersectionObserver || typeof window.crypto?.randomUUID !== 'function') return
     const image = card.querySelector('img')
     const ad = { campaignId: activeCampaign, slot: activeSlot }
     const visit = visitFor(ad)
@@ -211,7 +212,7 @@ export function ChargeAnnouncements({ config, toast }: { config: unknown; toast:
       }
     }
     const observer = new IntersectionObserver((entries) => {
-      ratio = entries.at(-1)?.intersectionRatio ?? 0
+      ratio = entries.length ? entries[entries.length - 1].intersectionRatio : 0
       update()
     }, { threshold: [0, 0.01, 0.5] })
     observer.observe(card)
@@ -236,7 +237,7 @@ export function ChargeAnnouncements({ config, toast }: { config: unknown; toast:
   }
 
   async function openLinkedCard(item: Announcement) {
-    const canTrack = item.ad && window.haust?.chargeRecordAdVisit && window.crypto?.randomUUID
+    const canTrack = item.ad && window.haust?.chargeRecordAdVisit && typeof window.crypto?.randomUUID === 'function' && readDauEnabled()
     if (!item.ad || !canTrack) {
       if (!await data.openExternal(item.link)) toast('无法打开链接')
       return

@@ -1311,9 +1311,78 @@ button.pf-row:active {
 }
 
 .pf-sponsor-card {
+  position: relative;
+  overflow: hidden;
   padding: 18px;
   display: grid;
   gap: 16px;
+}
+
+.pf-confetti-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pf-confetti-piece {
+  position: absolute;
+  top: -10px;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: pf-confetti-fall 2.1s cubic-bezier(0.2, 0.72, 0.3, 1) forwards;
+}
+
+.pf-confetti-1  { left: 6%;  background: #f59e0b; animation-delay: 0.04s; --dx: 14px;  --rot: 260deg; }
+.pf-confetti-2  { left: 13%; background: #ec4899; animation-delay: 0.16s; --dx: -12px; --rot: -320deg; width: 6px; height: 6px; border-radius: 999px; }
+.pf-confetti-3  { left: 21%; background: #6366f1; animation-delay: 0.08s; --dx: 18px;  --rot: 340deg; }
+.pf-confetti-4  { left: 29%; background: #10b981; animation-delay: 0.24s; --dx: -16px; --rot: -240deg; }
+.pf-confetti-5  { left: 37%; background: #f43f5e; animation-delay: 0.10s; --dx: 10px;  --rot: 390deg; width: 5px; height: 12px; }
+.pf-confetti-6  { left: 45%; background: #3b82f6; animation-delay: 0.20s; --dx: -14px; --rot: -300deg; }
+.pf-confetti-7  { left: 52%; background: #eab308; animation-delay: 0.02s; --dx: 16px;  --rot: 290deg; width: 6px; height: 6px; border-radius: 999px; }
+.pf-confetti-8  { left: 60%; background: #a855f7; animation-delay: 0.18s; --dx: -18px; --rot: -360deg; }
+.pf-confetti-9  { left: 68%; background: #14b8a6; animation-delay: 0.12s; --dx: 12px;  --rot: 310deg; }
+.pf-confetti-10 { left: 75%; background: #fb7185; animation-delay: 0.26s; --dx: -10px; --rot: -270deg; width: 5px; height: 12px; }
+.pf-confetti-11 { left: 82%; background: #f59e0b; animation-delay: 0.06s; --dx: 15px;  --rot: 350deg; }
+.pf-confetti-12 { left: 88%; background: #6366f1; animation-delay: 0.22s; --dx: -16px; --rot: -310deg; width: 6px; height: 6px; border-radius: 999px; }
+.pf-confetti-13 { left: 93%; background: #22c55e; animation-delay: 0.14s; --dx: -12px; --rot: 280deg; }
+.pf-confetti-14 { left: 48%; background: #f97316; animation-delay: 0.30s; --dx: 8px;   --rot: -340deg; }
+
+@keyframes pf-confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7);
+  }
+  12% {
+    opacity: 0.92;
+  }
+  75% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx, 10px), 175px, 0) rotate(var(--rot, 300deg)) scale(0.95);
+  }
+}
+
+@keyframes pf-pillar-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scaleY(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes pf-medal-pop {
+  0% { transform: scale(0.75); opacity: 0; }
+  70% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 .pf-sponsor-head-row {
@@ -1374,17 +1443,30 @@ button.pf-row:active {
   text-align: center;
 }
 
-.pf-podium-medal { font-size: 24px; line-height: 1; }
-.pf-podium-name { font-size: 0.84rem; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-podium-medal {
+  font-size: 24px;
+  line-height: 1;
+  animation: pf-medal-pop 460ms var(--pf-spring) both;
+}
+.pf-podium-name {
+  font-size: 0.84rem;
+  font-weight: 650;
+  max-width: 100%;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .pf-podium-amt { font-size: 0.76rem; color: var(--pf-secondary); font-variant-numeric: tabular-nums; }
 .pf-podium-note {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   color: var(--pf-secondary);
-  opacity: 0.9;
+  opacity: 0.92;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.38;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .pf-podium-pillar {
@@ -1396,21 +1478,26 @@ button.pf-row:active {
   font-size: 1rem;
   font-weight: 750;
   color: #fff;
+  transform-origin: bottom center;
+  animation: pf-pillar-rise 480ms var(--pf-spring) both;
 }
 
 .pf-podium-col.rank-1 .pf-podium-pillar {
   height: 82px;
   background: linear-gradient(180deg, #b88c38, #6b5224);
+  animation-delay: 80ms;
 }
 
 .pf-podium-col.rank-2 .pf-podium-pillar {
   height: 62px;
   background: linear-gradient(180deg, #64748b, #334155);
+  animation-delay: 140ms;
 }
 
 .pf-podium-col.rank-3 .pf-podium-pillar {
   height: 48px;
   background: linear-gradient(180deg, #9a5b3b, #5b3623);
+  animation-delay: 200ms;
 }
 
 .pf-sponsor-list {
@@ -1421,7 +1508,8 @@ button.pf-row:active {
 .pf-sponsor-row {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 10px;
   padding: 10px 2px;
   font-size: 0.86rem;
 }
@@ -1463,17 +1551,28 @@ button.pf-row:active {
 }
 
 .pf-sponsor-person-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.pf-sponsor-person-note {
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--pf-text);
+  opacity: 0.82;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .pf-sponsor-person-meta {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--pf-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .pf-sponsor-status {
@@ -1500,6 +1599,11 @@ button.pf-row:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pf-confetti-layer {
+    display: none;
+  }
+  .pf-podium-medal,
+  .pf-podium-pillar,
   .pf-page-enter,
   .pf-page-return,
   .pf-about-orb-a,

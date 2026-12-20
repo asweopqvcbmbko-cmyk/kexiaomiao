@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import './styles/obsidian-glass.css'
 import { Icon } from './icons'
 import { AboutModal, ConflictModal, CourseModal, ThemeModal } from './components/InfoModals'
 import { Empty, Modal, PageHeader } from './components/ui'
@@ -28,8 +27,7 @@ import { DormElecBinding } from './components/DormElecBinding'
 import { ImmersiveUpdateView } from './components/ImmersiveUpdateView'
 import { Onboarding } from './components/Onboarding'
 import { HekehuiHub } from './components/HekehuiHub'
-import { CampusHub } from './pages/CampusHub'
-import { MentorsPage } from './pages/MentorsPage'
+const MentorsPage = lazy(() => import('./pages/MentorsPage').then((m) => ({ default: m.MentorsPage })))
 import { ContributorHeaderPill } from './components/ContributorSupport'
 import { readDauEnabled, setDauAppVersion, startDailyActiveReporter, subscribeDauEnabled, trackAppEvent } from './lib/dau'
 import { clearDiagnosticLogs } from './lib/diagnostics'
@@ -134,7 +132,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms'
+type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -147,8 +145,9 @@ const DEFAULT_ANCHOR: WeekAnchor = { week: 10, monday: '2026-11-02' }
 
 const NAV: Array<[Tab, string, string]> = [
   ['home', '首页', 'home'],
-  ['dashboard', '学习', 'book'],
-  ['chargers', '校园', 'grid'],
+  ['dashboard', '学习通', 'book'],
+  ['resources', '资料', 'folder'],
+  ['chargers', '充电桩', 'bolt'],
   ['profile', '我的', 'user']
 ]
 
@@ -552,8 +551,6 @@ export default function App() {
   const [locateSeq, setLocateSeq] = useState(0)
   const [classroomInitBuilding, setClassroomInitBuilding] = useState<string | undefined>(undefined)
   const [classroomInitCampus, setClassroomInitCampus] = useState<string | undefined>(undefined)
-  const [hekehuiRefreshSeq, setHekehuiRefreshSeq] = useState(0)
-  const [campusSub, setCampusSub] = useState<null | 'chargers' | 'mentors' | 'chaoxing'>(null)
 
   const [modal, setModal] = useState<
     | null
@@ -680,6 +677,7 @@ export default function App() {
     else if (sub === 'notices') trackAppEvent('open_notices')
     else if (sub === 'exam') trackAppEvent('open_exam')
     else if (sub === 'card') trackAppEvent('open_card')
+    else if (sub === 'mentors') trackAppEvent('open_mentors')
     else if (!sub) {
       if (tab === 'home') trackAppEvent('tab_home')
       else if (tab === 'dashboard') trackAppEvent('tab_dashboard')
@@ -851,8 +849,7 @@ export default function App() {
         setSub('exam')
       } else if (route === 'dashboard') {
         setSub(null)
-        setTab('chargers')
-        setCampusSub('chaoxing')
+        setTab('dashboard')
       } else if (route === 'notices') {
         setTab('home')
         setSub('notices')
@@ -1168,10 +1165,6 @@ export default function App() {
       if (chargerBackRef.current?.()) return true
       if (chargerOpenKey) {
         setChargerOpenKey(null)
-        return true
-      }
-      if (campusSub) {
-        setCampusSub(null)
         return true
       }
     }
@@ -1666,10 +1659,8 @@ export default function App() {
   }>({ startX: 0, startY: 0, startIdx: 0, moved: false, lastPos: 0, suppressClickUntil: 0 })
 
   const go = (t: Tab, dir?: 'left' | 'right' | null) => {
-    const targetTab: Tab = t === 'resources' ? 'dashboard' : t
-    if (t === 'chargers' && tab === 'chargers' && campusSub) setCampusSub(null)
     const curIdx = NAV.findIndex(([k]) => k === tab)
-    const nextIdx = NAV.findIndex(([k]) => k === targetTab)
+    const nextIdx = NAV.findIndex(([k]) => k === t)
     if (dir !== undefined) {
       setTabSlideDir(dir)
     } else if (!sub && curIdx >= 0 && nextIdx >= 0 && curIdx !== nextIdx) {
@@ -1678,7 +1669,7 @@ export default function App() {
       setTabSlideDir(null)
     }
     setSub(null)
-    setTab(targetTab)
+    setTab(t)
     window.scrollTo({ top: 0 })
   }
 
@@ -2580,6 +2571,12 @@ export default function App() {
   ))
 
   const body = (() => {
+    if (sub === 'mentors')
+      return (
+        <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载导师库…</div>}>
+          <MentorsPage onBack={() => setSub(null)} onToast={toast} />
+        </Suspense>
+      )
     if (sub === 'notices')
       return (
         <NoticesPage
@@ -2597,107 +2594,51 @@ export default function App() {
           onLogin={onLoginTap}
         />
       )
-    if (!sub && tab === 'chargers') {
-      if (campusSub === 'mentors') {
-        return <MentorsPage onBack={() => setCampusSub(null)} onToast={toast} />
-      }
-      if (campusSub === 'chaoxing') {
-        return (
-          <Dashboard
-            dashboard={chaoxingDash}
-            loading={chaoxingLoading || (!demoMode && !examSafeMode && supportsChaoxing() && !chaoxingReady)}
-            courseData={chaoxingCourseData}
-            timetableCourseNames={table?.courses?.map((c) => c.name) || []}
-            demoMode={demoMode}
-            supported={supportsChaoxing()}
-            examSafeMode={examSafeMode}
-            onToggleExamSafeMode={toggleExamSafeMode}
-            onToast={toast}
-            onRefresh={() => void refreshChaoxing({ force: true })}
-            onLogin={() => void loginChaoxing()}
-            onLogout={() => setModal({ kind: 'logoutChaoxing' })}
-            onOpenItem={openChaoxingItem}
-            onLaunchApp={() => void launchChaoxingApp()}
-            onBack={() => setCampusSub(null)}
-          />
-        )
-      }
-      if (campusSub === 'chargers') {
-        return chView ? (
-          <ChargersPage
-            view={chView}
+    if (!sub && tab === 'resources')
+      return (
+        <div className="dashboard">
+          <PageHeader
+            title="资料"
+            sub="河科汇 · 由 未名 维护"
+            eyebrow="HEKEHUI HUB"
             refreshing={refreshing}
             onRefresh={manualRefresh}
-            onBack={() => setCampusSub(null)}
-            toast={toast}
-            openKey={chargerOpenKey}
-            onOpenKey={setChargerOpenKey}
-            refreshError={chargeError}
-            backHandlerRef={chargerBackRef}
-            userLocation={userLocation}
-            locating={locatingUser}
-            onLocate={() => void locateUser()}
+            extra={<ContributorHeaderPill contributorId="hekehui" onToast={toast} />}
           />
-        ) : (
-          <>
-            <PageHeader
-              title="充电桩"
-              sub="暂无数据"
-              eyebrow="CHARGING PILES"
-              refreshing={refreshing}
-              onRefresh={manualRefresh}
-              onBack={() => setCampusSub(null)}
-            />
-            <Empty title="暂无充电桩数据" sub={chargeError || '请检查网络连接后点击刷新重试。'} icon="bolt">
-              <button className="softbtn" style={{ marginTop: 14 }} onClick={manualRefresh} disabled={refreshing}>
-                <Icon name="refresh" /> {refreshing ? '刷新中…' : '立即刷新'}
-              </button>
-            </Empty>
-          </>
-        )
-      }
-      const savedCampus: 'kaiyuan' | 'xiyuan' = (() => {
-        try {
-          return localStorage.getItem('haust-map-campus') === 'xiyuan' ? 'xiyuan' : 'kaiyuan'
-        } catch {
-          return 'kaiyuan'
-        }
-      })()
-      return (
-        <CampusHub
-          campusId={savedCampus}
-          dateText={dateText}
-          dayText={dayText}
-          week={currentWeek}
-          noticeUnread={unreadNotices.length}
-          chargers={chView}
-          card={cdView}
-          exam={nextExam}
+          <HekehuiHub onToast={toast} />
+        </div>
+      )
+    if (!sub && tab === 'chargers')
+      return chView ? (
+        <ChargersPage
+          view={chView}
           refreshing={refreshing}
           onRefresh={manualRefresh}
-          onOpenChargers={() => setCampusSub('chargers')}
-          onOpenClassrooms={() => {
-            setClassroomInitBuilding(undefined)
-            setClassroomInitCampus(savedCampus === 'xiyuan' ? '西苑' : '开元')
-            setSub('classrooms')
-          }}
-          onOpenNotices={() => setSub('notices')}
-          onOpenSchedule={() => setSub('schedule')}
-          onOpenExam={() => setSub('exam')}
-          onOpenCard={() => setSub('card')}
-          onOpenMentors={() => setCampusSub('mentors')}
-          onOpenChaoxing={() => setCampusSub('chaoxing')}
-          chaoxingTodoCount={(chaoxingDash?.works?.length || 0) + (chaoxingDash?.exams?.length || 0)}
-          onOpenGuide={() => {
-            void data.openInApp(HAUST_GUIDE_URL, '河科大生存指北').then((ok) => {
-              if (!ok) void data.openExternal(HAUST_GUIDE_URL)
-            })
-          }}
-          onOpenUjing={() => void data.openExternal('weixin://scanqrcode')}
-          onCloseToHome={() => go('home')}
+          toast={toast}
+          openKey={chargerOpenKey}
+          onOpenKey={setChargerOpenKey}
+          refreshError={chargeError}
+          backHandlerRef={chargerBackRef}
+          userLocation={userLocation}
+          locating={locatingUser}
+          onLocate={() => void locateUser()}
         />
+      ) : (
+        <>
+          <PageHeader
+            title="充电桩"
+            sub="暂无数据"
+            eyebrow="CHARGING PILES"
+            refreshing={refreshing}
+            onRefresh={manualRefresh}
+          />
+          <Empty title="暂无充电桩数据" sub={chargeError || '请检查网络连接后点击刷新重试。'} icon="bolt">
+            <button className="softbtn" style={{ marginTop: 14 }} onClick={manualRefresh} disabled={refreshing}>
+              <Icon name="refresh" /> {refreshing ? '刷新中…' : '立即刷新'}
+            </button>
+          </Empty>
+        </>
       )
-    }
     if (sub === 'classrooms')
       return (
         <ClassroomsPage
@@ -2834,17 +2775,16 @@ export default function App() {
             })
           }}
           onOpenHekehui={() => {
-            go('dashboard')
+            go('resources')
           }}
+          onOpenMentors={() => setSub('mentors')}
           onOpenChargers={() => {
             setSub(null)
-            setCampusSub('chargers')
             setTab('chargers')
           }}
           onOpenChargerDetail={(rowKey) => {
             setChargerOpenKey(rowKey)
             setSub(null)
-            setCampusSub('chargers')
             setTab('chargers')
           }}
           userLocation={userLocation}
@@ -2882,26 +2822,25 @@ export default function App() {
           onLogin={onLoginTap}
         />
       )
-    if (tab === 'dashboard' || tab === 'resources') {
+    if (tab === 'dashboard')
       return (
-        <div className="dashboard">
-          <PageHeader
-            title="学习"
-            sub="河科汇 · 由 砚渡古今 维护"
-            refreshing={refreshing}
-            onRefresh={() => {
-              setHekehuiRefreshSeq((n) => n + 1)
-              manualRefresh()
-            }}
-            extra={<ContributorHeaderPill contributorId="hekehui" onToast={toast} />}
-          />
-          <HekehuiHub
-            onToast={toast}
-            refreshSignal={hekehuiRefreshSeq}
-          />
-        </div>
+        <Dashboard
+          dashboard={chaoxingDash}
+          loading={chaoxingLoading || (!demoMode && !examSafeMode && supportsChaoxing() && !chaoxingReady)}
+          courseData={chaoxingCourseData}
+          timetableCourseNames={table?.courses?.map((c) => c.name) || []}
+          demoMode={demoMode}
+          supported={supportsChaoxing()}
+          examSafeMode={examSafeMode}
+          onToggleExamSafeMode={toggleExamSafeMode}
+          onToast={toast}
+          onRefresh={() => void refreshChaoxing({ force: true })}
+          onLogin={() => void loginChaoxing()}
+          onLogout={() => setModal({ kind: 'logoutChaoxing' })}
+          onOpenItem={openChaoxingItem}
+          onLaunchApp={() => void launchChaoxingApp()}
+        />
       )
-    }
     return (
       <Profile
         status={status}
@@ -3062,8 +3001,8 @@ export default function App() {
         >
           <PullToRefresh
             disabled={!!modal || !!sub || tab === 'profile' || tab === 'home'}
-            refreshing={tab === 'chargers' && campusSub === 'chaoxing' ? chaoxingLoading : refreshing}
-            onRefresh={() => (tab === 'chargers' && campusSub === 'chaoxing' ? refreshChaoxing({ force: true }) : manualRefresh())}
+            refreshing={tab === 'dashboard' ? chaoxingLoading : refreshing}
+            onRefresh={() => (tab === 'dashboard' ? refreshChaoxing({ force: true }) : manualRefresh())}
           >
             <div
               className={`page${sub ? ' page-push-enter' : tabSlideDir === 'left' ? ' page-slide-left' : tabSlideDir === 'right' ? ' page-slide-right' : ''}`}

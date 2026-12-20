@@ -11,7 +11,6 @@ const ENV_REPO =
 export const UPDATE_GITHUB_REPO = ENV_REPO || 'asweopqvcbmbko-cmyk/kexiaomiao'
 export const UPDATE_MANIFEST_BRANCH = 'main'
 export const UPDATE_MANIFEST_FILE = 'update-manifest.json'
-export const SPONSORS_MANIFEST_FILE = 'sponsors.json'
 
 /** 国内 GitHub 加速代理前缀（按实测速度优先排序，最后回退到 GitHub 直连） */
 export const GITHUB_MIRROR_PREFIXES = [
@@ -50,15 +49,6 @@ export function buildManifestUrls(
   cacheBuster = Date.now()
 ): string[] {
   return buildRepoJsonUrls(UPDATE_MANIFEST_FILE, repo, branch, cacheBuster)
-}
-
-/** 生成云端赞助名单（sponsors.json）的多路加速 + 直连候选地址 */
-export function buildSponsorsUrls(
-  repo = UPDATE_GITHUB_REPO,
-  branch = UPDATE_MANIFEST_BRANCH,
-  cacheBuster = Date.now()
-): string[] {
-  return buildRepoJsonUrls(SPONSORS_MANIFEST_FILE, repo, branch, cacheBuster)
 }
 
 /** 为 APK 下载直链生成多路加速 + 原链回退列表 */

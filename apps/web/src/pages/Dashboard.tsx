@@ -389,7 +389,6 @@ export function Dashboard(props: {
   onLogout?: () => void
   onOpenItem: (url: string, title: string, downloadSubDir?: string) => void
   onLaunchApp: () => void
-  onBack?: () => void
 }) {
   const [section, setSection] = useState<Section>('todo')
   const [todoFilter, setTodoFilter] = useState<TodoFilter>('all')
@@ -766,7 +765,6 @@ export function Dashboard(props: {
         sub={subtitle}
         refreshing={props.loading || courseLoading}
         onRefresh={() => courseSection && canLoad ? void load(courseSection, ignored, true) : props.onRefresh()}
-        onBack={props.onBack}
         extra={
           <div className="dash-actions">
             {(props.supported || props.demoMode) && (
@@ -776,7 +774,7 @@ export function Dashboard(props: {
             )}
             {props.supported && (
               <button className="mark-all-btn" type="button" onClick={props.onLaunchApp}>
-                学习通 ↗
+                打开 App
               </button>
             )}
           </div>

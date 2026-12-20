@@ -253,13 +253,13 @@ const lightPalette = {
 }
 
 const darkPalette: typeof lightPalette = {
-  background: '#080c13', ground: '#0e1520', boundary: '#1e2c3f', paving: '#141e2c', parking: '#111925', bridge: '#253346',
-  green: '#122421', island: '#172e2a', track: '#422630', pitch: '#16342c', stadium: '#1a2e30', bleachers: '#212d3c', sportLine: '#7d8f92',
-  water: '#0b233a', shallows: '#1b4a70', shoreline: '#326b96',
-  path: '#1e2a39', local: '#283649', major: '#364962', roadEdge: '#090e15', shadow: '#020407',
-  context: '#1b2431', wall: '#283446', civicWall: '#334157', sportsWall: '#20383e',
-  podium: '#1d2736', roof: '#3e4e65', tier: '#35455b', civicTier: '#445570', sportsTier: '#2c4a50', crown: '#586d8a',
-  selectedWall: '#5b84cf', selectedRoof: '#94b8f4', selectedTier: '#779ee2', halo: '#6d96e0', outline: '#dbeafe'
+  background: '#181f28', ground: '#232c36', boundary: '#3c4853', paving: '#303943', parking: '#2a333f', bridge: '#414852',
+  green: '#293e39', island: '#314a41', track: '#68404a', pitch: '#315a4c', stadium: '#364c4b', bleachers: '#404952', sportLine: '#aab6ae',
+  water: '#1c3b57', shallows: '#305773', shoreline: '#416482',
+  path: '#39434e', local: '#45505d', major: '#535f70', roadEdge: '#202730', shadow: '#080c12',
+  context: '#3e4651', wall: '#4f5966', civicWall: '#58606b', sportsWall: '#405b5c',
+  podium: '#414955', roof: '#697583', tier: '#626e7d', civicTier: '#6b7480', sportsTier: '#537271', crown: '#81909e',
+  selectedWall: '#547bdd', selectedRoof: '#9cb8fc', selectedTier: '#7a9bf2', halo: '#7798f1', outline: '#cbdcff'
 }
 
 const kind: ExpressionSpecification = ['get', 'kind']
@@ -311,7 +311,7 @@ export function buildCampus3DStyle(dark: boolean, campus: CampusData): StyleSpec
 
   return {
     version: 8,
-    light: { anchor: 'map', color: dark ? '#dcebff' : '#fff8ec', position: [1.2, 315, 43], intensity: dark ? 0.54 : 0.48 },
+    light: { anchor: 'map', color: dark ? '#e2ecff' : '#fff8ec', position: [1.2, 315, 43], intensity: dark ? 0.4 : 0.48 },
     sources: {
       campus: { type: 'geojson', data: campus.campus },
       green: { type: 'geojson', data: campus.green },
@@ -353,8 +353,8 @@ export function buildCampus3DStyle(dark: boolean, campus: CampusData): StyleSpec
       },
       {
         id: 'building-contact-shadow', type: 'line', source: 'building-shadows', layout: { 'line-join': 'round' },
-        paint: { 'line-color': p.shadow, 'line-opacity': dark ? 0.56 : 0.20, 'line-width': dark ? 3.6 : 3,
-          'line-blur': 1.3, 'line-translate': [1.3, 1.8], 'line-translate-anchor': 'map' }
+        paint: { 'line-color': p.shadow, 'line-opacity': dark ? 0.36 : 0.20, 'line-width': 3,
+          'line-blur': 1.2, 'line-translate': [1.2, 1.7], 'line-translate-anchor': 'map' }
       },
       {
         id: 'building-selected-halo', type: 'line', source: 'buildings', filter: ['==', ['get', 'id'], '__none__'],

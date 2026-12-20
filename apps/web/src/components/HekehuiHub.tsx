@@ -301,16 +301,12 @@ function DocumentPreviewModal(props: {
   )
 }
 
-export function HekehuiHub(props: {
-  onToast?: (msg: string) => void
-  initialTab?: HubTab
-  refreshSignal?: number
-}) {
+export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
   const initialCache = useMemo(() => readCachedHekehuiCatalog(), [])
   const [catalog, setCatalog] = useState<CampusCatalog>(initialCache.catalog)
   const [syncing, setSyncing] = useState(false)
   const [syncNote, setSyncNote] = useState<string>(initialCache.hasLocalCache ? '本地缓存' : '内置目录')
-  const [hubTab, setHubTab] = useState<HubTab>(props.initialTab ?? 'resources')
+  const [hubTab, setHubTab] = useState<HubTab>('resources')
 
   // 资料库状态
   const [query, setQuery] = useState('')
@@ -356,16 +352,6 @@ export function HekehuiHub(props: {
       void refreshCatalog(false)
     }
   }, [refreshCatalog])
-
-  useEffect(() => {
-    if (props.initialTab) setHubTab(props.initialTab)
-  }, [props.initialTab])
-
-  useEffect(() => {
-    if (props.refreshSignal && props.refreshSignal > 0) {
-      void refreshCatalog(true)
-    }
-  }, [props.refreshSignal, refreshCatalog])
 
   useEffect(() => {
     setVisibleCount(RESOURCE_PAGE_SIZE)
@@ -482,6 +468,18 @@ export function HekehuiHub(props: {
             else if (v === 'gpa') trackAppEvent('hk_gpa')
           }}
         />
+        <button
+          type="button"
+          className={`iconbtn hk-sync-btn${syncing ? ' spin' : ''}`}
+          aria-label="刷新河科汇目录"
+          disabled={syncing}
+          onClick={() => {
+            haptic('light')
+            void refreshCatalog(true)
+          }}
+        >
+          <Icon name="refresh" />
+        </button>
       </div>
 
       <div className="hk-status-row">

@@ -271,31 +271,44 @@ public class SchoolBrowserPlugin extends Plugin {
                     @Override
                     public void onPageFinished(WebView view, String u) {
                         if (u != null && u.equals(view.getUrl()) && !overlayUrl.startsWith("load-error:")) overlayUrl = u;
-                        // 对非静默阅读窗口（学习通详情、学院师资官网）注入手机自适应、去浮窗与河科大导师正文精读模式
+                        // 仅对非静默阅读窗口（学习通详情、学院师资官网等）注入自适应与精读样式，排除登录/认证/支付页以防干扰表单和验证码
                         if (!silent && view != null) {
                             String injectJs =
                                 "(function(){" +
                                 "try{" +
+                                "var host=(location.hostname||'').toLowerCase();" +
+                                "var path=(location.pathname||'').toLowerCase();" +
+                                "var isAuthOrPay=/^(cas|vpn|jwgl|cwpay|i|passport2)[.-]|cas\\.haust\\.edu\\.cn|vpn\\.haust\\.edu\\.cn|cwpay\\.haust\\.edu\\.cn|passport2\\.chaoxing\\.com|authserver/.test(host)||/login|cas\\/|oauth|authorize/.test(path);" +
+                                "if(isAuthOrPay)return;" +
                                 "var m=document.querySelector('meta[name=viewport]');" +
                                 "if(!m){m=document.createElement('meta');m.name='viewport';document.head&&document.head.appendChild(m);}" +
                                 "if(m)m.setAttribute('content','width=device-width,initial-scale=1.0,maximum-scale=5.0,user-scalable=yes');" +
-                                "var host=location.hostname||'';" +
-                                "var isHaustInfo=host.endsWith('.haust.edu.cn')&&location.pathname.indexOf('/info/')>=0;" +
+                                "var isHaustInfo=host.endsWith('.haust.edu.cn')&&path.indexOf('/info/')>=0;" +
                                 "if(isHaustInfo){" +
                                 "var art=document.querySelector('#vsb_content,.v_news_content,.vsb_content,.article-content,.news_con');" +
                                 "var titleEl=document.querySelector('h1,.article-title,.news_title,.title,form[name=_newscontent_fromname] h2,form[name=_newscontent_fromname] h3');" +
                                 "if(art&&!document.getElementById('__haust_reader_root__')){" +
+                                "var dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;" +
+                                "var bg=dark?'#0f172a':'#f8fafc';" +
+                                "var fg=dark?'#e2e8f0':'#1e293b';" +
+                                "var hFg=dark?'#f8fafc':'#0f172a';" +
+                                "var linkFg=dark?'#818cf8':'#4f46e5';" +
                                 "var cleanTitle=(titleEl?titleEl.innerText:document.title||'').trim();" +
-                                "var html=art.innerHTML;" +
-                                "document.body.innerHTML='<div id=\"__haust_reader_root__\" style=\"max-width:100vw;padding:18px 16px 40px;font-family:-apple-system,BlinkMacSystemFont,PingFang SC,sans-serif;background:#0f172a;color:#e2e8f0;line-height:1.72;font-size:15px;box-sizing:border-box;word-break:break-word;\">'+" +
-                                "(cleanTitle?'<h1 style=\"font-size:20px;font-weight:700;margin:0 0 14px;color:#f8fafc;line-height:1.35;\">'+cleanTitle+'</h1>':'')+" +
-                                "'<div class=\"__hr_body__\">'+html+'</div></div>';" +
+                                "var attachNodes=Array.prototype.slice.call(document.querySelectorAll('a[href*=\"DownloadAttach\"],a[href*=\"download.jsp\"],a[href*=\"/_mediafile/\"]'));" +
+                                "var root=document.createElement('div');" +
+                                "root.id='__haust_reader_root__';" +
+                                "root.style.cssText='max-width:100vw;padding:18px 16px 40px;font-family:-apple-system,BlinkMacSystemFont,PingFang SC,sans-serif;background:'+bg+';color:'+fg+';line-height:1.72;font-size:15px;box-sizing:border-box;word-break:break-word;';" +
+                                "if(cleanTitle){var h1=document.createElement('h1');h1.style.cssText='font-size:20px;font-weight:700;margin:0 0 14px;color:'+hFg+';line-height:1.35;';h1.textContent=cleanTitle;root.appendChild(h1);}" +
+                                "var bodyWrap=document.createElement('div');bodyWrap.className='__hr_body__';bodyWrap.appendChild(art.cloneNode(true));root.appendChild(bodyWrap);" +
+                                "var extraAttach=attachNodes.filter(function(a){return !art.contains(a);});" +
+                                "if(extraAttach.length){var box=document.createElement('div');box.className='__hr_attach__';box.style.cssText='margin-top:20px;padding-top:12px;border-top:1px solid '+(dark?'rgba(148,163,184,0.25)':'rgba(15,23,42,0.12)')+';';extraAttach.forEach(function(a){var p=document.createElement('p');p.appendChild(a.cloneNode(true));box.appendChild(p);});root.appendChild(box);}" +
+                                "document.body.innerHTML='';document.body.appendChild(root);" +
                                 "var rs=document.createElement('style');" +
-                                "rs.textContent='html,body{margin:0!important;padding:0!important;background:#0f172a!important;color:#e2e8f0!important;max-width:100vw!important;overflow-x:hidden!important;}'+" +
+                                "rs.textContent='html,body{margin:0!important;padding:0!important;background:'+bg+'!important;color:'+fg+'!important;max-width:100vw!important;overflow-x:hidden!important;}'+" +
                                 "'.__hr_body__ img{max-width:100%!important;height:auto!important;border-radius:12px!important;display:block!important;margin:10px auto!important;}'+" +
                                 "'.__hr_body__ table{width:100%!important;max-width:100%!important;display:block!important;overflow-x:auto!important;border-collapse:collapse!important;}'+" +
-                                "'.__hr_body__ p,.__hr_body__ span,.__hr_body__ font,.__hr_body__ div{width:auto!important;max-width:100%!important;color:#e2e8f0!important;background:transparent!important;font-size:15px!important;line-height:1.72!important;}'+" +
-                                "'.__hr_body__ a{color:#818cf8!important;}';" +
+                                "'.__hr_body__ p,.__hr_body__ span,.__hr_body__ font,.__hr_body__ div{width:auto!important;max-width:100%!important;color:'+fg+'!important;background:transparent!important;font-size:15px!important;line-height:1.72!important;}'+" +
+                                "'.__hr_body__ a,.__hr_attach__ a{color:'+linkFg+'!important;}';" +
                                 "document.head&&document.head.appendChild(rs);" +
                                 "return;" +
                                 "}" +

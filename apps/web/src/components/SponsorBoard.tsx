@@ -1,38 +1,39 @@
 import { useEffect, useState } from 'react'
-import { data, supportsChargeSponsors } from '../api'
+import { fetchRemoteSponsors, readCachedSponsors, type SponsorRecipient } from '../sponsors-remote'
 import { Icon } from '../icons'
 import type { ChargeSponsorEntry } from '../types'
 
-export function useChargeSponsorBoard(enabled: boolean) {
-  const supported = supportsChargeSponsors()
-  const [entries, setEntries] = useState<ChargeSponsorEntry[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [failed, setFailed] = useState(false)
+export function useSponsorBoard(recipient: SponsorRecipient, enabled: boolean) {
+  const [snapshots, setSnapshots] = useState<Partial<Record<SponsorRecipient, ChargeSponsorEntry[] | null>>>({})
+  const [request, setRequest] = useState<{ recipient: SponsorRecipient; loading: boolean; failed: boolean } | null>(null)
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
-    if (!enabled || !supported) return
-    let active = true
-    setLoading(true)
-    setFailed(false)
-    void data.chargeAppSponsors().then((result) => {
-      if (active) setEntries(result)
+    if (!enabled) return
+    const controller = new AbortController()
+    setSnapshots((current) => ({ ...current, [recipient]: current[recipient] ?? readCachedSponsors(recipient) }))
+    setRequest({ recipient, loading: true, failed: false })
+    void fetchRemoteSponsors(recipient, controller.signal).then((entries) => {
+      if (controller.signal.aborted) return
+      setSnapshots((current) => ({ ...current, [recipient]: entries }))
+      setRequest({ recipient, loading: false, failed: false })
     }).catch(() => {
-      if (active) setFailed(true)
-    }).finally(() => {
-      if (active) setLoading(false)
+      if (!controller.signal.aborted) setRequest({ recipient, loading: false, failed: true })
     })
-    return () => { active = false }
-  }, [enabled, revision, supported])
+    return () => controller.abort()
+  }, [enabled, recipient, revision])
 
-  if (!supported) return null
+  const entries = snapshots[recipient]
+  const current = request?.recipient === recipient ? request : null
   return {
     title: '感谢你的投喂喵～',
     subtitle: '未来也会持续更新优化！',
     entries: entries ?? [],
-    loading: loading || (enabled && entries === null && !failed),
+    loading: enabled && (current?.loading ?? true),
     emptyMessage: '暂无已公示的贡献记录',
-    status: failed ? (entries?.length ? '刷新失败，显示上一次读取的名单' : '暂时无法读取贡献名单，请重试') : undefined,
+    status: current?.failed
+      ? (entries?.length ? '刷新失败，显示上一次读取的名单' : '暂时无法读取贡献名单，请重试')
+      : undefined,
     onRefresh: () => setRevision((value) => value + 1)
   }
 }
@@ -58,9 +59,17 @@ export function SponsorBoard({
   const ranked = entries.length >= 3 && entries.slice(0, 3).every((entry) => entry.amount !== null)
   const podium = ranked ? [entries[1], entries[0], entries[2]] : []
   const rest = ranked ? entries.slice(3) : entries
+  const celebrateKey = entries.length > 0 ? `${entries.length}-${entries[0]?.name || ''}` : ''
 
   return (
     <section className="pf-card pf-sponsor-card" aria-label="贡献名单" aria-busy={loading}>
+      {celebrateKey ? (
+        <div key={celebrateKey} className="pf-confetti-layer" aria-hidden="true">
+          {Array.from({ length: 14 }, (_, i) => (
+            <span key={i} className={`pf-confetti-piece pf-confetti-${i + 1}`} />
+          ))}
+        </div>
+      ) : null}
       <div className="pf-sponsor-head-row">
         <div className="pf-sponsor-head">
           <h2>{title}</h2>
@@ -107,7 +116,6 @@ export function SponsorBoard({
             {hasAmounts ? <span>赞赏金额</span> : null}
           </div>
           {rest.map((entry, idx) => {
-            const meta = [entry.note, entry.date].filter(Boolean).join(' · ')
             const medal = hasAmounts && podium.length === 0 ? (idx === 0 ? '🥇' : idx === 1 ? '🥈' : null) : null
             return (
               <div key={`${entry.name}-${idx}`} className="pf-sponsor-row">
@@ -115,7 +123,8 @@ export function SponsorBoard({
                   {medal ? <span className="pf-sponsor-row-medal" aria-hidden="true">{medal}</span> : null}
                   <span className="pf-sponsor-person">
                     <span className="pf-sponsor-person-name">{entry.name}</span>
-                    {meta ? <small className="pf-sponsor-person-meta">{meta}</small> : null}
+                    {entry.note ? <small className="pf-sponsor-person-note">“{entry.note}”</small> : null}
+                    {entry.date ? <small className="pf-sponsor-person-meta">{entry.date}</small> : null}
                   </span>
                 </span>
                 {entry.amount !== null ? <b>¥{entry.amount.toFixed(2)}</b> : null}

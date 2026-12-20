@@ -1,0 +1,624 @@
+/* ============================================================================
+ * MentorsPage 专属样式（对齐 v0.3.9 全站明暗语义变量，无色块断层、按需懒加载）
+ * ============================================================================ */
+
+.mentors-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 24px;
+}
+
+/* 禁用旧版蓝灰环境光斑块，与 v0.3.9 纯黑/浅灰画布完全融合 */
+.mentors-page .campus-hub-ambient {
+  display: none;
+}
+
+/* 顶部视图切换栏（导师卡片 / 全部学院） */
+.mentors-page .study-hub-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--ik-ground);
+  border: 1px solid var(--line);
+}
+
+.mentors-page .study-hub-tab {
+  height: 38px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--ik-grey);
+  font-size: 13.5px;
+  font-weight: 620;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 180ms ease, color 180ms ease, transform 140ms ease;
+}
+
+.mentors-page .study-hub-tab:active {
+  transform: scale(0.98);
+}
+
+.mentors-page .study-hub-tab svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.mentors-page .study-hub-tab.is-active {
+  background: var(--ik-iris);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(85, 72, 217, 0.28);
+}
+
+/* 搜索框 */
+.mentor-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 16px;
+  background: var(--ik-card);
+  border: 1px solid var(--line);
+  color: var(--ik-grey);
+}
+
+.mentor-search-wrap svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.mentor-search-wrap input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ik-ink);
+  font-size: 14px;
+}
+
+.mentor-search-wrap input::placeholder {
+  color: var(--ik-grey);
+}
+
+.mentor-search-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ik-ground);
+  color: var(--ik-grey);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.mentor-search-clear svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* 统计快速筛选栏（全部 / 博导 / 硕导 / 收藏） */
+.mentor-stats-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mentor-stat-pill {
+  padding: 10px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--ik-card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--ik-ink);
+  transition: transform 140ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.mentor-stat-pill:active {
+  transform: scale(0.96);
+}
+
+.mentor-stat-pill b {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.mentor-stat-pill span {
+  font-size: 11px;
+  color: var(--ik-grey);
+}
+
+.mentor-stat-pill.is-active {
+  background: var(--ik-iris);
+  border-color: var(--ik-iris);
+  color: #ffffff;
+}
+
+.mentor-stat-pill.is-active span {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* 学院/学部筛选胶囊 */
+.mentor-college-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.mentor-filter-hint {
+  font-size: 12px;
+  color: var(--ik-grey);
+}
+
+.mentor-filter-toggle {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ik-iris);
+}
+
+.mentor-group-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mentor-group-chips.is-wrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+.mentor-group-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.mentor-chip {
+  flex: none;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ik-card);
+  color: var(--ik-ink);
+  font-size: 12.5px;
+  font-weight: 560;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.mentor-chip em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ik-grey);
+  font-variant-numeric: tabular-nums;
+}
+
+.mentor-chip.is-active {
+  background: var(--ik-iris);
+  border-color: var(--ik-iris);
+  color: #ffffff;
+}
+
+.mentor-chip.is-active em {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+/* 学院分组面板卡片（修复「工科 / 8 个学院」分组头样式） */
+.mentors-page .campus-hub-glass-panel {
+  background: var(--ik-card);
+  border: 1px solid var(--line);
+  border-radius: var(--ik-radius-card, 20px);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--ik-shadow-card);
+}
+
+.mentors-page .campus-hub-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.mentors-page .campus-hub-panel-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ik-ink);
+  line-height: 1.3;
+}
+
+.mentors-page .campus-hub-campus-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ik-grey);
+  background: var(--ik-ground);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 学院列表行 */
+.mentor-college-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mentor-college-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--ik-ground);
+  border: 1px solid var(--line);
+}
+
+.mentor-college-main {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  color: var(--ik-ink);
+}
+
+.mentor-college-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mentor-college-copy b {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ik-ink);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mentor-college-copy small {
+  font-size: 11.5px;
+  color: var(--ik-grey);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mentor-college-pill {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(85, 72, 217, 0.12);
+  color: var(--ik-iris);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="dark"] .mentor-college-pill {
+  background: rgba(129, 140, 248, 0.18);
+  color: #c7d2fe;
+}
+
+.mentors-page .campus-hub-arrow {
+  width: 16px;
+  height: 16px;
+  color: var(--ik-grey);
+  flex: none;
+}
+
+/* 圆形学部图标 & 导师头像色板 */
+.mentors-page .campus-hub-ico,
+.mentor-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.mentors-page .campus-hub-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.mentors-page .campus-hub-ico.is-cyan,
+.mentor-avatar.is-cyan {
+  color: #0284c7;
+  background: rgba(14, 165, 233, 0.14);
+}
+[data-theme="dark"] .mentors-page .campus-hub-ico.is-cyan,
+[data-theme="dark"] .mentor-avatar.is-cyan {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.mentors-page .campus-hub-ico.is-green,
+.mentor-avatar.is-green {
+  color: #059669;
+  background: rgba(16, 185, 129, 0.14);
+}
+[data-theme="dark"] .mentors-page .campus-hub-ico.is-green,
+[data-theme="dark"] .mentor-avatar.is-green {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.16);
+}
+
+.mentors-page .campus-hub-ico.is-indigo,
+.mentor-avatar.is-indigo {
+  color: #4f46e5;
+  background: rgba(99, 102, 241, 0.14);
+}
+[data-theme="dark"] .mentors-page .campus-hub-ico.is-indigo,
+[data-theme="dark"] .mentor-avatar.is-indigo {
+  color: #a5b4fc;
+  background: rgba(129, 140, 248, 0.18);
+}
+
+.mentors-page .campus-hub-ico.is-rose,
+.mentor-avatar.is-rose {
+  color: #e11d48;
+  background: rgba(244, 63, 94, 0.14);
+}
+[data-theme="dark"] .mentors-page .campus-hub-ico.is-rose,
+[data-theme="dark"] .mentor-avatar.is-rose {
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.16);
+}
+
+.mentors-page .campus-hub-ico.is-amber,
+.mentor-avatar.is-amber {
+  color: #d97706;
+  background: rgba(245, 158, 11, 0.14);
+}
+[data-theme="dark"] .mentors-page .campus-hub-ico.is-amber,
+[data-theme="dark"] .mentor-avatar.is-amber {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.16);
+}
+
+.mentors-page .campus-hub-ico.is-violet,
+.mentor-avatar.is-violet {
+  color: #7c3aed;
+  background: rgba(139, 92, 246, 0.14);
+}
+[data-theme="dark"] .mentors-page .campus-hub-ico.is-violet,
+[data-theme="dark"] .mentor-avatar.is-violet {
+  color: #c4b5fd;
+  background: rgba(167, 139, 250, 0.16);
+}
+
+/* 收藏/外链图标按钮 */
+.mentor-fav-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ik-grey);
+  display: grid;
+  place-items: center;
+  flex: none;
+  transition: transform 140ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+.mentor-fav-btn:active {
+  transform: scale(0.9);
+  background: var(--ik-ground);
+}
+
+.mentor-fav-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mentor-fav-btn.is-fav {
+  color: #f43f5e;
+}
+
+/* 导师卡片列表 */
+.mentor-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mentor-card {
+  background: var(--ik-card);
+  border: 1px solid var(--line);
+  border-radius: var(--ik-radius-card, 20px);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--ik-shadow-card);
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 140px;
+}
+
+.mentor-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.mentor-card-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mentor-card-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mentor-card-name-row b {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ik-ink);
+}
+
+.mentor-card-meta small {
+  font-size: 12px;
+  color: var(--ik-grey);
+}
+
+.mentor-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  line-height: 1.35;
+}
+
+.mentor-tag.is-title {
+  background: var(--ik-ground);
+  color: var(--ik-ink);
+}
+
+.mentor-tag.is-phd {
+  background: rgba(244, 63, 94, 0.12);
+  color: #e11d48;
+}
+[data-theme="dark"] .mentor-tag.is-phd {
+  background: rgba(251, 113, 133, 0.16);
+  color: #fda4af;
+}
+
+.mentor-tag.is-master {
+  background: rgba(14, 165, 233, 0.12);
+  color: #0284c7;
+}
+[data-theme="dark"] .mentor-tag.is-master {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.mentor-dir-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mentor-dir-tag {
+  font-size: 11.5px;
+  color: var(--ik-grey);
+  background: var(--ik-ground);
+  padding: 3px 9px;
+  border-radius: 8px;
+  line-height: 1.35;
+}
+
+.mentor-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.mentor-action-empty {
+  font-size: 12px;
+  color: var(--ik-grey);
+}
+
+.mentor-action-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--ik-ground);
+  color: var(--ik-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mentor-action-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.mentor-action-btn.is-primary {
+  margin-left: auto;
+  background: rgba(85, 72, 217, 0.12);
+  border-color: transparent;
+  color: var(--ik-iris);
+}
+
+[data-theme="dark"] .mentor-action-btn.is-primary {
+  background: rgba(129, 140, 248, 0.18);
+  color: #c7d2fe;
+}
+
+.mentor-load-more {
+  height: 42px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--ik-card);
+  color: var(--ik-iris);
+  font-size: 13.5px;
+  font-weight: 620;
+}
+
+.mentor-empty-text {
+  margin: 0;
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--ik-grey);
+}

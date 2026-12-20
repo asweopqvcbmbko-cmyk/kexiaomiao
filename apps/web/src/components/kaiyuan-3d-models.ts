@@ -61,9 +61,9 @@ function loadPackageGroup(loader: GLTFLoader, pkg: PackageName): Promise<THREE.G
             }
             if (pkg === 'evening' && 'emissiveIntensity' in mat) {
               const std = mat as THREE.MeshStandardMaterial
-              // 强化夜景暖金窗光与 589 盏路灯在暗夜冷月光下的通透对比度
+              // 确保夜景发光窗与路灯在移动端 WebGL 下通透醒目
               if (std.emissive && (std.emissive.r > 0 || std.emissive.g > 0 || std.emissive.b > 0)) {
-                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1, 2.15)
+                std.emissiveIntensity = Math.max(std.emissiveIntensity || 1, 1.35)
               }
             }
           }
@@ -123,15 +123,13 @@ export function createKaiyuan3DLayer(options: {
 
   const applyLighting = (isDark: boolean) => {
     if (isDark) {
-      // 暗夜冷月光基调：压低灰蒙环境泛光，用清冷银月斜射光衬托暖金窗灯与深邃夜湖
-      hemiLight.color.setHex(0x41608c)
-      hemiLight.groundColor.setHex(0x0d1624)
-      hemiLight.intensity = 0.56
-      sunLight.color.setHex(0xa8caff)
-      sunLight.intensity = 0.82
-      fillLight.color.setHex(0x284064)
-      fillLight.intensity = 0.28
-      if (renderer) renderer.toneMappingExposure = 1.28
+      hemiLight.color.setHex(0x7ca2d6)
+      hemiLight.groundColor.setHex(0x1f3640)
+      hemiLight.intensity = 0.85
+      sunLight.color.setHex(0x9ec0f2)
+      sunLight.intensity = 0.65
+      fillLight.color.setHex(0x43628e)
+      fillLight.intensity = 0.35
     } else {
       // 对齐 GPT Blender day.png 的柔和天光 + 暖白日光，避免屋顶和砖墙发暗
       hemiLight.color.setHex(0xf4f9ff)
@@ -141,9 +139,8 @@ export function createKaiyuan3DLayer(options: {
       sunLight.intensity = 1.35
       fillLight.color.setHex(0xdceaff)
       fillLight.intensity = 0.62
-      if (renderer) renderer.toneMappingExposure = 1.18
     }
-    // 深色夜湖升级为深邃镜面反光材质，浅色保持清透天青
+    // 同步调亮 water.glb 水面颜色（浅色清透天青、深色夜湖蓝）
     const waterGroup = mountedGroups.get('water')
     if (waterGroup) {
       waterGroup.traverse((obj) => {
@@ -153,13 +150,9 @@ export function createKaiyuan3DLayer(options: {
         for (const mat of mats) {
           const std = mat as THREE.MeshStandardMaterial
           if (std?.color) {
-            std.color.setHex(isDark ? 0x0b2c47 : 0x52a8ca)
-            std.roughness = isDark ? 0.20 : 0.45
-            std.metalness = isDark ? 0.30 : 0.05
-            if (std.emissive) {
-              std.emissive.setHex(isDark ? 0x0c2d4a : 0x000000)
-              std.emissiveIntensity = isDark ? 0.36 : 0
-            }
+            std.color.setHex(isDark ? 0x165173 : 0x52a8ca)
+            std.roughness = 0.45
+            std.metalness = 0.05
           }
         }
       })
@@ -198,13 +191,9 @@ export function createKaiyuan3DLayer(options: {
         const cloneMat = (m: THREE.Material) => {
           const copy = m.clone() as THREE.MeshStandardMaterial
           if (copy.color) {
-            copy.color.setHex(darkMode ? 0x0b2c47 : 0x52a8ca)
-            copy.roughness = darkMode ? 0.20 : 0.45
-            copy.metalness = darkMode ? 0.30 : 0.05
-            if (copy.emissive) {
-              copy.emissive.setHex(darkMode ? 0x0c2d4a : 0x000000)
-              copy.emissiveIntensity = darkMode ? 0.36 : 0
-            }
+            copy.color.setHex(darkMode ? 0x165173 : 0x52a8ca)
+            copy.roughness = 0.45
+            copy.metalness = 0.05
           }
           return copy
         }
@@ -278,12 +267,6 @@ export function createKaiyuan3DLayer(options: {
       coreReady = true
       options.onBuildingsReady()
 
-      // 深色模式下优先加载夜景发光窗与路灯，首屏即刻亮起暖金夜景灯光
-      if (darkMode) {
-        void ensureOptionalPackage('evening')
-        void ensureOptionalPackage('outdoor')
-      }
-
       // 1b: 逐个异步叠加地标、体育场、广场、立面和 GPU 实例化树林
       for (const pkg of STAGE_1B_PACKAGES) {
         if (disposed) return
@@ -314,7 +297,7 @@ export function createKaiyuan3DLayer(options: {
       renderer.autoClear = false
       renderer.outputColorSpace = THREE.SRGBColorSpace
       renderer.toneMapping = THREE.ACESFilmicToneMapping
-      renderer.toneMappingExposure = darkMode ? 1.28 : 1.18
+      renderer.toneMappingExposure = 1.18
       map.on('zoom', onMapZoom)
       map.on('zoomend', onMapZoomEnd)
       void startLoading()

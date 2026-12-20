@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import '../styles/mentors.css'
 import { Icon } from '../icons'
 import { PageHeader } from '../components/ui'
 import { COLLEGE_GROUPS, COLLEGES, type CollegeGroup, type CollegeSource } from '../college-notices'

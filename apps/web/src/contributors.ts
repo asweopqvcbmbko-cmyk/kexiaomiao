@@ -1,9 +1,11 @@
 import { REWARD_QR_IMAGE } from './sponsors'
+import type { SponsorRecipient } from './sponsors-remote'
 
 export type ContributorId = 'kexiaomiao' | 'hekehui' | 'charge'
 
 export type ContributorProfile = {
   id: ContributorId
+  sponsorRecipient: SponsorRecipient
   /** 切换标签短名 */
   tabLabel: string
   /** 负责模块名称 */
@@ -53,31 +55,34 @@ function findContributorQr(slug: string): string | null {
 export const CONTRIBUTORS: readonly ContributorProfile[] = [
   {
     id: 'kexiaomiao',
+    sponsorRecipient: 'shiyun',
     tabLabel: '科小喵',
     moduleName: '科小喵主应用',
-    authorName: '科小喵开发者',
+    authorName: '诗云',
     github: 'asweopqvcbmbko-cmyk',
     tagline: '科小喵客户端维护与校园适配',
     supportNote:
-      '科小喵将继续保持简洁、免费开源和无广告打扰。你的赞赏会用于测试设备、应用维护和后续校园新功能适配。捐赠完全自愿，不会影响任何功能使用。',
+      '科小喵由 诗云 发起并主维护，负责客户端整体架构、教务课表/考试/空教室/电费适配、开元校区 3D 地图、灵动岛/流体云与桌面小组件等核心功能。应用将继续保持简洁、免费开源和无广告打扰，你的赞赏将用于测试设备、日常维护与后续校园适配，完全自愿。',
     qrImage: REWARD_QR_IMAGE,
     qrFilePrefix: 'KeXiaoMiao-Reward-QR'
   },
   {
     id: 'hekehui',
+    sponsorRecipient: 'weiming',
     tabLabel: '河科汇',
     moduleName: '河科汇资料库',
-    authorName: '砚渡古今',
+    authorName: '未名',
     github: 'yanm50408-ctrl',
     tagline: '资料整理、西苑 3D 建模与河科汇维护',
     supportNote:
-      '河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由 砚渡古今 独立整理与维护。如果这些资料与功能帮到了你，欢迎请作者喝杯奶茶。',
+      '河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由 未名 独立整理与维护。如果这些资料与功能帮到了你，欢迎请作者喝杯奶茶。',
     qrImage: findContributorQr('hekehui'),
     qrFilePrefix: 'Hekehui-Reward-QR',
     expectedAssetName: 'reward-qr-hekehui.jpg'
   },
   {
     id: 'charge',
+    sponsorRecipient: 'qianze',
     tabLabel: '充电桩',
     moduleName: '校园充电桩服务',
     authorName: '谴责',

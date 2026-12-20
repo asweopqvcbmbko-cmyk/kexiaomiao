@@ -24,6 +24,7 @@ export type AppEventName =
   | 'open_notices'
   | 'open_exam'
   | 'open_card'
+  | 'open_mentors'
   | 'hk_preview'
   | 'hk_ai'
   | 'hk_gpa'
@@ -40,6 +41,7 @@ const EVENT_META: Record<AppEventName, { url: string; title: string; customEvent
   open_notices: { url: '/tool/notices', title: '校园通知', customEvent: '校园通知' },
   open_exam: { url: '/tool/exam', title: '考试安排', customEvent: '考试安排' },
   open_card: { url: '/tool/card', title: '校园卡', customEvent: '校园卡' },
+  open_mentors: { url: '/tool/mentors', title: '导师查询', customEvent: '导师查询' },
   hk_preview: { url: '/resources/preview', title: '资料在线预览', customEvent: '资料在线预览' },
   hk_ai: { url: '/resources/ai', title: 'AI 专区', customEvent: 'AI 专区' },
   hk_gpa: { url: '/resources/gpa', title: 'GPA 计算器', customEvent: 'GPA 计算器' }
