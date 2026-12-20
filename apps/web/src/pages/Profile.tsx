@@ -67,7 +67,6 @@ type ProfileProps = {
   hasUpdate?: boolean
   demoMode?: boolean
   onReplayOnboarding: () => void
-  onPreviewNewYear?: () => void
   onOpenExternal?: (url: string) => void
   onOpenGuide?: () => void
   onToast?: (msg: string) => void
@@ -1054,9 +1053,6 @@ export function Profile(props: ProfileProps) {
 
         <SettingsGroup rows={[
           { title: '重新查看新手引导', icon: 'book', tone: 'blue', onClick: props.onReplayOnboarding },
-          ...(props.onPreviewNewYear
-            ? [{ title: '预览 2027 元旦开屏烟花', value: '12.31-1.3 自动触发', icon: 'sparkles', tone: 'amber' as const, onClick: props.onPreviewNewYear }]
-            : []),
           { title: '隐私许可', tone: 'green', onClick: () => navigate('privacy') },
           { title: '开源许可', value: 'MIT License', tone: 'violet' }
         ]} />

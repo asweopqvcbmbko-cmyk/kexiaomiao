@@ -110,14 +110,14 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
   const roadLayers: LayerSpecification[] = []
   const roadWidths = useGptPalette
     ? [
-        { kind: 'path', wide: 1.1, near: 2.8, color: dark ? '#1f2d3e' : '#eceae2' },
-        { kind: 'campus', wide: 2.3, near: 7.2, color: dark ? '#26364a' : '#e4e6e1' },
-        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#334861' : '#d2d8d9' }
+        { kind: 'path', wide: 1.1, near: 2.8, color: dark ? '#324852' : '#eceae2' },
+        { kind: 'campus', wide: 2.3, near: 7.2, color: dark ? '#384e58' : '#e4e6e1' },
+        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#3f5662' : '#d2d8d9' }
       ]
     : [
-        { kind: 'path', wide: 1.0, near: 2.6, color: dark ? '#1e2a39' : '#f8f9fb' },
-        { kind: 'campus', wide: 2.2, near: 7.2, color: dark ? '#273548' : '#ffffff' },
-        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#34475f' : '#ffffff' }
+        { kind: 'path', wide: 1.0, near: 2.6, color: dark ? '#213044' : '#f8f9fb' },
+        { kind: 'campus', wide: 2.2, near: 7.2, color: dark ? '#26384f' : '#ffffff' },
+        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#2e435e' : '#ffffff' }
       ]
   for (const { kind, wide, near, color } of roadWidths) {
     for (const casing of [true, false]) {
@@ -128,7 +128,7 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         filter: ['==', ['get', 'kind'], kind],
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': casing ? (useGptPalette ? (dark ? '#0b1018' : '#c6d1c8') : (dark ? '#090e15' : '#cfd8e3')) : color,
+          'line-color': casing ? (useGptPalette ? (dark ? '#23363f' : '#c6d1c8') : (dark ? '#0d1520' : '#cfd8e3')) : color,
           'line-width': ['interpolate', ['linear'], ['zoom'], 14, wide + edge, 18, near + edge * 2]
         }
       })
@@ -166,18 +166,18 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
       roofs: { type: 'geojson', data: campus.roofs, promoteId: 'id' }
     },
     layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': useGptPalette ? (dark ? '#080c13' : '#dbe6de') : (dark ? '#080c13' : '#edf2f7') } },
-      { id: 'campus-ground', type: 'fill', source: 'campus', paint: { 'fill-color': useGptPalette ? (dark ? '#0f1824' : '#cde0cb') : (dark ? '#0e1520' : '#f1f5f9') } },
-      { id: 'campus-outline', type: 'line', source: 'campus', paint: { 'line-color': useGptPalette ? (dark ? '#1e2f42' : '#b2c8b4') : (dark ? '#1e2c3f' : '#c4d0df'), 'line-width': 1.2 } },
+      { id: 'bg', type: 'background', paint: { 'background-color': useGptPalette ? (dark ? '#172a32' : '#dbe6de') : (dark ? '#111b28' : '#edf2f7') } },
+      { id: 'campus-ground', type: 'fill', source: 'campus', paint: { 'fill-color': useGptPalette ? (dark ? '#243e44' : '#cde0cb') : (dark ? '#192738' : '#f1f5f9') } },
+      { id: 'campus-outline', type: 'line', source: 'campus', paint: { 'line-color': useGptPalette ? (dark ? '#34535c' : '#b2c8b4') : (dark ? '#314763' : '#c4d0df'), 'line-width': 1.2 } },
       {
         id: 'paved-areas', type: 'fill', source: 'surfaces',
         filter: ['!=', ['get', 'kind'], 'bridge'],
         paint: {
           'fill-color': ['match', ['get', 'kind'],
-            'parking', useGptPalette ? (dark ? '#121b29' : '#dfe2db') : (dark ? '#111925' : '#e4e8ee'),
-            'residential', useGptPalette ? (dark ? '#131d2b' : '#e2e5de') : (dark ? '#121a27' : '#eaedf2'),
-            useGptPalette ? (dark ? '#152030' : '#e7e3da') : (dark ? '#141e2c' : '#e9e6df')],
-          'fill-outline-color': useGptPalette ? (dark ? '#203044' : '#d5d2c8') : (dark ? '#1e2c3f' : '#d8dde6')
+            'parking', useGptPalette ? (dark ? '#2c414a' : '#dfe2db') : (dark ? '#203044' : '#e4e8ee'),
+            'residential', useGptPalette ? (dark ? '#283d44' : '#e2e5de') : (dark ? '#1b2839' : '#eaedf2'),
+            useGptPalette ? (dark ? '#31464f' : '#e7e3da') : (dark ? '#223146' : '#e9e6df')],
+          'fill-outline-color': useGptPalette ? (dark ? '#3b535e' : '#d5d2c8') : (dark ? '#30435c' : '#d8dde6')
         }
       },
       // 西苑南院操场补全外圈跑道底面（置于绿地与球场下方）
@@ -421,13 +421,6 @@ function createUserLocationElement(): HTMLDivElement {
   return wrap
 }
 
-export type MapCameraPreset = {
-  center: [number, number]
-  zoom: number
-  pitch: number
-  bearing: number
-}
-
 export function KaiyuanMap(props: {
   campusId?: MapCampusId
   places: CampusBuilding[]
@@ -440,8 +433,6 @@ export function KaiyuanMap(props: {
   resetSeq: number
   bottomPaddingPx: number
   paused?: boolean
-  forceDark?: boolean
-  cameraPreset?: MapCameraPreset
   onSelect: (building: CampusBuilding) => void
   onTapEmpty?: () => void
 }) {
@@ -449,10 +440,7 @@ export function KaiyuanMap(props: {
   const [mapReady, setMapReady] = useState(false)
   const [styleSeq, setStyleSeq] = useState(0)
   const [mapError, setMapError] = useState('')
-  const [themeDark, setThemeDark] = useState(() => document.documentElement.dataset.theme === 'dark')
-  const dark = props.forceDark ? true : themeDark
-  const cameraPresetRef = useRef<MapCameraPreset | undefined>(props.cameraPreset)
-  cameraPresetRef.current = props.cameraPreset
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
@@ -496,7 +484,7 @@ export function KaiyuanMap(props: {
 
   useEffect(() => {
     const obs = new MutationObserver(() => {
-      setThemeDark(document.documentElement.dataset.theme === 'dark')
+      setDark(document.documentElement.dataset.theme === 'dark')
     })
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => obs.disconnect()
@@ -518,16 +506,15 @@ export function KaiyuanMap(props: {
         const campus = CAMPUS_DATA_MAP[initialCampus]
         appliedCampusRef.current = initialCampus
         const initialFine3D = props.viewMode === '3d'
-        const initialPreset = cameraPresetRef.current
         const map = new maplibregl.Map({
           container: containerRef.current,
           style: buildOfflineStyle(dark, initialCampus, initialFine3D),
-          center: initialPreset ? initialPreset.center : (campus.center as [number, number]),
-          zoom: initialPreset ? initialPreset.zoom : (initialCampus === 'xiyuan' ? 15.8 : 15.4),
+          center: campus.center as [number, number],
+          zoom: initialCampus === 'xiyuan' ? 15.8 : 15.4,
           minZoom: 14.2,
           maxZoom: 18.8,
-          pitch: initialPreset ? initialPreset.pitch : MAP_VIEW_CAMERA[props.viewMode].pitch,
-          bearing: initialPreset ? initialPreset.bearing : MAP_VIEW_CAMERA[props.viewMode].bearing,
+          pitch: MAP_VIEW_CAMERA[props.viewMode].pitch,
+          bearing: MAP_VIEW_CAMERA[props.viewMode].bearing,
           maxBounds: campusMaxBounds(initialCampus),
           // 限制高分屏像素比上限至 1.5x 并关闭 MSAA / 瓦片淡入，GPU 像素填充量较 2x 降低 44%，显著提升手机端 3D 拖动流畅度
           pixelRatio: Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5),
@@ -539,20 +526,7 @@ export function KaiyuanMap(props: {
 
         map.on('load', () => {
           if (disposed) return
-          const preset = cameraPresetRef.current
-          if (preset) {
-            const h = map.getContainer().clientHeight || 720
-            const safePadBottom = Math.min(Math.max(0, bottomPadRef.current), Math.floor(h * 0.62))
-            map.jumpTo({
-              center: preset.center,
-              zoom: preset.zoom,
-              pitch: preset.pitch,
-              bearing: preset.bearing,
-              padding: { top: 44, right: 20, bottom: safePadBottom, left: 20 }
-            })
-          } else {
-            map.jumpTo(overviewCamera(map, campusIdRef.current, props.viewMode, bottomPadRef.current))
-          }
+          map.jumpTo(overviewCamera(map, campusIdRef.current, props.viewMode, bottomPadRef.current))
           if (selectedIdRef.current) {
             applySelectionState(map, null, selectedIdRef.current)
             prevSelectedIdRef.current = selectedIdRef.current
@@ -629,20 +603,7 @@ export function KaiyuanMap(props: {
     if (campusChanged) {
       map.setMaxBounds(campusMaxBounds(campusId))
       prevSelectedIdRef.current = null
-      const preset = cameraPresetRef.current
-      if (preset) {
-        const h = map.getContainer().clientHeight || 720
-        const safePadBottom = Math.min(Math.max(0, bottomPadRef.current), Math.floor(h * 0.62))
-        map.jumpTo({
-          center: preset.center,
-          zoom: preset.zoom,
-          pitch: preset.pitch,
-          bearing: preset.bearing,
-          padding: { top: 44, right: 20, bottom: safePadBottom, left: 20 }
-        })
-      } else {
-        map.jumpTo(overviewCamera(map, campusId, props.viewMode, bottomPadRef.current))
-      }
+      map.jumpTo(overviewCamera(map, campusId, props.viewMode, bottomPadRef.current))
     }
     const reapply = () => {
       if (selectedIdRef.current) {
