@@ -1,10 +1,10 @@
 # 科小喵 iOS 原生版
 
-使用 SwiftUI 构建，支持 iOS 17 或更新版本的 iPhone。当前版本与上游正式版 0.3.9 对齐，构建号为 45。
+使用 SwiftUI 构建，支持 iOS 17 或更新版本的 iPhone。当前版本与上游正式版 0.4.0 对齐，构建号为 46。
 
 ## 安装
 
-从 [v0.3.9 发布页](https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/tag/v0.3.9) 下载 iOS 自签 IPA，按[自签安装说明](docs/INSTALL.txt)使用自己的 Apple 账号安装。保留扩展可使用 WidgetKit 小组件和 ActivityKit 实况功能。
+从 [v0.4.0 发布页](https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/tag/v0.4.0) 下载 iOS 自签 IPA，按[自签安装说明](docs/INSTALL.txt)使用自己的 Apple 账号安装。保留扩展可使用 WidgetKit 小组件和 ActivityKit 实况功能。
 
 ## 构建
 

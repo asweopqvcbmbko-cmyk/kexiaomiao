@@ -730,6 +730,7 @@ public struct ChargersView: View {
             Spacer(minLength: 0)
             Button {
                 Haptics.light()
+                measuredFrom = nil
                 location.locate()
             } label: {
                 ChipLabel(location.isLocating ? "定位中" : measuredFrom == nil ? "定位测距" : "已定位",

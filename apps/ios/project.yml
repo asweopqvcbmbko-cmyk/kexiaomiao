@@ -19,8 +19,8 @@ settings:
     SWIFT_STRICT_CONCURRENCY: minimal
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.3.9"
-    CURRENT_PROJECT_VERSION: "45"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "46"
 
 packages:
   CampusKit:
@@ -93,6 +93,8 @@ targets:
           - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: 用于在校园地图上显示当前位置并估算到地点的距离。位置仅在本机使用。
+        NSLocationTemporaryUsageDescriptionDictionary:
+          CampusMapLocation: 在你点击定位时，临时使用精确位置来显示校园地图上的当前位置或计算到充电站的距离。
         NSPhotoLibraryAddUsageDescription: 用于将你选择的二维码与资料图片保存到相册。
         LSRequiresIPhoneOS: true
         UISupportedDevices:
