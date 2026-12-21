@@ -80,7 +80,7 @@ public final class ChargeController: ObservableObject {
               let list = try? ChargeBackend.decodeStationList(obj) else { return }
         let rows: [StationRow] = ChargeRules.groupByStation(list.items)
         devices = list.items
-        stationsUpdatedAt = list.cachedAt
+        stationsUpdatedAt = list.displayUpdatedAt
         state = ResourceState(value: rows, loading: false, error: nil, stale: false,
                               emptyReason: rows.isEmpty ? .noData : nil, ageSec: list.ageSec)
         favorites = Set(rows.prefix(2).map { $0.key })
@@ -114,7 +114,7 @@ public final class ChargeController: ObservableObject {
         if let snap: StationList = await cache.load("stations", as: StationList.self), revision == stationCacheRevision {
             let rows = ChargeRules.groupByStation(snap.items)
             devices = snap.items
-            stationsUpdatedAt = snap.cachedAt
+            stationsUpdatedAt = snap.displayUpdatedAt
             state = ResourceState(value: rows,
                                   loading: true,
                                   error: nil,
@@ -136,7 +136,7 @@ public final class ChargeController: ObservableObject {
                 throw ChargeAPIError("充电后端没有返回任何站点（接口可能变更或采集器离线）", status: 502, code: "EMPTY_RESPONSE")
             }
             devices = list.items
-            stationsUpdatedAt = list.cachedAt ?? ISO8601DateFormatter().string(from: .now)
+            stationsUpdatedAt = list.displayUpdatedAt
             state = ResourceState(value: rows, loading: false, error: nil, stale: list.stale,
                                   emptyReason: nil, ageSec: list.ageSec)
             deviceRevoked = false
@@ -535,7 +535,7 @@ public struct ChargersView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = controller.toast {
-                ToastView(toast).padding(.bottom, 96)
+                ToastView(toast).padding(.bottom, openKey.wrappedValue == nil ? 96 : 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: toast) {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -588,9 +588,9 @@ public struct ChargersView: View {
     }
 
     private var listHeader: some View {
-        let all = controller.totals
+        let totals = ChargeController.totals(for: campusRows)
         let headerSummary = controller.demoFixtures ? "演示样本" :
-            controller.state.value == nil ? "由 谴责 维护" : "全校 \(all.total) 个充电口 · 由 谴责 维护"
+            controller.state.value == nil ? "由 谴责 维护" : "空闲 \(totals.free) / \(totals.total) · 由 谴责 维护"
         return CampusHeader(title: "充电桩",
                      sub: headerSummary,
                      onRefresh: {
@@ -606,7 +606,7 @@ public struct ChargersView: View {
                     CampusIcon(.heart, size: 17, color: theme.ink)
                     Text("支持作者").font(.campus(13.5, .semibold)).foregroundStyle(theme.ink)
                 }
-                .padding(.horizontal, 14).frame(height: HeaderIconButton.diameter)
+                .padding(.horizontal, 12).frame(height: HeaderIconButton.diameter)
                 .modifier(CampusGlassButtonSurface())
             }
             .buttonStyle(PressScaleButtonStyle()))
@@ -622,17 +622,11 @@ public struct ChargersView: View {
     @ViewBuilder private var listContent: some View {
         let scopedRows = campusRows
         let totals = ChargeController.totals(for: scopedRows)
-        let campusName = campus == "all" ? "全校" : CampusGeo.campusShortLabel(campus)
         let rows = listRows
         ChargeAnnouncementsView(items: controller.chargeContent.announcements)
         CampusSegmented(options: [("kaiyuan", "开元校区"), ("xiyuan", "西苑校区"), ("all", "全校")],
                         selection: Binding(get: { campus }, set: { campusPreference = $0 }), liquid: true)
             .accessibilityLabel("按校区筛选充电站")
-
-        if controller.state.value != nil {
-            Text("\(campusName) · 空闲 \(totals.free) / \(totals.total) 个充电口")
-                .font(.campus(12.5, .medium)).foregroundStyle(theme.grey)
-        }
 
         if controller.demoFixtures {
             NoticeBanner("演示数据：2026-12-18 生产实采样本（当前模拟器未连接实时后端）")
@@ -1063,7 +1057,7 @@ public struct StationDetailView: View {
             detailCards(isFav: isFav, isSub: isSub, freeTotal: freeTotal, chargingTotal: chargingTotal,
                         total: total, offline: offline)
                 .padding(.horizontal, 16)
-                .padding(.bottom, 110)
+                .padding(.bottom, 24)
         }
         .refreshable { await controller.fetchSite(name: row.rawName, provider: row.provider) }
         .campusPinnedHeader(top: 0) {
@@ -1079,8 +1073,6 @@ public struct StationDetailView: View {
     private func detailCards(isFav: Bool, isSub: Bool, freeTotal: Int, chargingTotal: Int,
                              total: Int, offline: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            ChargeSiteContentView(banner: controller.chargeContent.banner(for: row.provider),
-                                  notice: controller.chargeContent.notice(for: row.provider))
             SurfaceCard {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
@@ -1144,6 +1136,9 @@ public struct StationDetailView: View {
                         }
                     }
             }
+
+            ChargeSiteContentView(banner: controller.chargeContent.banner(for: row.provider),
+                                  notice: controller.chargeContent.notice(for: row.provider))
 
             if controller.siteLoading && detail == nil {
                 Text("正在获取实时插口数据…").font(.campus(12)).foregroundStyle(theme.grey)
@@ -1359,7 +1354,7 @@ public struct PortDetailView: View {
         AdaptiveScroll {
             detailCards
                 .padding(.horizontal, 16)
-                .padding(.bottom, 110)
+                .padding(.bottom, 24)
         }
         .refreshable { await controller.fetchSite(name: row.rawName, provider: row.provider) }
         .campusPinnedHeader(top: 0) {

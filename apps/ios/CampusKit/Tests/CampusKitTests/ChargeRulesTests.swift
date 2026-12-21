@@ -5,6 +5,18 @@ import Foundation
 @Suite("ChargeRules — CONTRACT §4")
 struct ChargeRulesTests {
 
+    @Test("Station update time uses backend sync time and ignores the unset cache timestamp")
+    func stationUpdateTime() {
+        var stations = StationList(ageSec: 30, cachedAt: "0001-01-01T00:00:00Z", chargingPorts: 0,
+                                   freePorts: 0, items: [], stale: true, syncedAt: "2026-12-21T16:50:00+08:00",
+                                   total: 0, totalPorts: 0)
+        #expect(stations.displayUpdatedAt == stations.syncedAt)
+        stations.syncedAt = nil
+        #expect(stations.displayUpdatedAt == nil)
+        stations.cachedAt = "2026-12-21T16:49:00+08:00"
+        #expect(stations.displayUpdatedAt == stations.cachedAt)
+    }
+
     // MARK: §4.1 connector IDs
 
     @Test("pinLabel keeps the platform id verbatim (identity), never pads or increments")

@@ -134,6 +134,12 @@ public struct StationList: Codable, Equatable, Sendable {
     public var total: Int
     public var totalPorts: Int
 
+    public var displayUpdatedAt: String? {
+        [syncedAt, cachedAt].compactMap { $0 }.first {
+            (ChargeRules.parseISO8601Millis($0) ?? 0) > 0
+        }
+    }
+
     public init(ageSec: Int?, cachedAt: String?, chargingPorts: Int, freePorts: Int,
                 items: [StationItem], stale: Bool, syncedAt: String?, total: Int, totalPorts: Int) {
         self.ageSec = ageSec
