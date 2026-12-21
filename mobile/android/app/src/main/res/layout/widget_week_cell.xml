@@ -22,7 +22,7 @@
             android:ellipsize="end"
             android:lineSpacingExtra="-1dp"
             android:maxLines="2"
-            android:textColor="#1A2233"
+            android:textColor="@color/widget_text_primary"
             android:textSize="9.5sp"
             android:textStyle="bold" />
 
@@ -33,7 +33,7 @@
             android:layout_marginTop="1dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#5560F5"
+            android:textColor="@color/widget_accent"
             android:textSize="8.5sp" />
     </LinearLayout>
 </FrameLayout>

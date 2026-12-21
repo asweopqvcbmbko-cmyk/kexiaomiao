@@ -36,7 +36,7 @@
                 android:layout_weight="1"
                 android:maxLines="1"
                 android:text="本周课表"
-                android:textColor="#1A2233"
+                android:textColor="@color/widget_text_primary"
                 android:textSize="13.5sp"
                 android:textStyle="bold" />
 
@@ -46,7 +46,7 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:text="科小喵"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -88,7 +88,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="1\n2"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="9.5sp" />
 
             <LinearLayout
@@ -113,7 +113,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="3\n4"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="9.5sp" />
 
             <LinearLayout
@@ -138,7 +138,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="5\n6"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="9.5sp" />
 
             <LinearLayout
@@ -163,7 +163,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="7\n8"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="9.5sp" />
 
             <LinearLayout
@@ -187,7 +187,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="9\n10"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="9.5sp" />
 
             <LinearLayout

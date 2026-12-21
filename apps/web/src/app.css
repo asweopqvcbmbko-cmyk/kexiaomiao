@@ -5300,3 +5300,222 @@ b, strong { font-weight: 650; }
 .hk-bind-item-text b { font-size: 13px; color: var(--ink); }
 .hk-bind-item-text small { font-size: 11px; color: var(--muted); }
 .hk-bind-flag { flex-shrink: 0; font-size: 11.5px; font-weight: 600; color: var(--brand); }
+
+/* ── 悬浮控件轻量化液态玻璃升级（仅作用于底栏胶囊与首页地图悬浮胶囊，列表卡片保持实底 60fps） ── */
+@media (max-width: 760px) {
+  .mobile-nav {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(246, 248, 255, 0.68) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.84);
+    backdrop-filter: saturate(180%) blur(12px);
+    -webkit-backdrop-filter: saturate(180%) blur(12px);
+    box-shadow:
+      0 14px 34px rgba(24, 30, 56, 0.14),
+      0 2px 8px rgba(24, 30, 56, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.94),
+      inset 0 -1px 0 rgba(79, 70, 229, 0.08);
+  }
+  [data-theme="dark"] .mobile-nav {
+    background: linear-gradient(180deg, rgba(32, 35, 48, 0.76) 0%, rgba(18, 20, 29, 0.72) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 16px 38px rgba(0, 0, 0, 0.56),
+      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.38);
+  }
+  .mobile-nav-pill {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(236, 240, 254, 0.84) 100%);
+    border: 1px solid rgba(79, 70, 229, 0.14);
+    box-shadow:
+      0 4px 14px rgba(79, 70, 229, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  }
+  [data-theme="dark"] .mobile-nav-pill {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.10) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+  }
+
+  .home-date-pill,
+  .home-morph-search,
+  .home-left-pill,
+  .home-map-actions .iconbtn,
+  .home-poi-capsule {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.80) 0%, rgba(246, 248, 255, 0.68) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.82);
+    backdrop-filter: saturate(175%) blur(12px);
+    -webkit-backdrop-filter: saturate(175%) blur(12px);
+    box-shadow:
+      0 8px 22px rgba(24, 30, 56, 0.12),
+      0 1.5px 4px rgba(24, 30, 56, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      inset 0 -1px 0 rgba(79, 70, 229, 0.06);
+  }
+  [data-theme="dark"] .home-date-pill,
+  [data-theme="dark"] .home-morph-search,
+  [data-theme="dark"] .home-left-pill,
+  [data-theme="dark"] .home-map-actions .iconbtn,
+  [data-theme="dark"] .home-poi-capsule {
+    background: linear-gradient(180deg, rgba(34, 38, 52, 0.78) 0%, rgba(18, 21, 30, 0.72) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.46),
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.34);
+  }
+  .home-map-actions .iconbtn:active,
+  .home-poi-capsule:active {
+    transform: scale(0.95);
+  }
+}
+
+/* 省电低耗能模式（[data-glass-mode="lite"]）：关闭悬浮实时毛玻璃与高耗模糊，稳住老旧机型帧率 */
+[data-glass-mode="lite"] .mobile-nav,
+[data-glass-mode="lite"] .home-date-pill,
+[data-glass-mode="lite"] .home-morph-search,
+[data-glass-mode="lite"] .home-left-pill,
+[data-glass-mode="lite"] .home-map-actions .iconbtn,
+[data-glass-mode="lite"] .home-poi-capsule,
+[data-glass-mode="lite"] .oobe-glass-capsule,
+[data-glass-mode="lite"] .oobe-glass-btn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+[data-glass-mode="lite"] .mobile-nav,
+[data-glass-mode="lite"] .home-date-pill,
+[data-glass-mode="lite"] .home-morph-search,
+[data-glass-mode="lite"] .home-left-pill,
+[data-glass-mode="lite"] .home-map-actions .iconbtn,
+[data-glass-mode="lite"] .home-poi-capsule {
+  background: var(--card) !important;
+}
+[data-glass-mode="lite"] .oobe-aurora-orb {
+  animation: none !important;
+}
+
+/* 首页上滑菜单：可扩展 2 列「校园工具箱」网格 */
+.home-toolbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.home-toolbox-more {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ik-grey, var(--muted));
+  cursor: pointer;
+}
+.home-toolbox-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 6px;
+  padding: 14px 8px 12px;
+  border-radius: 22px;
+  background: var(--ik-card, var(--card));
+  border: 1px solid var(--line);
+  box-shadow: var(--ik-shadow-card, 0 4px 16px rgba(24, 30, 56, 0.05));
+}
+.home-tool-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.home-tool-app:active {
+  transform: scale(0.92);
+}
+.home-tool-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.home-tool-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.home-tool-icon.hue-slate {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--ink-2);
+}
+.home-tool-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ik-ink, var(--text));
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.home-tool-center {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.home-tool-center-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-tool-center-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  padding-left: 2px;
+}
+.home-tool-center-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-tool-center-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.home-tool-chevron {
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+.home-tool-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  width: 100%;
+}
+.home-tool-copy b {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ik-ink, var(--text));
+  line-height: 1.25;
+}
+.home-tool-copy small {
+  font-size: 11.5px;
+  color: var(--ik-grey, var(--muted));
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

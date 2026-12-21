@@ -26,6 +26,7 @@ import { distanceLabel, haversineMeters, resolveStationCoord, walkingHint } from
 import { trackChargeEvent } from '../android/lib/charge-track'
 import { KaiyuanMap, MAP_VIEW_CAMERA, type MapViewMode } from '../components/KaiyuanMap'
 import { FastCodeModal } from '../components/FastCodeModal'
+import { Modal } from '../components/ui'
 import { haptic } from '../haptics'
 import type { Exam, NoticeItem } from '../types'
 import type { AirconElectricityResult, AirconRoom } from '../types/aircon-electricity'
@@ -54,6 +55,7 @@ type HomeProps = {
   onOpenGuide?: () => void
   onOpenHekehui?: () => void
   onOpenMentors?: () => void
+  onOpenFood?: () => void
   refreshing: boolean
   syncMessage?: string
   initialSkeleton?: boolean
@@ -330,6 +332,7 @@ export function Home(props: HomeProps) {
 
   // 120fps 纯 GPU translate3d 全屏抽屉（默认收起隐藏，地图纯净全屏）
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [allToolsOpen, setAllToolsOpen] = useState(false)
   const sheetRef = useRef<HTMLElement | null>(null)
   const topbarRef = useRef<HTMLDivElement | null>(null)
   const sheetScrollRef = useRef<HTMLDivElement | null>(null)
@@ -1802,84 +1805,182 @@ export function Home(props: HomeProps) {
                       </button>
                     </div>
 
-                    {props.onOpenClassrooms ? (
-                      <button
-                        type="button"
-                        className="notice-card home-guide-card"
-                        onClick={() => {
-                          haptic('light')
-                          props.onOpenClassrooms?.(undefined, campusId)
-                        }}
-                      >
-                        <span className="tile-icon hue-blue">
-                          <Icon name="grid" />
-                        </span>
-                        <span className="notice-copy">
-                          <b>空闲教室查询</b>
-                          <small>按教学楼与节次查自习空教室 · 支持连空筛选与地图导航</small>
-                        </span>
-                        <Icon name="arrow" />
-                      </button>
-                    ) : null}
+                    {/* 校园工具箱：4 列极简图标宫格，最多显示 2 行，超出自动折叠进分组「全部工具」中心 */}
+                    {(() => {
+                      type ToolGroup = 'life' | 'study' | 'resource'
+                      const tools: Array<{
+                        key: string
+                        group: ToolGroup
+                        icon: string
+                        hue: string
+                        title: string
+                        sub: string
+                        onClick: () => void
+                      }> = []
+                      if (props.onOpenFood) {
+                        tools.push({
+                          key: 'food',
+                          group: 'life',
+                          icon: 'utensils',
+                          hue: 'hue-apricot',
+                          title: '今天吃什么',
+                          sub: '食堂窗口 · 洛阳周边抽签',
+                          onClick: () => {
+                            haptic('light')
+                            props.onOpenFood?.()
+                          }
+                        })
+                      }
+                      if (props.onOpenClassrooms) {
+                        tools.push({
+                          key: 'classrooms',
+                          group: 'study',
+                          icon: 'grid',
+                          hue: 'hue-blue',
+                          title: '空闲教室',
+                          sub: '连空筛选 · 教学楼导航',
+                          onClick: () => {
+                            haptic('light')
+                            props.onOpenClassrooms?.(undefined, campusId)
+                          }
+                        })
+                      }
+                      if (props.onOpenMentors) {
+                        tools.push({
+                          key: 'mentors',
+                          group: 'study',
+                          icon: 'user',
+                          hue: 'hue-indigo',
+                          title: '导师查询',
+                          sub: '21 学院 · 1181 位师资',
+                          onClick: () => {
+                            haptic('light')
+                            props.onOpenMentors?.()
+                          }
+                        })
+                      }
+                      if (props.onOpenHekehui) {
+                        tools.push({
+                          key: 'hekehui',
+                          group: 'resource',
+                          icon: 'sparkles',
+                          hue: 'hue-indigo',
+                          title: '河科汇',
+                          sub: '讲义资料 · 考前匹配',
+                          onClick: () => {
+                            haptic('light')
+                            props.onOpenHekehui?.()
+                          }
+                        })
+                      }
+                      if (props.onOpenGuide) {
+                        tools.push({
+                          key: 'guide',
+                          group: 'resource',
+                          icon: 'book',
+                          hue: 'hue-teal',
+                          title: '生存指北',
+                          sub: '校园网 · 选课 · 体测攻略',
+                          onClick: () => {
+                            haptic('light')
+                            props.onOpenGuide?.()
+                          }
+                        })
+                      }
+                      if (!tools.length) return null
+                      const overflow = tools.length > 8
+                      const visibleTools = overflow ? tools.slice(0, 7) : tools
+                      const groupMeta: Array<{ id: ToolGroup; label: string }> = [
+                        { id: 'life', label: '校园生活' },
+                        { id: 'study', label: '学业教务' },
+                        { id: 'resource', label: '资料指南' }
+                      ]
+                      return (
+                        <div className="home-toolbox">
+                          <div className="ik-section-row">
+                            <span className="ik-section-label">常用工具</span>
+                            <button
+                              type="button"
+                              className="home-toolbox-more"
+                              onClick={() => {
+                                haptic('light')
+                                setAllToolsOpen(true)
+                              }}
+                            >
+                              全部 {tools.length} 项 ›
+                            </button>
+                          </div>
+                          <div className="home-toolbox-grid">
+                            {visibleTools.map((t) => (
+                              <button
+                                key={t.key}
+                                type="button"
+                                className="home-tool-app"
+                                onClick={t.onClick}
+                              >
+                                <span className={`home-tool-icon ${t.hue}`}>
+                                  <Icon name={t.icon} />
+                                </span>
+                                <span className="home-tool-name">{t.title}</span>
+                              </button>
+                            ))}
+                            {overflow ? (
+                              <button
+                                type="button"
+                                className="home-tool-app"
+                                onClick={() => {
+                                  haptic('light')
+                                  setAllToolsOpen(true)
+                                }}
+                              >
+                                <span className="home-tool-icon hue-slate">
+                                  <Icon name="moreGrid" />
+                                </span>
+                                <span className="home-tool-name">全部工具</span>
+                              </button>
+                            ) : null}
+                          </div>
 
-                    {props.onOpenMentors ? (
-                      <button
-                        type="button"
-                        className="notice-card home-guide-card"
-                        onClick={() => {
-                          haptic('light')
-                          props.onOpenMentors?.()
-                        }}
-                      >
-                        <span className="tile-icon hue-indigo">
-                          <Icon name="user" />
-                        </span>
-                        <span className="notice-copy">
-                          <b>导师查询</b>
-                          <small>21 学院 · 1181 位博导/硕导离线秒搜 · 官网名录直达</small>
-                        </span>
-                        <Icon name="arrow" />
-                      </button>
-                    ) : null}
-
-                    {props.onOpenHekehui ? (
-                      <button
-                        type="button"
-                        className="notice-card home-guide-card"
-                        onClick={() => {
-                          haptic('light')
-                          props.onOpenHekehui?.()
-                        }}
-                      >
-                        <span className="tile-icon hue-indigo">
-                          <Icon name="sparkles" />
-                        </span>
-                        <span className="notice-copy">
-                          <b>河科汇 · 学习资料库</b>
-                          <small>9 大学科讲义 PDF/DOCX 预览 · AI 专区 · GPA 计算</small>
-                        </span>
-                        <Icon name="arrow" />
-                      </button>
-                    ) : null}
-                    {props.onOpenGuide ? (
-                      <button
-                        type="button"
-                        className="notice-card home-guide-card"
-                        onClick={() => {
-                          haptic('light')
-                          props.onOpenGuide?.()
-                        }}
-                      >
-                        <span className="tile-icon hue-teal">
-                          <Icon name="book" />
-                        </span>
-                        <span className="notice-copy">
-                          <b>河科大生存指北</b>
-                          <small>报道 / 校园网 / 快递 / 澡堂 / 选课 / 体测 · HAUST-guide</small>
-                        </span>
-                        <Icon name="arrow" />
-                      </button>
-                    ) : null}
+                          {allToolsOpen ? (
+                            <Modal title="校园工具中心" onClose={() => setAllToolsOpen(false)}>
+                              <div className="home-tool-center">
+                                {groupMeta.map((grp) => {
+                                  const grpItems = tools.filter((x) => x.group === grp.id)
+                                  if (!grpItems.length) return null
+                                  return (
+                                    <div key={grp.id} className="home-tool-center-group">
+                                      <div className="home-tool-center-label">{grp.label}</div>
+                                      <div className="home-tool-center-list">
+                                        {grpItems.map((t) => (
+                                          <button
+                                            key={t.key}
+                                            type="button"
+                                            className="home-tool-center-row"
+                                            onClick={() => {
+                                              setAllToolsOpen(false)
+                                              t.onClick()
+                                            }}
+                                          >
+                                            <span className={`home-tool-icon ${t.hue}`}>
+                                              <Icon name={t.icon} />
+                                            </span>
+                                            <span className="home-tool-copy">
+                                              <b>{t.title}</b>
+                                              <small>{t.sub}</small>
+                                            </span>
+                                            <span className="home-tool-chevron">›</span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            </Modal>
+                          ) : null}
+                        </div>
+                      )
+                    })()}
                   </section>
                 </>
               )}

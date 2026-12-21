@@ -34,7 +34,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="今日课表"
-                android:textColor="#1A2233"
+                android:textColor="@color/widget_text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -44,7 +44,7 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:text="科小喵"
-                android:textColor="#5560F5"
+                android:textColor="@color/widget_accent"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -55,7 +55,7 @@
             android:layout_height="1dp"
             android:layout_marginTop="7dp"
             android:layout_marginBottom="7dp"
-            android:background="#180F172A"
+            android:background="@color/widget_divider"
             android:contentDescription="@null" />
 
         <LinearLayout
@@ -72,7 +72,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="今日无课 · 好好休息"
-                android:textColor="#1A2233"
+                android:textColor="@color/widget_text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -82,7 +82,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="点击卡片查看整周课表与待办"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="11.5sp" />
         </LinearLayout>
 

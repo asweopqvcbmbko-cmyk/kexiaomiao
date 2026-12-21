@@ -80,6 +80,10 @@ export function Schedule(props: {
   hasTable: boolean
   courseError: string
   onLogin: () => void
+  editCount?: number
+  onAddCustom?: () => void
+  onResetEdits?: () => void
+  onOpenCalendarSync?: () => void
 }) {
   const { week, view, day, todayWeekday, isCurrentWeek, dateLabel, dateFull, sessions, conflicts, refreshing } = props
   const extras = props.extras || []
@@ -185,7 +189,7 @@ export function Schedule(props: {
     selectDay(day + (dx < 0 ? 1 : -1))
   }
 
-  const needsTable = !props.loggedIn || !props.hasTable
+  const needsTable = !props.hasTable && !props.loggedIn
   const emptySchedule = (
     <Empty
       title={!props.loggedIn ? '还没登录教务' : !props.hasTable ? '课表还没拉下来' : view === 'day' ? '这一天没有课' : '这一周没有课'}
@@ -291,6 +295,50 @@ export function Schedule(props: {
             </div>
           </div>
         </div>
+
+        {(props.onAddCustom || props.onOpenCalendarSync || (props.editCount ?? 0) > 0) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+            {props.onAddCustom ? (
+              <button
+                type="button"
+                className="sm-reset"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                onClick={() => {
+                  haptic('light')
+                  props.onAddCustom?.()
+                }}
+              >
+                <Icon name="plus" /> 添加日程
+              </button>
+            ) : null}
+            {props.onOpenCalendarSync ? (
+              <button
+                type="button"
+                className="sm-reset"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                onClick={() => {
+                  haptic('light')
+                  props.onOpenCalendarSync?.()
+                }}
+              >
+                <Icon name="calendar" /> 同步日历 / 导出
+              </button>
+            ) : null}
+            {(props.editCount ?? 0) > 0 && props.onResetEdits ? (
+              <button
+                type="button"
+                className="sm-reset"
+                style={{ marginLeft: 'auto', opacity: 0.85 }}
+                onClick={() => {
+                  haptic('light')
+                  props.onResetEdits?.()
+                }}
+              >
+                已自定义 {props.editCount} 处 · 还原
+              </button>
+            ) : null}
+          </div>
+        )}
 
         <div className="sm-drawer" id={drawerId} data-open={weeksOpen} aria-hidden={!weeksOpen}>
           <div className="sm-drawer-inner">

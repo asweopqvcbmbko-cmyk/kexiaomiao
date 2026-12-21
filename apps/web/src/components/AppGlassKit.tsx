@@ -1,6 +1,5 @@
 import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { GlassButton } from './liquid-glass/glass-button'
 import { useGlassMode } from '../glass-mode'
 import { haptic } from '../haptics'
 import { Icon } from '../icons'
@@ -45,12 +44,6 @@ export function AppGlassButton({
   const [glassMode] = useGlassMode()
   const [pending, setPending] = useState(false)
 
-  const isIcon = variant === 'icon'
-  const isFloatingCta = variant === 'floatingCta'
-  const isClear = variant === 'clear' || isIcon || isFloatingCta
-  const useWebgl = glassMode === 'refraction'
-  const enablePull = pull ?? !isIcon
-
   const handleClick = (e: React.MouseEvent<HTMLElement>) => {
     if (disabled || pending) return
     haptic('light')
@@ -61,43 +54,22 @@ export function AppGlassButton({
     }
   }
 
-  const variantClass = `ag-btn ag-btn-${variant} ag-btn-${size}${block ? ' ag-btn-block' : ''}${pending ? ' is-pending' : ''}`
+  const variantClass = `ag-btn ag-btn-${variant} ag-btn-${size}${block ? ' ag-btn-block' : ''}${pending ? ' is-pending' : ''}${glassMode === 'refraction' ? ' ag-btn-liquid' : ' ag-btn-lite'}`
   const mergedClass = `${variantClass}${className ? ` ${className}` : ''}`
 
-  if (!useWebgl) {
-    return (
-      <button
-        type={type}
-        disabled={disabled || pending}
-        aria-busy={pending || undefined}
-        className={`${mergedClass} ag-btn-css`}
-        onClick={handleClick}
-        {...rest}
-      >
-        {icon && iconPosition === 'start' ? <span className="ag-btn-ico">{icon}</span> : null}
-        {children != null ? <span className="ag-btn-label">{children}</span> : null}
-        {icon && iconPosition === 'end' ? <span className="ag-btn-ico">{icon}</span> : null}
-      </button>
-    )
-  }
-
   return (
-    <GlassButton
+    <button
       type={type}
-      material={isClear ? 'clear' : 'tinted'}
-      tint={isFloatingCta ? 0.42 : isIcon ? 0.36 : 0.48}
-      size={size === 'sm' ? 'sm' : size === 'lg' || isFloatingCta ? 'lg' : 'md'}
-      pull={enablePull}
-      tempo="quick"
       disabled={disabled || pending}
-      icon={icon}
-      iconPosition={iconPosition}
-      className={mergedClass}
+      aria-busy={pending || undefined}
+      className={`${mergedClass} ag-btn-css`}
       onClick={handleClick}
       {...rest}
     >
-      {children}
-    </GlassButton>
+      {icon && iconPosition === 'start' ? <span className="ag-btn-ico">{icon}</span> : null}
+      {children != null ? <span className="ag-btn-label">{children}</span> : null}
+      {icon && iconPosition === 'end' ? <span className="ag-btn-ico">{icon}</span> : null}
+    </button>
   )
 }
 

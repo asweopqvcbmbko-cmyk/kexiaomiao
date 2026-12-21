@@ -31,7 +31,7 @@
                 android:layout_weight="1"
                 android:maxLines="1"
                 android:text="校园状态"
-                android:textColor="#1A2233"
+                android:textColor="@color/widget_text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -41,7 +41,7 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:text="科小喵"
-                android:textColor="#5560F5"
+                android:textColor="@color/widget_accent_todo"
                 android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -71,7 +71,7 @@
                     android:layout_weight="1"
                     android:maxLines="1"
                     android:text="最近考试"
-                    android:textColor="#1A2233"
+                    android:textColor="@color/widget_text_primary"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
 
@@ -81,7 +81,7 @@
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:text="安心"
-                    android:textColor="#E14B68"
+                    android:textColor="@color/widget_accent_exam"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -94,7 +94,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="近期暂无考试"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>
 
@@ -123,7 +123,7 @@
                     android:layout_weight="1"
                     android:maxLines="1"
                     android:text="学习通待办"
-                    android:textColor="#1A2233"
+                    android:textColor="@color/widget_text_primary"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
 
@@ -133,7 +133,7 @@
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:text="未同步"
-                    android:textColor="#5560F5"
+                    android:textColor="@color/widget_accent_todo"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -146,7 +146,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="打开同步学习通"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>
 
@@ -174,7 +174,7 @@
                     android:layout_weight="1"
                     android:maxLines="1"
                     android:text="宿舍电费"
-                    android:textColor="#1A2233"
+                    android:textColor="@color/widget_text_primary"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
 
@@ -184,7 +184,7 @@
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:text="未查询"
-                    android:textColor="#1E9B72"
+                    android:textColor="@color/widget_accent_elec"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -197,7 +197,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="在我的页绑定寝室"
-                android:textColor="#64748B"
+                android:textColor="@color/widget_text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>
     </LinearLayout>

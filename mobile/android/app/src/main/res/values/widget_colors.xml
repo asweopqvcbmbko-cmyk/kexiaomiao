@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_text_primary">#1A2233</color>
+    <color name="widget_text_secondary">#64748B</color>
+    <color name="widget_accent">#5560F5</color>
+    <color name="widget_divider">#180F172A</color>
+    <color name="widget_accent_exam">#E14B68</color>
+    <color name="widget_accent_todo">#5560F5</color>
+    <color name="widget_accent_elec">#1E9B72</color>
+</resources>

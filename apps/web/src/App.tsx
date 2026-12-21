@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { Icon } from './icons'
 import { AboutModal, ConflictModal, CourseModal, ThemeModal } from './components/InfoModals'
+import { ScheduleEditModal, type ScheduleEditDraft } from './components/ScheduleEditModal'
 import { Empty, Modal, PageHeader } from './components/ui'
 import { NativeLogin } from './components/NativeLogin'
 import { PullToRefresh } from './components/PullToRefresh'
@@ -25,13 +26,35 @@ import { Home } from './pages/Home'
 import { DormBinding } from './components/DormBinding'
 import { DormElecBinding } from './components/DormElecBinding'
 import { ImmersiveUpdateView } from './components/ImmersiveUpdateView'
-import { Onboarding } from './components/Onboarding'
+import { Onboarding, type OnboardingRevealAction } from './components/Onboarding'
 import { HekehuiHub } from './components/HekehuiHub'
 const MentorsPage = lazy(() => import('./pages/MentorsPage').then((m) => ({ default: m.MentorsPage })))
+const FoodPickerPage = lazy(() => import('./pages/FoodPickerPage').then((m) => ({ default: m.FoodPickerPage })))
 import { ContributorHeaderPill } from './components/ContributorSupport'
 import { readDauEnabled, setDauAppVersion, startDailyActiveReporter, subscribeDauEnabled, trackAppEvent } from './lib/dau'
 import { clearDiagnosticLogs } from './lib/diagnostics'
 import { clearExamResourcePrefs } from './lib/exam-resource-match'
+import {
+  applyScheduleEdits,
+  clearScheduleEdits,
+  countScheduleEdits,
+  extractCustomId,
+  hideScheduleSlot,
+  isCustomCourseNo,
+  readScheduleEdits,
+  removeCustomScheduleItem,
+  setScheduleSlotOverride,
+  upsertCustomScheduleItem,
+  type ScheduleEditsState
+} from './lib/schedule-edits'
+import { buildCalendarEvents } from './lib/calendar-export'
+import {
+  clearSystemCalendar,
+  exportEventsAsIcs,
+  isNativeCalendarSyncSupported,
+  openSystemAlarmForCourse,
+  syncEventsToSystemCalendar
+} from './android/lib/calendar-sync'
 import { buildWidgetSnapshot, syncCampusWidgetSnapshot } from './android/lib/campus-widget'
 import { Dashboard, useChaoxingCourseData } from './pages/Dashboard'
 import {
@@ -133,7 +156,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors'
+type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -453,6 +476,13 @@ export default function App() {
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(boot.showOnboarding)
   const [onboardingStep, setOnboardingStep] = useState<number>(0)
   const [onboardingReplay, setOnboardingReplay] = useState<boolean>(boot.onboardingReplay)
+  const [homeReveal, setHomeReveal] = useState<{
+    top: number
+    right: number
+    bottom: number
+    left: number
+    radius: number
+  } | null>(null)
   const [demoMode, setDemoMode] = useState<boolean>(boot.demoMode)
   const [chargerOpenKey, setChargerOpenKey] = useState<string | null>(null)
   const [showDemoTip, setShowDemoTip] = useState<boolean>(boot.showDemoTip)
@@ -468,6 +498,9 @@ export default function App() {
   /* ---------------- 真实数据 / 首帧快照 / 演示数据 ---------------- */
   const [status, setStatus] = useState<SessionStatus | null>(() => initialDemo?.status ?? boot.snapshot?.status ?? null)
   const [table, setTable] = useState<CourseTable | null>(() => initialDemo?.table ?? boot.snapshot?.table ?? null)
+  const [scheduleEdits, setScheduleEdits] = useState<ScheduleEditsState>(() => readScheduleEdits())
+  const effectiveTable = useMemo(() => applyScheduleEdits(table, scheduleEdits), [table, scheduleEdits])
+  const scheduleEditCount = useMemo(() => countScheduleEdits(scheduleEdits), [scheduleEdits])
   const [exams, setExams] = useState<Exam[]>(() => initialDemo?.exams ?? boot.snapshot?.exams ?? [])
   const [notices, setNotices] = useState<NoticeItem[]>(() => initialDemo?.notices ?? boot.snapshot?.notices ?? [])
   const [subscribedColleges, setSubscribedColleges] = useState<string[]>(() => readSubscribedColleges())
@@ -556,6 +589,8 @@ export default function App() {
   const [modal, setModal] = useState<
     | null
     | { kind: 'course'; id: string }
+    | { kind: 'scheduleEdit'; draft: ScheduleEditDraft }
+    | { kind: 'calendarSync' }
     | { kind: 'conflict'; id?: string }
     | { kind: 'notice'; item: NoticeItem }
     | { kind: 'collegeSubscriptions'; draft: string[] }
@@ -808,7 +843,7 @@ export default function App() {
       .map((c) => ({ id: c.id, shortName: c.shortName, listUrl: c.listUrl }))
     const res = await syncNativePushSchedules(
       {
-        table,
+        table: effectiveTable,
         currentWeek: week,
         exams,
         chaoxingDash,
@@ -821,7 +856,7 @@ export default function App() {
     )
     setPushScheduledCount(res.scheduled)
     setPushNextItem(res.nextItem)
-  }, [pushPrefs, table, week, exams, chaoxingDash, dormResult, airconResult, notices, subscribedColleges])
+  }, [pushPrefs, effectiveTable, week, exams, chaoxingDash, dormResult, airconResult, notices, subscribedColleges])
 
   const handleChangePushPrefs = useCallback(async (next: NativePushPrefs) => {
     writeNativePushPrefs(next)
@@ -1536,18 +1571,18 @@ export default function App() {
   /* ---------------- 派生数据 ---------------- */
   /** 课表到底有没有拉到（区分「真没课」和「没登录/没拉下来」） */
   const hasTable =
-    !!table &&
-    ((Array.isArray(table.courses) && table.courses.length > 0) ||
-      (Array.isArray(table.labs) && table.labs.length > 0) ||
-      (Array.isArray(table.practice) && table.practice.length > 0))
-  const sessions = useMemo(() => sessionsForWeek(table, week), [table, week])
-  const scheduleExtraItems = useMemo(() => scheduleExtras(table, week), [table, week])
+    !!effectiveTable &&
+    ((Array.isArray(effectiveTable.courses) && effectiveTable.courses.length > 0) ||
+      (Array.isArray(effectiveTable.labs) && effectiveTable.labs.length > 0) ||
+      (Array.isArray(effectiveTable.practice) && effectiveTable.practice.length > 0))
+  const sessions = useMemo(() => sessionsForWeek(effectiveTable, week), [effectiveTable, week])
+  const scheduleExtraItems = useMemo(() => scheduleExtras(effectiveTable, week), [effectiveTable, week])
   const conflicts = useMemo(() => conflictGroups(sessions), [sessions])
   const todayWd = todayWeekday()
   const currentWeek = computeCurrentWeek(anchor)
   const todaySessions = useMemo(
-    () => sessionsForWeek(table, currentWeek).filter((s) => s.day === todayWd).sort((a, b) => a.start - b.start),
-    [table, currentWeek, todayWd]
+    () => sessionsForWeek(effectiveTable, currentWeek).filter((s) => s.day === todayWd).sort((a, b) => a.start - b.start),
+    [effectiveTable, currentWeek, todayWd]
   )
 
   const examList = useMemo(() => examsSorted(exams), [exams])
@@ -2080,6 +2115,66 @@ export default function App() {
     handleOnboardingDemo()
   }, [onboardingReplay, handleOnboardingDemo])
 
+  const handleOnboardingRevealComplete = useCallback(
+    (rect: DOMRect | null, action: OnboardingRevealAction) => {
+      const reduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const hasAnim = Boolean(!reduced && rect && rect.width > 0 && rect.height > 0 && typeof window !== 'undefined')
+      if (!hasAnim) {
+        if (action === 'bind') handleOnboardingBind()
+        else if (action === 'demo') handleOnboardingDemo()
+        else handleOnboardingSkip()
+        return
+      }
+      const vw = window.innerWidth || 390
+      const vh = window.innerHeight || 844
+      const nextReveal = {
+        top: Math.max(0, Math.round(rect!.top)),
+        right: Math.max(0, Math.round(vw - rect!.right)),
+        bottom: Math.max(0, Math.round(vh - rect!.bottom)),
+        left: Math.max(0, Math.round(rect!.left)),
+        radius: Math.round(Math.min(rect!.width, rect!.height) / 2)
+      }
+      // 先准备目标首页数据（不立即卸载 Onboarding，让就绪页保留在底层承接展开动画）
+      markOnboardingCompleted()
+      markReleaseWelcomeSeen()
+      const isReplay = onboardingReplay
+      if (action === 'bind') {
+        if (!isReplay) {
+          demoModeRef.current = false
+          setDemoMode(false)
+          setDemoModeFlag(false)
+          setShowDemoTip(false)
+        }
+        setTab('home')
+        setSub(null)
+        suppressInitRefreshRef.current = true
+      } else if (action === 'demo' || (action === 'skip' && !isReplay)) {
+        if (!isReplay) {
+          demoModeRef.current = true
+          setDemoMode(true)
+          setDemoModeFlag(true)
+          setShowDemoTip(true)
+          applyDemoBundle()
+          setTab('home')
+          setSub(null)
+        }
+      }
+      setHomeReveal(nextReveal)
+      window.setTimeout(() => {
+        setHomeReveal(null)
+        setOnboardingOpen(false)
+        setOnboardingReplay(false)
+        if (action === 'bind') {
+          onLoginTap()
+        }
+      }, 540)
+    },
+    [applyDemoBundle, handleOnboardingBind, handleOnboardingDemo, handleOnboardingSkip, onboardingReplay, onLoginTap]
+  )
+
   const replayOnboarding = useCallback(() => {
     setOnboardingStep(0)
     setOnboardingReplay(true)
@@ -2114,14 +2209,14 @@ export default function App() {
       ? [dormRoom.buildName, dormRoom.roomName].filter(Boolean).join(' ')
       : ''
     return buildWidgetSnapshot({
-      table,
+      table: effectiveTable,
       currentWeek,
       exams,
       chaoxingTodoCount: todoCount,
       dormElectricity: dormResult,
       dormRoomLabel: dormLabel
     })
-  }, [status?.loggedIn, table, currentWeek, exams, chaoxingDash, chaoxingFilterTick, dormResult, dormRoom])
+  }, [status?.loggedIn, effectiveTable, currentWeek, exams, chaoxingDash, chaoxingFilterTick, dormResult, dormRoom])
 
   useEffect(() => {
     if (demoMode) return
@@ -2252,6 +2347,8 @@ export default function App() {
     if (modal.kind === 'course') {
       if (!courseSess) return null
       const c = courseSess
+      const isCustom = isCustomCourseNo(c.no)
+      const startClock = periodTime(c.start)[0]
       return (
         <CourseModal
           course={c}
@@ -2262,9 +2359,174 @@ export default function App() {
             setMapFocusRoom(room)
             go('home')
           }}
+          onSetAlarm={() => {
+            void openSystemAlarmForCourse({
+              courseName: c.name,
+              startClock,
+              leadMinutes: 20,
+              weekday: c.day
+            })
+              .then((res) => toast(res.message))
+              .catch((e) => toast(String(e?.message || e || '无法唤起系统闹钟')))
+          }}
+          onEdit={
+            c.kind === 'lab'
+              ? undefined
+              : () => {
+                  setModal({
+                    kind: 'scheduleEdit',
+                    draft: {
+                      mode: isCustom ? 'edit-custom' : 'override-eams',
+                      customId: isCustom ? extractCustomId(c.no) : undefined,
+                      slotKey: isCustom ? undefined : c.id,
+                      name: c.name,
+                      teacher: c.teacher || '',
+                      room: c.room || '',
+                      day: c.day,
+                      start: c.start,
+                      end: c.end,
+                      weeks: c.weeks || '1-16'
+                    }
+                  })
+                }
+          }
           onClose={() => setModal(null)}
           onConflict={() => setModal({ kind: 'conflict', id: c.id })}
         />
+      )
+    }
+    if (modal.kind === 'scheduleEdit') {
+      const { draft } = modal
+      return (
+        <ScheduleEditModal
+          draft={draft}
+          currentWeek={week}
+          onClose={() => setModal(null)}
+          onSave={(next) => {
+            if (next.mode === 'create' || next.mode === 'edit-custom') {
+              setScheduleEdits((prev) =>
+                upsertCustomScheduleItem(prev, {
+                  id: next.customId,
+                  name: next.name,
+                  teacher: next.teacher,
+                  room: next.room,
+                  day: next.day,
+                  start: next.start,
+                  end: next.end,
+                  weeks: next.weeks
+                })
+              )
+              toast(next.mode === 'create' ? `已添加日程「${next.name}」` : `已更新日程「${next.name}」`)
+            } else if (next.slotKey) {
+              setScheduleEdits((prev) =>
+                setScheduleSlotOverride(prev, next.slotKey!, {
+                  name: next.name,
+                  teacher: next.teacher,
+                  room: next.room,
+                  day: next.day,
+                  start: next.start,
+                  end: next.end,
+                  weeks: next.weeks
+                })
+              )
+              toast(`已自定义调整「${next.name}」，同步教务不会覆盖`)
+            }
+            setModal(null)
+          }}
+          onDeleteOrHide={
+            draft.mode === 'create'
+              ? undefined
+              : () => {
+                  if (draft.mode === 'edit-custom' && draft.customId) {
+                    setScheduleEdits((prev) => removeCustomScheduleItem(prev, draft.customId!))
+                    toast(`已删除自定义日程「${draft.name}」`)
+                  } else if (draft.slotKey) {
+                    setScheduleEdits((prev) => hideScheduleSlot(prev, draft.slotKey!))
+                    toast(`已隐藏「${draft.name}」，可随时在课表顶部还原`)
+                  }
+                  setModal(null)
+                }
+          }
+        />
+      )
+    }
+    if (modal.kind === 'calendarSync') {
+      const buildAllEvents = () =>
+        buildCalendarEvents({
+          table: effectiveTable,
+          anchor,
+          fromWeek: 1,
+          toWeek: 20,
+          exams: examList,
+          todos: (chaoxingDash?.works || [])
+            .filter((w) => w.uncommitted && !isChaoxingWorkExpired(w))
+            .map((w) => ({
+              id: w.workId || w.title,
+              title: w.title,
+              course: w.course,
+              state: w.status || '待提交',
+              leftTime: w.leftTime
+            })),
+          reminderMinutes: pushPrefs.courseLeadMinutes || 15
+        })
+      const nativeCal = isNativeCalendarSyncSupported()
+      return (
+        <Modal title="同步系统日历与导出" onClose={() => setModal(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <p className="small muted" style={{ margin: 0, lineHeight: 1.6 }}>
+              将本学期课表（含你的自定义调整与个人日程）、考试安排与学习通未过期截止待办一键同步到手机日历。
+              {nativeCal ? '直写模式会在手机日历中创建独立「科小喵课表与待办」分组，重复同步会自动覆盖更新、不产生重复日程。' : ''}
+            </p>
+            {nativeCal ? (
+              <button
+                type="button"
+                className="btn primary"
+                style={{ width: '100%' }}
+                onClick={() => {
+                  const events = buildAllEvents()
+                  void syncEventsToSystemCalendar(events)
+                    .then((res) => {
+                      toast(res.message)
+                      if (res.ok) setModal(null)
+                    })
+                    .catch((e) => toast(String(e?.message || e || '同步系统日历失败')))
+                }}
+              >
+                <Icon name="calendar" /> 一键同步到手机系统日历
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="softbtn"
+              style={{ width: '100%' }}
+              onClick={() => {
+                const events = buildAllEvents()
+                void exportEventsAsIcs(events)
+                  .then((res) => {
+                    toast(res.message)
+                    if (res.ok) setModal(null)
+                  })
+                  .catch((e) => toast(String(e?.message || e || '导出 .ics 失败')))
+              }}
+            >
+              <Icon name="download" /> 导出标准 .ics 日历文件（全平台通用）
+            </button>
+            {nativeCal ? (
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ width: '100%', color: '#ef4444' }}
+                onClick={() => {
+                  void clearSystemCalendar()
+                    .then((res) => toast(res.message))
+                    .catch((e) => toast(String(e?.message || e || '清理失败')))
+                }}
+              >
+                <Icon name="trash" /> 清理系统日历中的科小喵日程
+              </button>
+            ) : null}
+          </div>
+        </Modal>
       )
     }
     if (modal.kind === 'conflict') {
@@ -2575,6 +2837,20 @@ export default function App() {
   ))
 
   const body = (() => {
+    if (sub === 'food')
+      return (
+        <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载美食清单…</div>}>
+          <FoodPickerPage
+            onBack={() => setSub(null)}
+            onLocateBuilding={(building) => {
+              setSub(null)
+              setMapFocusRoom(building)
+              go('home')
+            }}
+            onToast={toast}
+          />
+        </Suspense>
+      )
     if (sub === 'mentors')
       return (
         <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载导师库…</div>}>
@@ -2725,6 +3001,27 @@ export default function App() {
           }}
           onDay={setDay}
           onCourse={(id) => setModal({ kind: 'course', id })}
+          editCount={scheduleEditCount}
+          onAddCustom={() =>
+            setModal({
+              kind: 'scheduleEdit',
+              draft: {
+                mode: 'create',
+                name: '',
+                teacher: '',
+                room: '',
+                day,
+                start: 1,
+                end: 2,
+                weeks: `${week}`
+              }
+            })
+          }
+          onResetEdits={() => {
+            setScheduleEdits(clearScheduleEdits())
+            toast('已还原为教务原始课表')
+          }}
+          onOpenCalendarSync={() => setModal({ kind: 'calendarSync' })}
           onConflict={() => setModal({ kind: 'conflict' })}
           loggedIn={!!status?.loggedIn}
           hasTable={hasTable}
@@ -2804,6 +3101,7 @@ export default function App() {
             go('resources')
           }}
           onOpenMentors={() => setSub('mentors')}
+          onOpenFood={() => setSub('food')}
           onOpenChargers={() => {
             setSub(null)
             setTab('chargers')
@@ -2980,7 +3278,11 @@ export default function App() {
     )
   })()
 
-  if (onboardingOpen) {
+  // 仅在首次冷启动引导的前几步不挂载首页，到达第 7/8 步或重播时提前预挂载底层首页，
+  // 从而让点击「→」展开进入首页时零挂载卡顿、首帧即 60fps 流畅撑开
+  const shouldPreMountShell = !onboardingOpen || onboardingReplay || onboardingStep >= 7 || homeReveal !== null
+
+  if (onboardingOpen && !shouldPreMountShell) {
     return (
       <>
         <Onboarding
@@ -2990,10 +3292,15 @@ export default function App() {
           onChangeTheme={setTheme}
           subscribedColleges={subscribedColleges}
           onChangeSubscribedColleges={(ids) => setSubscribedColleges(writeSubscribedColleges(ids))}
+          pushPrefs={pushPrefs}
+          onChangePushPrefs={(next) => {
+            void handleChangePushPrefs(next)
+          }}
           onStepChange={setOnboardingStep}
           onBindAccount={handleOnboardingBind}
           onStartDemo={handleOnboardingDemo}
           onSkip={handleOnboardingSkip}
+          onRevealComplete={handleOnboardingRevealComplete}
         />
         {toastMsg ? <div className="toast" role="status" aria-live="polite">{toastMsg}</div> : null}
       </>
@@ -3002,7 +3309,41 @@ export default function App() {
 
   return (
     <>
-      <div className="shell">
+      {onboardingOpen ? (
+        <Onboarding
+          step={onboardingStep}
+          replayMode={onboardingReplay}
+          revealingUnder={Boolean(homeReveal)}
+          theme={theme}
+          onChangeTheme={setTheme}
+          subscribedColleges={subscribedColleges}
+          onChangeSubscribedColleges={(ids) => setSubscribedColleges(writeSubscribedColleges(ids))}
+          pushPrefs={pushPrefs}
+          onChangePushPrefs={(next) => {
+            void handleChangePushPrefs(next)
+          }}
+          onStepChange={setOnboardingStep}
+          onBindAccount={handleOnboardingBind}
+          onStartDemo={handleOnboardingDemo}
+          onSkip={handleOnboardingSkip}
+          onRevealComplete={handleOnboardingRevealComplete}
+        />
+      ) : null}
+      <div
+        className={`shell${homeReveal ? ' is-capsule-revealing' : onboardingOpen ? ' is-premounted-behind' : ''}`}
+        aria-hidden={onboardingOpen && !homeReveal ? true : undefined}
+        style={
+          homeReveal
+            ? ({
+                '--rev-top': `${homeReveal.top}px`,
+                '--rev-right': `${homeReveal.right}px`,
+                '--rev-bottom': `${homeReveal.bottom}px`,
+                '--rev-left': `${homeReveal.left}px`,
+                '--rev-radius': `${homeReveal.radius}px`
+              } as React.CSSProperties)
+            : undefined
+        }
+      >
         <aside className="sidebar">
           <div className="brand">
             <div className="cat">

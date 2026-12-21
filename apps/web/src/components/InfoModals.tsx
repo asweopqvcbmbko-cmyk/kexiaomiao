@@ -29,6 +29,8 @@ export function CourseModal({
   week,
   conflictsOf,
   onLocateRoom,
+  onEdit,
+  onSetAlarm,
   onClose,
   onConflict
 }: {
@@ -36,6 +38,8 @@ export function CourseModal({
   week: number
   conflictsOf: Array<{ id: string; name: string }>
   onLocateRoom?: (room: string) => void
+  onEdit?: () => void
+  onSetAlarm?: () => void
   onClose: () => void
   onConflict: () => void
 }) {
@@ -112,6 +116,30 @@ export function CourseModal({
         >
           <Icon name="pin" /> 在 3D 校园地图中定位楼栋
         </button>
+      ) : null}
+      {onEdit || onSetAlarm ? (
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          {onSetAlarm ? (
+            <button
+              type="button"
+              className="softbtn"
+              style={{ flex: 1 }}
+              onClick={onSetAlarm}
+            >
+              <Icon name="alarm" /> 设为系统闹钟
+            </button>
+          ) : null}
+          {onEdit ? (
+            <button
+              type="button"
+              className="softbtn"
+              style={{ flex: 1 }}
+              onClick={onEdit}
+            >
+              <Icon name="edit" /> 编辑 / 调课
+            </button>
+          ) : null}
+        </div>
       ) : null}
       <button className="primary" onClick={onClose}>
         知道了

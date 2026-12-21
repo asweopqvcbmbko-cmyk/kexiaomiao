@@ -166,39 +166,16 @@ public final class CampusWidgetStore {
         return Math.abs(key.hashCode()) % CARD_DRAWABLES.length;
     }
 
-    /** 仅绘制磨砂玻璃/纯净卡片背景图（小尺寸低内存，渐变缩放无锯齿） */
-    public static Bitmap renderBackdropBitmap(Context ctx, int w, int h, float radius) {
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bmp);
-        boolean dark = isNightMode(ctx);
+    /** 使用原生 XML 资源（drawable / drawable-night）+ imageAlpha，确保手机切换深浅色时桌面 1 帧自动同步变色 */
+    private static void applyAdaptiveBackdrop(Context ctx, RemoteViews views) {
         String style = getStyle(ctx);
         int opacityPct = getOpacity(ctx);
         int alpha = Math.round(255f * (opacityPct / 100f));
-
-        RectF rect = new RectF(1.5f, 1.5f, w - 1.5f, h - 1.5f);
-        Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        if ("glass".equals(style)) {
-            int topColor = dark
-                    ? Color.argb(Math.min(255, alpha), 30, 38, 56)
-                    : Color.argb(Math.min(255, alpha), 252, 253, 255);
-            int botColor = dark
-                    ? Color.argb(Math.max(85, alpha - 24), 19, 25, 39)
-                    : Color.argb(Math.max(95, alpha - 20), 238, 243, 252);
-            bgPaint.setShader(new LinearGradient(0f, 0f, 0f, h, topColor, botColor, Shader.TileMode.CLAMP));
-        } else {
-            int solid = dark
-                    ? Color.argb(alpha, 24, 30, 44)
-                    : Color.argb(alpha, 255, 255, 255);
-            bgPaint.setColor(solid);
-        }
-        c.drawRoundRect(rect, radius, radius, bgPaint);
-
-        Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
-        border.setStyle(Paint.Style.STROKE);
-        border.setStrokeWidth(1.6f);
-        border.setColor(dark ? Color.argb(58, 255, 255, 255) : Color.argb(150, 255, 255, 255));
-        c.drawRoundRect(new RectF(2f, 2f, w - 2f, h - 2f), radius - 0.5f, radius - 0.5f, border);
-        return bmp;
+        views.setImageViewResource(
+                R.id.widget_bg_image,
+                "card".equals(style) ? R.drawable.widget_bg_card : R.drawable.widget_bg_glass
+        );
+        views.setInt(R.id.widget_bg_image, "setImageAlpha", alpha);
     }
 
     private static final class CourseItem {
@@ -240,15 +217,10 @@ public final class CampusWidgetStore {
         return out;
     }
 
-    /** 构建 4x2 今日课表原生 RemoteViews */
+    /** 构建 4x2 今日课表原生 RemoteViews（全量 @color / drawable-night 自动跟随系统深浅色） */
     public static RemoteViews buildTodayRemoteViews(Context ctx, int reqCode) {
         RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.widget_today_schedule);
-        boolean dark = isNightMode(ctx);
-        int primaryText = dark ? 0xFFF3F6FC : 0xFF1A2233;
-        int secondaryText = dark ? 0xFFA2AEC4 : 0xFF64748B;
-        int accent = dark ? 0xFF8E97FF : 0xFF5560F5;
-
-        views.setImageViewBitmap(R.id.widget_bg_image, renderBackdropBitmap(ctx, 360, 180, 22f));
+        applyAdaptiveBackdrop(ctx, views);
         views.setOnClickPendingIntent(R.id.widget_root, createLaunchIntent(ctx, "schedule", reqCode));
 
         JSONObject snap = readSnapshot(ctx);
@@ -262,10 +234,7 @@ public final class CampusWidgetStore {
         Collections.sort(todayList, Comparator.comparingInt(a -> a.startPeriod));
 
         views.setTextViewText(R.id.today_title, "今日课表 · " + WEEKDAY_CN[today]);
-        views.setTextColor(R.id.today_title, primaryText);
         views.setTextViewText(R.id.today_meta, currentWeek > 0 ? ("第 " + currentWeek + " 周 · " + todayList.size() + " 节") : "科小喵");
-        views.setTextColor(R.id.today_meta, accent);
-        views.setInt(R.id.today_divider, "setBackgroundColor", dark ? 0x22FFFFFF : 0x160F172A);
 
         views.removeAllViews(R.id.today_courses_container);
         if (todayList.isEmpty()) {
@@ -273,9 +242,7 @@ public final class CampusWidgetStore {
             views.setViewVisibility(R.id.today_courses_container, View.GONE);
             views.setViewVisibility(R.id.today_more_hint, View.GONE);
             views.setTextViewText(R.id.today_empty_title, all.isEmpty() ? "打开科小喵同步课表" : "今日无课 · 好好休息");
-            views.setTextColor(R.id.today_empty_title, primaryText);
             views.setTextViewText(R.id.today_empty_sub, all.isEmpty() ? "登录后桌面小组件会自动刷新本周课程" : "点击卡片查看整周课表与待办");
-            views.setTextColor(R.id.today_empty_sub, secondaryText);
             return views;
         }
 
@@ -290,23 +257,19 @@ public final class CampusWidgetStore {
             row.setInt(R.id.course_row_card, "setBackgroundResource", CARD_DRAWABLES[idx]);
             row.setInt(R.id.course_row_bar, "setBackgroundResource", BAR_DRAWABLES[idx]);
             row.setTextViewText(R.id.course_row_name, item.name);
-            row.setTextColor(R.id.course_row_name, primaryText);
             String timeLabel = item.timeText.isEmpty()
                     ? (item.startPeriod + "-" + item.endPeriod + "节")
                     : item.timeText;
             row.setTextViewText(R.id.course_row_time, timeLabel);
-            row.setTextColor(R.id.course_row_time, dark ? DARK_ACCENT[idx] : LIGHT_ACCENT[idx]);
             row.setTextViewText(R.id.course_row_room, item.room.isEmpty()
                     ? ("第 " + item.startPeriod + "-" + item.endPeriod + " 节")
                     : item.room);
-            row.setTextColor(R.id.course_row_room, secondaryText);
             views.addView(R.id.today_courses_container, row);
         }
 
         if (todayList.size() > maxRows) {
             views.setViewVisibility(R.id.today_more_hint, View.VISIBLE);
             views.setTextViewText(R.id.today_more_hint, "还有 " + (todayList.size() - maxRows) + " 节课，点此查看全部");
-            views.setTextColor(R.id.today_more_hint, secondaryText);
         } else {
             views.setViewVisibility(R.id.today_more_hint, View.GONE);
         }
@@ -316,11 +279,7 @@ public final class CampusWidgetStore {
     /** 构建 4x4 整周课表原生 RemoteViews（5 大节 × 5/7 列原生矢量网格） */
     public static RemoteViews buildWeekRemoteViews(Context ctx, int reqCode) {
         RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.widget_week_schedule);
-        boolean dark = isNightMode(ctx);
-        int primaryText = dark ? 0xFFF3F6FC : 0xFF1A2233;
-        int secondaryText = dark ? 0xFF94A3B8 : 0xFF64748B;
-
-        views.setImageViewBitmap(R.id.widget_bg_image, renderBackdropBitmap(ctx, 320, 320, 22f));
+        applyAdaptiveBackdrop(ctx, views);
         views.setOnClickPendingIntent(R.id.widget_root, createLaunchIntent(ctx, "schedule", reqCode));
 
         JSONObject snap = readSnapshot(ctx);
@@ -338,13 +297,7 @@ public final class CampusWidgetStore {
         int dayCols = (getShowWeekend(ctx) || hasWeekendCourse) ? 7 : 5;
 
         views.setTextViewText(R.id.week_title, currentWeek > 0 ? ("第 " + currentWeek + " 周课表") : "本周课表");
-        views.setTextColor(R.id.week_title, primaryText);
         views.setTextViewText(R.id.week_meta, WEEKDAY_CN[today] + " · " + courses.size() + " 门");
-        views.setTextColor(R.id.week_meta, secondaryText);
-
-        for (int slotId : WEEK_SLOT_IDS) {
-            views.setTextColor(slotId, secondaryText);
-        }
 
         // 星期表头
         views.removeAllViews(R.id.week_days_header);
@@ -356,7 +309,6 @@ public final class CampusWidgetStore {
                 dayCell.setTextColor(R.id.week_day_text, Color.WHITE);
             } else {
                 dayCell.setInt(R.id.week_day_text, "setBackgroundResource", 0);
-                dayCell.setTextColor(R.id.week_day_text, secondaryText);
             }
             views.addView(R.id.week_days_header, dayCell);
         }
@@ -385,11 +337,9 @@ public final class CampusWidgetStore {
                     int idx = colorIndex(item.name);
                     cell.setInt(R.id.week_cell_box, "setBackgroundResource", CARD_DRAWABLES[idx]);
                     cell.setTextViewText(R.id.week_cell_name, item.name);
-                    cell.setTextColor(R.id.week_cell_name, primaryText);
                     if (!item.room.isEmpty()) {
                         cell.setViewVisibility(R.id.week_cell_room, View.VISIBLE);
                         cell.setTextViewText(R.id.week_cell_room, item.room);
-                        cell.setTextColor(R.id.week_cell_room, dark ? DARK_ACCENT[idx] : LIGHT_ACCENT[idx]);
                     } else {
                         cell.setViewVisibility(R.id.week_cell_room, View.GONE);
                     }
@@ -408,11 +358,7 @@ public final class CampusWidgetStore {
     /** 构建 2x2 校园状态小卡原生 RemoteViews */
     public static RemoteViews buildStatusRemoteViews(Context ctx, int reqCode) {
         RemoteViews views = new RemoteViews(ctx.getPackageName(), R.layout.widget_campus_status);
-        boolean dark = isNightMode(ctx);
-        int primaryText = dark ? 0xFFF3F6FC : 0xFF1A2233;
-        int secondaryText = dark ? 0xFF9AA7BD : 0xFF64748B;
-
-        views.setImageViewBitmap(R.id.widget_bg_image, renderBackdropBitmap(ctx, 220, 220, 22f));
+        applyAdaptiveBackdrop(ctx, views);
         views.setOnClickPendingIntent(R.id.widget_root, createLaunchIntent(ctx, "home", reqCode));
 
         JSONObject snap = readSnapshot(ctx);
@@ -421,9 +367,6 @@ public final class CampusWidgetStore {
         String dormBalance = snap.optString("dormBalance", "").trim();
         String dormRoom = snap.optString("dormRoom", "").trim();
 
-        views.setTextColor(R.id.status_title, primaryText);
-        views.setTextColor(R.id.status_brand, dark ? 0xFF8E97FF : 0xFF5560F5);
-
         String examSub = "近期暂无考试";
         String examBadge = "安心";
         if (exam != null && !exam.optString("name", "").trim().isEmpty()) {
@@ -431,27 +374,18 @@ public final class CampusWidgetStore {
             int days = exam.optInt("daysLeft", -1);
             examBadge = days >= 0 ? (days == 0 ? "今天" : days + "天") : "待考";
         }
-        views.setTextColor(R.id.status_exam_label, primaryText);
         views.setTextViewText(R.id.status_exam_badge, examBadge);
-        views.setTextColor(R.id.status_exam_badge, dark ? 0xFFFF82AB : 0xFFE14B68);
         views.setTextViewText(R.id.status_exam_sub, examSub);
-        views.setTextColor(R.id.status_exam_sub, secondaryText);
 
         String todoSub = todoCount < 0 ? "打开同步学习通" : (todoCount == 0 ? "全部已完成" : "有未完成作业/考试");
         String todoBadge = todoCount < 0 ? "未同步" : (todoCount + " 项");
-        views.setTextColor(R.id.status_todo_label, primaryText);
         views.setTextViewText(R.id.status_todo_badge, todoBadge);
-        views.setTextColor(R.id.status_todo_badge, dark ? 0xFF8E97FF : 0xFF5560F5);
         views.setTextViewText(R.id.status_todo_sub, todoSub);
-        views.setTextColor(R.id.status_todo_sub, secondaryText);
 
         String elecSub = dormRoom.isEmpty() ? "在我的页绑定寝室" : dormRoom;
         String elecBadge = dormBalance.isEmpty() ? "未查询" : dormBalance;
-        views.setTextColor(R.id.status_elec_label, primaryText);
         views.setTextViewText(R.id.status_elec_badge, elecBadge);
-        views.setTextColor(R.id.status_elec_badge, dark ? 0xFF5AD4AA : 0xFF1E9B72);
         views.setTextViewText(R.id.status_elec_sub, elecSub);
-        views.setTextColor(R.id.status_elec_sub, secondaryText);
 
         return views;
     }

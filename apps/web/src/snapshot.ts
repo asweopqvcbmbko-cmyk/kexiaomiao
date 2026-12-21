@@ -9,7 +9,7 @@ import type { DormElectricityResult, DormRoom } from './types/dorm-electricity'
 export type AppTab = 'home' | 'dashboard' | 'resources' | 'chargers' | 'profile'
 export type CardKey = 'focus' | 'exam' | 'notices' | 'aircon' | 'dorm' | 'chargers' | 'card'
 
-export const ONBOARDING_VERSION_KEY = 'haust:onboarding_v3'
+export const ONBOARDING_VERSION_KEY = 'haust:onboarding_v4'
 export const DEMO_MODE_KEY = 'haust:demo_mode'
 export const DEMO_TIP_KEY = 'haust:demo_tip_v1'
 export const UI_STATE_KEY = 'haust:ui_state_v1'

@@ -12,6 +12,6 @@
         android:layout_height="20dp"
         android:gravity="center"
         android:maxLines="1"
-        android:textColor="#64748B"
+        android:textColor="@color/widget_text_secondary"
         android:textSize="10.5sp" />
 </FrameLayout>

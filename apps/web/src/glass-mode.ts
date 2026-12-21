@@ -15,6 +15,12 @@ export function readGlassMode(): GlassMode {
   }
 }
 
+try {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.glassMode = readGlassMode()
+  }
+} catch {}
+
 export function applyGlassMode(mode: GlassMode) {
   try {
     localStorage.setItem(GLASS_MODE_KEY, mode)

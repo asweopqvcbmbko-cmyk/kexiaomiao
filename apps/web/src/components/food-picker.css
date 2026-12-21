@@ -1,0 +1,745 @@
+/* ===== 今天吃什么 · 幸运美食转盘 + 礼花揭晓卡片 ===== */
+.food-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--safe-top, 0px) - 24px);
+  padding-bottom: calc(20px + var(--safe-bottom, 0px));
+}
+
+.food-page .ag-header {
+  position: relative;
+  top: 0;
+  flex: 0 0 auto;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  background: transparent;
+}
+.food-page .ag-header::before {
+  display: none;
+}
+
+/* 一级 5 等分全屏分段条（零横向滚动、绝不裁切） */
+.food-primary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--ik-chip);
+  margin-bottom: 10px;
+}
+
+.food-primary-tab {
+  height: 34px;
+  padding: 0 4px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ik-slate);
+  font-size: 12px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
+.food-primary-tab:active {
+  transform: scale(0.95);
+}
+.food-primary-tab.is-on {
+  background: var(--ik-card);
+  color: var(--ik-iris);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.food-fav-dot {
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.14);
+  color: #e11d48;
+}
+
+/* 二级自动换行紧凑子分类（无需横向盲滑） */
+.food-sub-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.food-chip {
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ik-card);
+  color: var(--ik-slate);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+.food-chip:active {
+  transform: scale(0.95);
+}
+.food-chip.is-on {
+  background: var(--ik-iris);
+  color: #ffffff;
+  border-color: var(--ik-iris);
+  box-shadow: 0 3px 10px rgba(85, 72, 217, 0.24);
+}
+
+.food-mild-toggle {
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ik-card);
+  color: var(--ik-slate);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: auto;
+  transition: all 0.18s ease;
+}
+.food-mild-toggle.is-on {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.48);
+  color: #059669;
+}
+[data-theme='dark'] .food-mild-toggle.is-on {
+  color: #34d399;
+}
+
+/* ===== 幸运美食转盘舞台 ===== */
+.food-wheel-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 14px 18px;
+  border-radius: 26px;
+  background: var(--ik-card);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.07);
+  position: relative;
+  overflow: hidden;
+}
+[data-theme='dark'] .food-wheel-stage {
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.35);
+}
+
+.food-wheel-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.food-wheel-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.food-wheel-scope b {
+  font-size: 15px;
+  color: var(--ik-ink);
+}
+.food-wheel-scope small {
+  font-size: 11.5px;
+  color: var(--ik-grey);
+}
+
+.food-wheel-shell {
+  position: relative;
+  width: min(306px, 82vw);
+  height: min(306px, 82vw);
+  display: grid;
+  place-items: center;
+  margin: 4px 0 2px;
+}
+
+/* 顶部立体指针 */
+.food-wheel-pointer {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: 30px;
+  height: 36px;
+  filter: drop-shadow(0 4px 8px rgba(85, 72, 217, 0.36));
+  transition: transform 0.1s ease;
+}
+.food-wheel-pointer.is-tick {
+  transform: translateX(-50%) rotate(-12deg);
+}
+
+/* 外圈发光灯环 */
+.food-wheel-rim {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  padding: 12px;
+  background: linear-gradient(145deg, #6366f1 0%, #8b5cf6 52%, #ec4899 100%);
+  box-shadow:
+    0 14px 30px rgba(85, 72, 217, 0.24),
+    inset 0 2px 4px rgba(255, 255, 255, 0.45);
+}
+[data-theme='dark'] .food-wheel-rim {
+  background: linear-gradient(145deg, #4338ca 0%, #6d28d9 52%, #be185d 100%);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55);
+}
+
+.food-wheel-lights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.food-wheel-bulb {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fef08a;
+  box-shadow: 0 0 6px rgba(254, 240, 138, 0.9);
+  transform: translate(-50%, -50%);
+  opacity: 0.72;
+}
+.food-wheel-rim.is-spinning .food-wheel-bulb:nth-child(odd) {
+  animation: foodBulbBlink 0.36s infinite alternate;
+}
+.food-wheel-rim.is-spinning .food-wheel-bulb:nth-child(even) {
+  animation: foodBulbBlink 0.36s 0.18s infinite alternate;
+}
+@keyframes foodBulbBlink {
+  from { opacity: 0.35; transform: translate(-50%, -50%) scale(0.8); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+}
+
+.food-wheel-rotor {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.8);
+  will-change: transform;
+}
+
+.food-wheel-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 中心「开吃」圆形主按钮 */
+.food-wheel-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 4px solid #ffffff;
+  background: linear-gradient(145deg, #524fd0 0%, #6366f1 55%, #ec4899 100%);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-shadow: 0 8px 20px rgba(85, 72, 217, 0.42), inset 0 2px 4px rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+.food-wheel-hub:active {
+  transform: translate(-50%, -50%) scale(0.92);
+}
+.food-wheel-hub small {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+/* 转盘下方当前盘面候选快览（充实不空荡） */
+.food-wheel-footer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.food-wheel-preview-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.food-wheel-preview-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ik-chip);
+  color: var(--ik-slate);
+  border: 0;
+  cursor: pointer;
+}
+.food-wheel-preview-pill.is-hit {
+  background: var(--ik-iris-tint);
+  color: var(--ik-iris);
+}
+
+.food-wheel-actions {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+.food-spin-cta {
+  flex: 1;
+  height: 46px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(135deg, #524fd0 0%, #5548d9 52%, #675ce4 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: 0 8px 20px rgba(85, 72, 217, 0.28);
+  cursor: pointer;
+}
+.food-spin-cta:disabled {
+  opacity: 0.65;
+}
+.food-spin-cta svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* 礼花彩带层 */
+.food-confetti-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 120;
+  overflow: hidden;
+}
+.food-confetti-piece {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  width: 9px;
+  height: 14px;
+  border-radius: 3px;
+  animation: foodConfettiFly 1.05s cubic-bezier(0.15, 0.8, 0.3, 1) forwards;
+}
+@keyframes foodConfettiFly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(0deg) scale(0.7);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) rotate(var(--rot)) scale(1);
+  }
+}
+
+/* ===== 揭晓结果详情卡片（修复标题绝不竖排） ===== */
+.food-reveal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.food-card-hero {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #fde68a 0%, #fca5a5 52%, #c4b5fd 100%);
+}
+[data-theme='dark'] .food-card-hero {
+  background: linear-gradient(135deg, #422006 0%, #4c1d24 52%, #2e1065 100%);
+}
+.food-card-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.food-card-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: rgba(15, 23, 42, 0.82);
+}
+[data-theme='dark'] .food-card-placeholder {
+  color: rgba(248, 250, 252, 0.9);
+}
+.food-card-placeholder .food-emoji {
+  font-size: 46px;
+  line-height: 1;
+}
+.food-card-hero-top {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.food-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.58);
+}
+.food-hero-actions {
+  display: flex;
+  gap: 6px;
+}
+.food-hero-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.52);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.food-hero-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.food-hero-btn.is-fav {
+  background: rgba(244, 63, 94, 0.92);
+}
+.food-photo-dots {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  display: flex;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.52);
+}
+.food-photo-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.45);
+}
+.food-photo-dot.is-on {
+  width: 16px;
+  background: #fff;
+}
+
+/* 标题独占整行，彻底杜绝被长价格挤成竖排 */
+.food-card-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.32;
+  color: var(--ik-ink);
+  word-break: break-word;
+}
+
+.food-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.food-price-tag {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+  max-width: 100%;
+  word-break: break-word;
+}
+[data-theme='dark'] .food-price-tag {
+  color: #fbbf24;
+}
+.food-meta-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--ik-chip);
+  color: var(--ik-slate);
+  max-width: 100%;
+  word-break: break-word;
+}
+.food-contributor-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ik-iris-tint);
+  color: var(--ik-iris);
+}
+
+.food-map-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(85, 72, 217, 0.25);
+  background: var(--ik-iris-tint);
+  color: var(--ik-iris);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.food-map-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.food-menu-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.food-menu-chip {
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(85, 72, 217, 0.08);
+  color: var(--ik-ink);
+  border: 1px solid rgba(85, 72, 217, 0.15);
+}
+
+.food-recommend {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ik-body);
+  white-space: pre-line;
+}
+
+.food-reviews {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.food-review-item {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ik-slate);
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--ik-chip);
+}
+
+/* 榜单与收藏夹列表 */
+.food-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.food-search-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--ik-card);
+  color: var(--ik-ink);
+  font-size: 13.5px;
+  outline: none;
+}
+.food-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--ik-card);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.food-list-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex: 0 0 auto;
+  background: var(--ik-chip);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+}
+.food-list-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.food-list-copy b {
+  font-size: 14.5px;
+  color: var(--ik-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.food-list-copy small {
+  font-size: 12px;
+  color: var(--ik-slate);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.food-list-right {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.food-mini-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ik-chip);
+  color: var(--ik-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 投稿/添加表单 */
+.food-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.food-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ik-slate);
+}
+.food-form input,
+.food-form select,
+.food-form textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--ik-ground);
+  color: var(--ik-ink);
+  font-size: 14px;
+  font-family: inherit;
+}
+.food-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.food-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--ik-chip);
+}
+.food-mode-switch button {
+  height: 34px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ik-slate);
+  text-align: center;
+}
+.food-mode-switch button.is-on {
+  background: var(--ik-card);
+  color: var(--ik-iris);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+.food-avatar-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.food-avatar-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--ik-ground);
+  font-size: 18px;
+  display: grid;
+  place-items: center;
+}
+.food-avatar-btn.is-on {
+  border-color: var(--ik-iris);
+  background: var(--ik-iris-tint);
+}
+.food-photo-upload {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  background: var(--ik-ground);
+  cursor: pointer;
+}
+.food-photo-preview {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}

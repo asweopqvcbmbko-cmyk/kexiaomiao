@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node tests/offline-unit-test.mjs && node tests/charge-backend-test.mjs && node tests/charge-stage2-test.mjs && node tests/charge-track-test.mjs && node --test --experimental-strip-types tests/exam-resource-match.test.ts tests/exam-push-resource.test.ts tests/ugc-worker-logic.test.ts"
+    "test": "node tests/offline-unit-test.mjs && node tests/charge-backend-test.mjs && node tests/charge-stage2-test.mjs && node tests/charge-track-test.mjs && node --test --experimental-strip-types tests/exam-resource-match.test.ts tests/exam-push-resource.test.ts tests/ugc-worker-logic.test.ts tests/schedule-edits.test.ts tests/calendar-export.test.ts"
   },
   "dependencies": {
     "@capacitor/core": "8.6.0",

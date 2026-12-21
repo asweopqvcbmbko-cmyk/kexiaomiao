@@ -78,9 +78,14 @@
   --spring: var(--ik-spring);
   --press: var(--ik-press);
   --bg: var(--ik-ground);
+  --bg-soft: var(--ik-chip);
   --card: var(--ik-card);
+  --surface: var(--ik-card);
   --raised: var(--ik-chip);
   --text: var(--ik-ink);
+  --ink: var(--ik-ink);
+  --ink-2: var(--ik-slate);
+  --ink-3: var(--ik-grey);
   --muted: var(--ik-grey);
   --line: var(--ik-hairline);
   --brand: var(--ik-iris);
@@ -151,9 +156,14 @@
   --ik-shadow-sheet: 0 -8px 36px rgba(0, 0, 0, 0.5);
 
   --bg: var(--ik-ground);
+  --bg-soft: var(--ik-chip);
   --card: var(--ik-card);
+  --surface: var(--ik-card);
   --raised: var(--ik-chip);
   --text: var(--ik-ink);
+  --ink: var(--ik-ink);
+  --ink-2: var(--ik-slate);
+  --ink-3: var(--ik-grey);
   --muted: var(--ik-grey);
   --line: var(--ik-hairline);
   --brand: var(--ik-iris);
