@@ -308,7 +308,7 @@ public final class DailyNoticeDigestController {
                 String id = col.optString("id", "").trim();
                 String name = col.optString("shortName", "学院通知").trim();
                 String listUrl = col.optString("listUrl", "").trim();
-                if (id.isEmpty() || !listUrl.startsWith("https://")) continue;
+                if (id.isEmpty() || !isTrustedHaustHttpsUrl(listUrl)) continue;
                 String html = httpGet(listUrl, "", listUrl);
                 if (html == null || html.isEmpty()) continue;
                 Matcher m = COLLEGE_LINK_RE.matcher(html);
@@ -346,34 +346,61 @@ public final class DailyNoticeDigestController {
         } catch (Exception ignored) {}
     }
 
-    private static String httpGet(String urlStr, String cookie, String referer) {
-        HttpURLConnection conn = null;
+    private static boolean isTrustedHaustHttpsUrl(String urlStr) {
+        if (urlStr == null || urlStr.isEmpty()) return false;
         try {
-            conn = (HttpURLConnection) new URL(urlStr).openConnection();
-            conn.setRequestMethod("GET");
-            conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(6_000);
-            conn.setReadTimeout(7_000);
-            conn.setRequestProperty("User-Agent", UA);
-            if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
-            if (referer != null && !referer.isEmpty()) conn.setRequestProperty("Referer", referer);
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) return null;
-            try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buf = new byte[4096];
-                int n;
-                int total = 0;
-                while ((n = in.read(buf)) != -1 && total < 512 * 1024) {
-                    out.write(buf, 0, n);
-                    total += n;
-                }
-                return out.toString(StandardCharsets.UTF_8.name());
-            }
+            URL parsed = new URL(urlStr);
+            if (!"https".equalsIgnoreCase(parsed.getProtocol())) return false;
+            String host = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
+            return "haust.edu.cn".equals(host) || host.endsWith(".haust.edu.cn");
         } catch (Exception ignored) {
-            return null;
-        } finally {
-            if (conn != null) conn.disconnect();
+            return false;
         }
+    }
+
+    private static String httpGet(String urlStr, String cookie, String referer) {
+        String currentUrl = urlStr;
+        for (int hops = 0; hops < 4; hops++) {
+            if (!isTrustedHaustHttpsUrl(currentUrl)) return null;
+            HttpURLConnection conn = null;
+            try {
+                URL target = new URL(currentUrl);
+                conn = (HttpURLConnection) target.openConnection();
+                conn.setRequestMethod("GET");
+                // 禁止自动跟随跨站重定向，防止向非校内域名泄露 Cookie
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(6_000);
+                conn.setReadTimeout(7_000);
+                conn.setRequestProperty("User-Agent", UA);
+                if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
+                if (referer != null && !referer.isEmpty()) conn.setRequestProperty("Referer", referer);
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.trim().isEmpty()) return null;
+                    URL resolved = new URL(target, loc.trim());
+                    currentUrl = resolved.toString();
+                    if (!isTrustedHaustHttpsUrl(currentUrl)) return null;
+                    continue;
+                }
+                if (code < 200 || code >= 300) return null;
+                try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    int total = 0;
+                    while ((n = in.read(buf)) != -1 && total < 512 * 1024) {
+                        out.write(buf, 0, n);
+                        total += n;
+                    }
+                    return out.toString(StandardCharsets.UTF_8.name());
+                }
+            } catch (Exception ignored) {
+                return null;
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return null;
     }
 
     private static String stripHtml(String raw) {

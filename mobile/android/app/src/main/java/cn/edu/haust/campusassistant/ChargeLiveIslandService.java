@@ -29,6 +29,8 @@ public class ChargeLiveIslandService extends Service {
     private final ExecutorService syncExecutor = Executors.newSingleThreadExecutor();
     private final Runnable tickRunnable = () -> refreshTick(false);
     private volatile boolean syncing = false;
+    private volatile boolean destroyed = false;
+    private boolean promotedToForeground = false;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -39,19 +41,48 @@ public class ChargeLiveIslandService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START_OR_UPDATE;
         if (ACTION_STOP.equals(action)) {
+            ensureMinimalForegroundBeforeStop();
             stopAndClear();
             return START_NOT_STICKY;
         }
         boolean forceSync = ACTION_REFRESH.equals(action);
         refreshTick(forceSync);
-        return START_STICKY;
+        return START_NOT_STICKY;
+    }
+
+    private void ensureMinimalForegroundBeforeStop() {
+        if (promotedToForeground) return;
+        try {
+            ChargeLiveIslandController.ensureChannel(this);
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, ChargeLiveIslandController.CHANNEL_LIVE_ISLAND)
+                    : new Notification.Builder(this);
+            Notification placeholder = b.setSmallIcon(R.drawable.ic_stat_kexiaomiao)
+                    .setContentTitle("充电实况")
+                    .setContentText("正在结束实况")
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .build();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                        ChargeLiveIslandController.LIVE_NOTIFICATION_ID,
+                        placeholder,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                );
+            } else {
+                startForeground(ChargeLiveIslandController.LIVE_NOTIFICATION_ID, placeholder);
+            }
+            promotedToForeground = true;
+        } catch (Exception ignored) {}
     }
 
     private void refreshTick(boolean forceBackendSync) {
+        if (destroyed) return;
         handler.removeCallbacks(tickRunnable);
         long now = System.currentTimeMillis();
         ChargeLiveIslandController.LiveTarget target = ChargeLiveIslandController.loadTarget(this);
         if (target == null || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            ensureMinimalForegroundBeforeStop();
             stopAndClear();
             return;
         }
@@ -67,6 +98,7 @@ public class ChargeLiveIslandService extends Service {
             } else {
                 startForeground(ChargeLiveIslandController.LIVE_NOTIFICATION_ID, notification);
             }
+            promotedToForeground = true;
         } catch (Exception e) {
             stopAndClear();
             return;
@@ -84,12 +116,18 @@ public class ChargeLiveIslandService extends Service {
                     syncing = false;
                 }
                 final boolean stay = keepRunning;
+                if (destroyed) return;
                 handler.post(() -> {
+                    if (destroyed) return;
                     if (!stay) {
                         stopAndClear();
                     } else {
                         ChargeLiveIslandController.LiveTarget updated = ChargeLiveIslandController.loadTarget(this);
-                        if (updated != null && NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                        if (updated == null) {
+                            stopAndClear();
+                            return;
+                        }
+                        if (NotificationManagerCompat.from(this).areNotificationsEnabled()) {
                             Notification next = ChargeLiveIslandController.buildLiveNotification(
                                     this, updated, System.currentTimeMillis()
                             );
@@ -109,7 +147,7 @@ public class ChargeLiveIslandService extends Service {
     }
 
     private void stopAndClear() {
-        handler.removeCallbacks(tickRunnable);
+        handler.removeCallbacksAndMessages(null);
         try {
             stopForeground(STOP_FOREGROUND_REMOVE);
         } catch (Exception ignored) {}
@@ -121,7 +159,8 @@ public class ChargeLiveIslandService extends Service {
 
     @Override
     public void onDestroy() {
-        handler.removeCallbacks(tickRunnable);
+        destroyed = true;
+        handler.removeCallbacksAndMessages(null);
         syncExecutor.shutdownNow();
         super.onDestroy();
     }

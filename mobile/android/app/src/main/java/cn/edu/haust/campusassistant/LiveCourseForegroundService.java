@@ -20,6 +20,7 @@ public class LiveCourseForegroundService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tickRunnable = this::refreshTick;
+    private boolean promotedToForeground = false;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -30,11 +31,38 @@ public class LiveCourseForegroundService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START_OR_UPDATE;
         if (ACTION_STOP.equals(action)) {
+            ensureMinimalForegroundBeforeStop();
             stopAndClear();
             return START_NOT_STICKY;
         }
         refreshTick();
-        return START_STICKY;
+        return START_NOT_STICKY;
+    }
+
+    private void ensureMinimalForegroundBeforeStop() {
+        if (promotedToForeground) return;
+        try {
+            NativePushReceiver.ensureChannels(this);
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, NativePushReceiver.CHANNEL_COURSE_LIVE)
+                    : new Notification.Builder(this);
+            Notification placeholder = b.setSmallIcon(R.drawable.ic_stat_kexiaomiao)
+                    .setContentTitle("课程实况")
+                    .setContentText("正在更新状态")
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .build();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                        LiveCourseController.LIVE_NOTIFICATION_ID,
+                        placeholder,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                );
+            } else {
+                startForeground(LiveCourseController.LIVE_NOTIFICATION_ID, placeholder);
+            }
+            promotedToForeground = true;
+        } catch (Exception ignored) {}
     }
 
     private void refreshTick() {
@@ -43,6 +71,7 @@ public class LiveCourseForegroundService extends Service {
         LiveCourseController.refreshQuiet(this, now);
         LiveCourseController.Session active = LiveCourseController.findActiveSession(this, now);
         if (active == null || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            ensureMinimalForegroundBeforeStop();
             stopAndClear();
             return;
         }
@@ -58,6 +87,7 @@ public class LiveCourseForegroundService extends Service {
             } else {
                 startForeground(LiveCourseController.LIVE_NOTIFICATION_ID, notification);
             }
+            promotedToForeground = true;
         } catch (Exception e) {
             stopAndClear();
             return;
