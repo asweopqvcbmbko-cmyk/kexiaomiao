@@ -11,10 +11,11 @@ final class CampusReleaseController: ObservableObject {
     static var installedVersion: String { "v" + installedNumber }
 
     struct Notice {
+        enum Channel { case upstream, appStore(URL), selfSign(URL) }
         let id: String
         let title: String
         let message: String
-        let storeURL: URL?
+        let channel: Channel
     }
 
     @Published private(set) var manifest: CampusReleaseManifest?
@@ -24,9 +25,24 @@ final class CampusReleaseController: ObservableObject {
     @Published private(set) var storeRelease: CampusAppStoreRelease?
     @Published private(set) var storeChecked = false
     @Published private(set) var storeError = false
+    @Published private(set) var selfSignRelease: CampusSelfSignRelease?
+    @Published private(set) var selfSignCheckedAt: Date?
+    @Published private(set) var selfSignError = false
+
+    let selfSignBuild = CampusSelfSignBuild(bundle: .main)
+
+    var selfSignUpdate: CampusSelfSignRelease? {
+        guard let selfSignBuild, let release = selfSignRelease, release.isNewer(than: selfSignBuild) else { return nil }
+        return release
+    }
+
+    var updateAvailable: Bool {
+        selfSignUpdate != nil || storeUpdate != nil || manifest?.hasNewUpstreamRelease == true
+    }
 
     var storeUpdate: CampusAppStoreRelease? {
-        storeRelease.flatMap { $0.isNewer(than: Self.installedNumber) ? $0 : nil }
+        guard selfSignBuild == nil else { return nil }
+        return storeRelease.flatMap { $0.isNewer(than: Self.installedNumber) ? $0 : nil }
     }
 
     private let defaults: UserDefaults
@@ -35,6 +51,7 @@ final class CampusReleaseController: ObservableObject {
     private static let reminderKey = "campus.releases.lastReminder"
     private static let storeKey = "campus.releases.appStore"
     private static let storeReminderKey = "campus.releases.lastStoreReminder"
+    private static let selfSignReminderKey = "campus.releases.lastSelfSignReminder"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -49,27 +66,46 @@ final class CampusReleaseController: ObservableObject {
 
     func checkOnLaunch() async -> Notice? {
         if defaults.object(forKey: Self.automaticKey) as? Bool == false { return nil }
-        if manifest == nil || checkedAt.map({ Date().timeIntervalSince($0) >= 60 * 60 }) != false { await check() }
+        let upstreamDue = manifest == nil || checkedAt.map({ Date().timeIntervalSince($0) >= 3600 }) != false
+        let selfSignDue = selfSignBuild != nil && selfSignCheckedAt.map({ Date().timeIntervalSince($0) >= 900 }) != false
+        if upstreamDue || selfSignDue { await check(upstream: upstreamDue, selfSign: selfSignDue) }
         guard !checking, !Task.isCancelled else { return nil }
+        if let update = selfSignUpdate, !selfSignError,
+           defaults.string(forKey: Self.selfSignReminderKey) != update.reminderID {
+            let message = update.version == Self.installedNumber
+                ? "v\(update.version) 的自签安装包已更新。下载后可用原 Apple 账号在 AltStore 覆盖安装。"
+                : "科小喵 iOS v\(update.version) 的自签安装包已发布。下载后可在 AltStore 安装。"
+            return Notice(id: update.reminderID, title: "iOS 自签包有更新", message: message, channel: .selfSign(update.url))
+        }
         if let update = storeUpdate, defaults.string(forKey: Self.storeReminderKey) != update.version {
-            return Notice(id: update.version, title: "iOS 有新版本", message: "科小喵 iOS v\(update.version) 已在 App Store 发布。", storeURL: update.url)
+            return Notice(id: update.version, title: "iOS 有新版本", message: "科小喵 iOS v\(update.version) 已在 App Store 发布。", channel: .appStore(update.url))
         }
         guard let manifest, manifest.hasNewUpstreamRelease,
               defaults.string(forKey: Self.reminderKey) != manifest.stable.tag else { return nil }
-        return Notice(id: manifest.stable.tag, title: "上游有新版本", message: "科小喵 \(manifest.stable.tag) 已发布，更新说明可在软件更新页查看。", storeURL: nil)
+        return Notice(id: manifest.stable.tag, title: "上游有新版本", message: "科小喵 \(manifest.stable.tag) 已发布，更新说明可在软件更新页查看。", channel: .upstream)
     }
 
     func markReminded(_ notice: Notice) {
-        defaults.set(notice.id, forKey: notice.storeURL == nil ? Self.reminderKey : Self.storeReminderKey)
+        let key: String
+        switch notice.channel {
+        case .upstream: key = Self.reminderKey
+        case .appStore: key = Self.storeReminderKey
+        case .selfSign: key = Self.selfSignReminderKey
+        }
+        defaults.set(notice.id, forKey: key)
     }
 
-    func check() async {
+    func check(upstream: Bool = true, selfSign: Bool = true) async {
         guard !checking else { return }
         checking = true
-        errorMessage = nil
-        storeError = false
         defer { checking = false }
-        async let store: Void = checkAppStore()
+        async let distribution: Void = checkDistribution(upstream: upstream, selfSign: selfSign)
+        if upstream { await checkUpstream() }
+        await distribution
+    }
+
+    private func checkUpstream() async {
+        errorMessage = nil
         do {
             let (fresh, data) = try await CampusReleaseManifest.fetch()
             try Task.checkCancellation()
@@ -85,12 +121,32 @@ final class CampusReleaseController: ObservableObject {
                 CampusDiagnostics.shared.record(.updates, .failed)
             }
         }
-        await store
+    }
+
+    private func checkDistribution(upstream: Bool, selfSign: Bool) async {
+        if let build = selfSignBuild {
+            guard selfSign else { return }
+            do {
+                let release = try await CampusSelfSignRelease.latest(for: build)
+                try Task.checkCancellation()
+                selfSignRelease = release
+                selfSignCheckedAt = .now
+                selfSignError = false
+            } catch {
+                if !Task.isCancelled {
+                    selfSignCheckedAt = .now
+                    selfSignError = true
+                }
+            }
+        } else if upstream {
+            await checkAppStore()
+        }
     }
 
     private func checkAppStore() async {
         #if os(iOS)
         guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        storeError = false
         do {
             let release = try await CampusAppStoreRelease.lookup(bundleID: bundleID)
             try Task.checkCancellation()
@@ -125,7 +181,9 @@ struct CampusUpdatesView: View {
                     }
                     Divider()
                     #if os(iOS)
-                    if let release = updates.storeRelease {
+                    if updates.selfSignBuild != nil {
+                        selfSignStatus
+                    } else if let release = updates.storeRelease {
                         HStack {
                             Text(updates.storeUpdate == nil ? "App Store 版本" : "iOS 有可用更新")
                                 .foregroundStyle(theme.ink)
@@ -187,7 +245,33 @@ struct CampusUpdatesView: View {
             Link("查看 GitHub 发布记录", destination: CampusReleaseManifest.releasesURL)
                 .font(.campus(13, .semibold)).foregroundStyle(theme.iris)
         }
-        .task { if checkOnOpen || updates.manifest == nil { await updates.check() } }
+        .task {
+            if checkOnOpen || updates.manifest == nil { await updates.check() }
+            else if updates.selfSignBuild != nil, updates.selfSignCheckedAt == nil {
+                await updates.check(upstream: false)
+            }
+        }
+    }
+
+    @ViewBuilder private var selfSignStatus: some View {
+        if let update = updates.selfSignUpdate {
+            Text(update.version == CampusReleaseController.installedNumber
+                 ? "iOS 自签包已更新 · v\(update.version)" : "iOS 自签新版 · v\(update.version)")
+                .font(.campus(14, .semibold)).foregroundStyle(theme.ink)
+            Link(destination: update.url) {
+                Label("下载新版 IPA", systemImage: "arrow.down.circle")
+                    .font(.campus(14, .semibold)).foregroundStyle(theme.iris)
+            }
+            Text("下载到「文件」后，用原 Apple 账号在 AltStore 中覆盖安装。")
+                .font(.campus(12)).foregroundStyle(theme.grey)
+        } else if updates.selfSignCheckedAt != nil, !updates.selfSignError {
+            Text(updates.selfSignRelease == nil ? "暂未找到可用的 iOS 自签 IPA" : "iOS 自签 IPA 已是最新")
+                .font(.campus(13)).foregroundStyle(theme.grey)
+        }
+        if updates.selfSignError {
+            Text("暂时无法检查 GitHub IPA，请稍后重试。")
+                .font(.campus(12)).foregroundStyle(theme.statusFault)
+        }
     }
 
     private func releaseCard(_ release: CampusReleaseManifest.Release, initiallyOpen: Bool) -> some View {

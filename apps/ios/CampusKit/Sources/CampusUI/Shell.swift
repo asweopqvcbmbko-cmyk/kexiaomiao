@@ -247,7 +247,11 @@ public struct CampusRootView: View {
         }
         .animation(reduceMotion ? nil : Motion.quick, value: profileSubpage)
         .alert(releaseReminder?.title ?? "软件更新", isPresented: $showReleaseReminder, presenting: releaseReminder) { notice in
-            if let storeURL = notice.storeURL { Button("打开 App Store") { openURL(storeURL) } }
+            switch notice.channel {
+            case .appStore(let url): Button("打开 App Store") { openURL(url) }
+            case .selfSign(let url): Button("下载新版 IPA") { openURL(url) }
+            case .upstream: EmptyView()
+            }
             Button("查看更新说明") { showReleaseNotes = true }
             Button("稍后", role: .cancel) {}
         } message: { notice in
@@ -289,8 +293,9 @@ public struct CampusRootView: View {
         .onChange(of: academic.connected) { _, connected in
             if !connected { notices.invalidatePortal() }
         }
-        .task {
-            guard !controller.demoFixtures, !ProcessInfo.processInfo.arguments.contains("-demoFixtures"),
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !showReleaseReminder, !showReleaseNotes,
+                  !controller.demoFixtures, !ProcessInfo.processInfo.arguments.contains("-demoFixtures"),
                   let release = await updates.checkOnLaunch(), academicDestination == nil else { return }
             updates.markReminded(release)
             releaseReminder = release
