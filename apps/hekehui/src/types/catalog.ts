@@ -37,17 +37,25 @@ export interface AnnouncementItem {
   sourceUrl?: string;
 }
 
+export type ResourceFileType = 'pdf' | 'docx' | 'pptx' | 'zip';
+export type ResourceSourceType = 'official' | 'ugc' | 'curated';
+
 export interface ResourceItem {
   id: string;
   title: string;
   discipline: StudyDiscipline;
   course: string;
-  materialType: '期末复习' | '历年试题' | '课程笔记' | '考研真题';
-  fileType: 'pdf' | 'docx';
+  courseCode?: string;
+  aliases?: string[];
+  examRelevant?: boolean;
+  materialType: string;
+  fileType: ResourceFileType;
   fileSizeBytes: number;
   year: string;
   summary: string;
   r2Url: string;
+  contributor?: string;
+  sourceType?: ResourceSourceType;
   publishedAt: string;
 }
 

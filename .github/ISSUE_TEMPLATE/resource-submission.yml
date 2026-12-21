@@ -1,0 +1,114 @@
+name: 河科汇资料投稿 / 求资料
+description: 向河科汇学习资料库提交一手复习笔记、重点整理、历年真题或发起缺课求资料（人工审核后自动同步至 R2）
+title: "[投稿] 课程名 - 资料标题"
+labels: ["ugc-resource", "pending-review"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢为河南科技大学同学分享学习资料！
+        - 所有投稿均需**人工审核**后合入 `data/catalog.json` 并同步至 Cloudflare R2 `uploads/`，严禁绕过审核直接上传正式目录。
+        - 请勿提交整本版权教材扫描件、考试泄题、涉密或与学习无关的内容。
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 提交类型
+      options:
+        - 贡献复习资料（UGC 投稿）
+        - 缺课求资料（登记需求）
+    validations:
+      required: true
+
+  - type: input
+    id: course
+    attributes:
+      label: 课程名称
+      placeholder: 例如：高等数学A(一)、工程制图、数据结构
+    validations:
+      required: true
+
+  - type: input
+    id: course_code
+    attributes:
+      label: 教务课程代码（可选，便于考前精准匹配）
+      placeholder: 例如：ME101、MATH101
+
+  - type: dropdown
+    id: discipline
+    attributes:
+      label: 学科分类
+      options:
+        - 高等数学与理化
+        - 计算机与软件
+        - 机械与车辆
+        - 电子与电气
+        - 外语与四六级
+        - 思政与人文通识
+        - 经管与法学
+        - 医学与农林
+        - 考研与学科竞赛
+    validations:
+      required: true
+
+  - type: input
+    id: term_year
+    attributes:
+      label: 学期 / 年份
+      placeholder: 例如：2026-2027-1 或 2026
+    validations:
+      required: true
+
+  - type: dropdown
+    id: material_type
+    attributes:
+      label: 资料类型
+      options:
+        - 期末复习
+        - 课程笔记
+        - 重点整理
+        - 历年真题
+        - 习题解答
+        - 课程课件
+    validations:
+      required: true
+
+  - type: input
+    id: title
+    attributes:
+      label: 资料标题
+      placeholder: 例如：2026 工程制图期末画法几何重点与截交线图解
+    validations:
+      required: true
+
+  - type: input
+    id: resource_link
+    attributes:
+      label: 文件或网盘分享链接（含提取码，求资料可留空）
+      placeholder: https://...（提取码：xxxx）
+
+  - type: input
+    id: aliases
+    attributes:
+      label: 课程常见简称/别名（可选，逗号分隔）
+      placeholder: 例如：高数, 高数上, 高等数学A
+
+  - type: input
+    id: contributor
+    attributes:
+      label: 贡献者署名昵称（可选，审核收录后显示在资料卡片）
+      placeholder: 留空则显示为「热心同学」
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 资料简介与备注
+      placeholder: 简述资料包含的章节、适用专业或复习建议（若是 App 预填投稿，底部可保留结构化审核 JSON）
+
+  - type: checkboxes
+    id: compliance
+    attributes:
+      label: 版权与合规确认
+      options:
+        - label: 我确认该资料为本人整理笔记或合规可分享学习材料，不含整本侵权教材、涉密或违规内容
+          required: true

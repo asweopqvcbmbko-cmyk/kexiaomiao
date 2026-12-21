@@ -51,6 +51,12 @@ export const DocumentPreviewSheet: FC<DocumentPreviewSheetProps> = ({
       setPdfPageDataUrl('');
 
       try {
+        if (item.fileType !== 'pdf' && item.fileType !== 'docx') {
+          if (!cancelled) {
+            setErrorMsg(`${item.fileType.toUpperCase()} 格式暂不支持在线渲染，请点击下方按钮下载查看`);
+          }
+          return;
+        }
         const res = await fetch(item.r2Url, { signal: controller.signal });
         if (!res.ok) {
           throw new Error(`文件拉取失败（HTTP ${res.status}）`);

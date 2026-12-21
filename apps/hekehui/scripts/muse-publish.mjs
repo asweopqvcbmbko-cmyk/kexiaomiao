@@ -20,6 +20,8 @@ const CATALOG_PATH = path.resolve(process.cwd(), 'data', 'catalog.json');
 const VALIDATE_SCRIPT = path.resolve(process.cwd(), 'scripts', 'validate-catalog.mjs');
 
 const AI_CATEGORIES = new Set(['模型动态', '科研效率', '编程工具', '校园实践']);
+const SOURCE_TYPES = new Set(['official', 'ugc', 'curated']);
+const ALLOWED_FILE_TYPES = new Set(['pdf', 'docx', 'pptx', 'zip']);
 const DISCIPLINES = new Set([
   '高等数学与理化',
   '计算机与软件',
@@ -51,6 +53,28 @@ function parseFlags(args) {
     }
   }
   return flags;
+}
+
+function inferFileType(fileName) {
+  const ext = path.extname(String(fileName || '')).toLowerCase().replace(/^\./, '');
+  return ALLOWED_FILE_TYPES.has(ext) ? ext : 'pdf';
+}
+
+function parseAliases(raw) {
+  if (!raw) return undefined;
+  const list = (Array.isArray(raw) ? raw : String(raw).split(/[|,，、\n]/))
+    .map((s) => String(s).trim())
+    .filter(Boolean);
+  return list.length ? [...new Set(list)] : undefined;
+}
+
+function parseBooleanFlag(raw) {
+  if (raw === undefined) return undefined;
+  if (typeof raw === 'boolean') return raw;
+  const s = String(raw).trim().toLowerCase();
+  if (s === 'true' || s === '1' || s === 'yes') return true;
+  if (s === 'false' || s === '0' || s === 'no') return false;
+  return undefined;
 }
 
 function uploadFileToR2IfNeeded(localFilePath) {
@@ -90,14 +114,14 @@ function uploadFileToR2IfNeeded(localFilePath) {
   return {
     r2Url: `https://files.luoyangcampus.cn/uploads/${fileName}`,
     fileSizeBytes: fs.statSync(localFilePath).size,
-    fileType: fileName.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf',
+    fileType: inferFileType(fileName),
   };
 }
 
 function run() {
   const [, , mode, ...rest] = process.argv;
-  if (!mode || !['ai', 'resource', 'json'].includes(mode)) {
-    console.error('用法: node scripts/muse-publish.mjs <ai|resource|json> [参数...] [--push]');
+  if (!mode || !['ai', 'resource', 'json', 'approve'].includes(mode)) {
+    console.error('用法: node scripts/muse-publish.mjs <ai|resource|json|approve> [参数...] [--push]');
     process.exit(1);
   }
 
@@ -132,7 +156,9 @@ function run() {
     }
     let r2Url = flags['r2-url'];
     let fileSizeBytes = Number(flags.size || 0);
-    let fileType = flags['file-type'] === 'docx' ? 'docx' : 'pdf';
+    let fileType = ALLOWED_FILE_TYPES.has(String(flags['file-type'] || '').toLowerCase())
+      ? String(flags['file-type']).toLowerCase()
+      : 'pdf';
 
     if (flags.file) {
       const uploaded = uploadFileToR2IfNeeded(String(flags.file));
@@ -145,21 +171,93 @@ function run() {
       throw new Error('必须提供 --file，或同时提供 --r2-url 与 --size');
     }
 
+    const materialType = String(flags['material-type'] || '期末复习');
+    const aliases = parseAliases(flags.aliases);
+    const examRelevant = parseBooleanFlag(flags['exam-relevant']);
+    const sourceType = SOURCE_TYPES.has(flags['source-type']) ? String(flags['source-type']) : 'official';
+    const contributor = flags.contributor ? String(flags.contributor).trim() : undefined;
+    const courseCode = flags['course-code'] ? String(flags['course-code']).trim() : undefined;
+
     const entry = {
       id: flags.id || `res-${nowDate.replace(/-/g, '')}-${crypto.randomBytes(2).toString('hex')}`,
       title: String(flags.title),
       discipline: String(flags.discipline),
       course: String(flags.course),
-      materialType: String(flags['material-type'] || '期末复习'),
+      ...(courseCode ? { courseCode } : {}),
+      ...(aliases ? { aliases } : {}),
+      ...(examRelevant !== undefined
+        ? { examRelevant }
+        : /期末|真题|重点/.test(materialType)
+          ? { examRelevant: true }
+          : {}),
+      materialType,
       fileType,
       fileSizeBytes,
       year: String(flags.year || nowDate.slice(0, 4)),
       summary: String(flags.summary || flags.title),
       r2Url: String(r2Url),
+      ...(contributor ? { contributor } : {}),
+      sourceType,
       publishedAt: String(flags.date || nowDate),
     };
     catalog.resources = [entry, ...catalog.resources.filter((x) => x.id !== entry.id)];
     console.log(`📚 已写入学习资料: [${entry.id}] ${entry.title}`);
+  } else if (mode === 'approve') {
+    const target = rest.find((a) => !a.startsWith('--'));
+    if (!target) {
+      throw new Error('用法: node scripts/muse-publish.mjs approve <submission.json> --file <localFile> [--push]');
+    }
+    const raw = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : target;
+    const sub = JSON.parse(raw);
+    const discipline = DISCIPLINES.has(sub.discipline) ? sub.discipline : String(flags.discipline || '');
+    if (!sub.title || !sub.course || !DISCIPLINES.has(discipline)) {
+      throw new Error('投稿 JSON 缺少 title / course 或合法的 discipline（可用 --discipline 覆盖）');
+    }
+    let r2Url = flags['r2-url'] || sub.r2Url;
+    let fileSizeBytes = Number(flags.size || sub.fileSizeBytes || 0);
+    let fileType = ALLOWED_FILE_TYPES.has(String(flags['file-type'] || sub.fileType || '').toLowerCase())
+      ? String(flags['file-type'] || sub.fileType).toLowerCase()
+      : 'pdf';
+
+    if (flags.file) {
+      const uploaded = uploadFileToR2IfNeeded(String(flags.file));
+      r2Url = uploaded.r2Url;
+      fileSizeBytes = uploaded.fileSizeBytes;
+      fileType = uploaded.fileType;
+    }
+
+    if (!r2Url || !String(r2Url).startsWith('https://files.luoyangcampus.cn/uploads/') || !fileSizeBytes) {
+      throw new Error('审核入库必须先将文件落入正式 uploads/：请提供 --file，或提供正式 --r2-url 与 --size');
+    }
+
+    const materialType = String(flags['material-type'] || sub.materialType || '期末复习');
+    const aliases = parseAliases(flags.aliases || sub.aliases);
+    const courseCode = String(flags['course-code'] || sub.courseCode || '').trim() || undefined;
+    const contributor = String(flags.contributor || sub.contributor || '').trim() || undefined;
+    const examRelevant =
+      parseBooleanFlag(flags['exam-relevant'] !== undefined ? flags['exam-relevant'] : sub.examRelevant) ??
+      /期末|真题|重点/.test(materialType);
+
+    const entry = {
+      id: flags.id || `res-ugc-${nowDate.replace(/-/g, '')}-${crypto.randomBytes(2).toString('hex')}`,
+      title: String(flags.title || sub.title).trim(),
+      discipline,
+      course: String(flags.course || sub.course).trim(),
+      ...(courseCode ? { courseCode } : {}),
+      ...(aliases ? { aliases } : {}),
+      examRelevant,
+      materialType,
+      fileType,
+      fileSizeBytes,
+      year: String(flags.year || sub.termYear || sub.year || nowDate.slice(0, 4)).slice(0, 20),
+      summary: String(flags.summary || sub.summary || sub.title).trim(),
+      r2Url: String(r2Url),
+      ...(contributor ? { contributor } : {}),
+      sourceType: 'ugc',
+      publishedAt: String(flags.date || nowDate),
+    };
+    catalog.resources = [entry, ...catalog.resources.filter((x) => x.id !== entry.id)];
+    console.log(`✅ 审核通过并入库 UGC 资料: [${entry.id}] ${entry.title}${contributor ? `（贡献者：${contributor}）` : ''}`);
   } else if (mode === 'json') {
     const target = rest.find((a) => !a.startsWith('--'));
     if (!target) throw new Error('请提供 JSON 文件路径或 JSON 字符串');

@@ -9,9 +9,12 @@ import {
   STUDY_DISCIPLINES,
   fetchDocumentArrayBuffer,
   formatBytes,
+  formatResourceAttribution,
+  getConfiguredUgcWorkerUrl,
   readCachedHekehuiCatalog,
   readGpaCourses,
   readHekehuiFavorites,
+  reportUgcResource,
   scoreToGpa5,
   shouldAutoSyncHekehui,
   summarizeGpa,
@@ -27,6 +30,16 @@ import {
   type ResourceItem,
   type StudyDiscipline
 } from '../lib/hekehui'
+import {
+  buildExamResourceRecommendations,
+  readDismissedExamRecs,
+  readManualExamBindings,
+  writeDismissedExamRecs,
+  writeManualExamBindings
+} from '../lib/exam-resource-match'
+import { HekehuiUgcModal, type UgcPrefill } from './HekehuiUgcModal'
+import { ExamResourcePinSection } from './ExamResourcePinSection'
+import type { ChaoxingCourse, ChaoxingExam, Course, Exam } from '../types'
 
 type HubTab = 'resources' | 'ai' | 'gpa' | 'campus'
 
@@ -95,6 +108,7 @@ function DocumentPreviewModal(props: {
   onToggleFavorite: (id: string) => void
   onClose: () => void
   onToast?: (msg: string) => void
+  onQuarantined?: (id: string) => void
 }) {
   const { resource } = props
   const [loading, setLoading] = useState(false)
@@ -103,6 +117,8 @@ function DocumentPreviewModal(props: {
   const [pdfPageDataUrl, setPdfPageDataUrl] = useState('')
   const [pdfPage, setPdfPage] = useState(1)
   const [pdfTotalPages, setPdfTotalPages] = useState(0)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const pdfDocRef = useRef<any>(null)
 
   const renderPdfPage = useCallback(async (doc: any, pageNum: number) => {
@@ -127,6 +143,12 @@ function DocumentPreviewModal(props: {
       setPdfPage(1)
       setPdfTotalPages(0)
       setErrorMsg('')
+      return
+    }
+
+    if (resource.fileType !== 'pdf' && resource.fileType !== 'docx') {
+      setLoading(false)
+      setErrorMsg(`${resource.fileType.toUpperCase()} 格式暂不支持应用内直接渲染，请点击下方「应用内打开」或「下载原文件」查看`)
       return
     }
 
@@ -202,6 +224,27 @@ function DocumentPreviewModal(props: {
   }, [pdfPage, renderPdfPage])
 
   if (!resource) return null
+  const previewAttr = formatResourceAttribution(resource)
+  const canReportUgc = resource.sourceType === 'ugc' && Boolean(getConfiguredUgcWorkerUrl())
+
+  const handleReportReason = async (reason: string) => {
+    if (reporting) return
+    setReporting(true)
+    haptic('light')
+    try {
+      const res = await reportUgcResource(resource.id, reason)
+      props.onToast?.(res.message)
+      setReportOpen(false)
+      if (res.quarantined) {
+        props.onQuarantined?.(resource.id)
+        props.onClose()
+      }
+    } catch (err) {
+      props.onToast?.(err instanceof Error ? err.message : '举报提交失败')
+    } finally {
+      setReporting(false)
+    }
+  }
 
   return (
     <Modal title={resource.title} onClose={props.onClose}>
@@ -212,6 +255,7 @@ function DocumentPreviewModal(props: {
         <span>{resource.course}</span>
         <span>·</span>
         <span>{formatBytes(resource.fileSizeBytes)}</span>
+        {previewAttr ? <span className={`hk-contrib-pill is-${previewAttr.tone}`}>{previewAttr.label}</span> : null}
       </div>
       {resource.summary ? <p className="hk-preview-summary">{resource.summary}</p> : null}
 
@@ -297,11 +341,45 @@ function DocumentPreviewModal(props: {
           <Icon name="external" /> 下载原文件
         </button>
       </div>
+
+      {canReportUgc ? (
+        <div className="hk-report-bar">
+          <button
+            type="button"
+            className="hk-report-toggle"
+            onClick={() => setReportOpen((v) => !v)}
+          >
+            <Icon name="warning" /> {reportOpen ? '收起举报' : '内容异常？举报该投稿'}
+          </button>
+          {reportOpen ? (
+            <div className="hk-report-reasons">
+              {['广告引流', '疑似侵权教材', '文件损坏/打不开', '与课程不符'].map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  disabled={reporting}
+                  className="hk-report-chip"
+                  onClick={() => void handleReportReason(reason)}
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </Modal>
   )
 }
 
-export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
+export function HekehuiHub(props: {
+  onToast?: (msg: string) => void
+  exams?: Exam[]
+  chaoxingExams?: ChaoxingExam[]
+  chaoxingCourses?: ChaoxingCourse[]
+  timetableCourses?: Course[]
+  onOpenChaoxingCourse?: (course?: ChaoxingCourse, examUrl?: string) => void
+}) {
   const initialCache = useMemo(() => readCachedHekehuiCatalog(), [])
   const [catalog, setCatalog] = useState<CampusCatalog>(initialCache.catalog)
   const [syncing, setSyncing] = useState(false)
@@ -314,6 +392,10 @@ export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
   const [visibleCount, setVisibleCount] = useState(RESOURCE_PAGE_SIZE)
   const [favorites, setFavorites] = useState<string[]>(readHekehuiFavorites)
   const [previewItem, setPreviewItem] = useState<ResourceItem | null>(null)
+  const [ugcOpen, setUgcOpen] = useState(false)
+  const [ugcPrefill, setUgcPrefill] = useState<UgcPrefill | null>(null)
+  const [dismissedExamRecs, setDismissedExamRecs] = useState<string[]>(readDismissedExamRecs)
+  const [manualExamBindings, setManualExamBindings] = useState<Record<string, string[]>>(readManualExamBindings)
   const loadMoreRef = useRef<HTMLDivElement | null>(null)
 
   // AI 专区状态
@@ -373,6 +455,57 @@ export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
     return map
   }, [catalog.resources])
 
+  const openUgcModal = useCallback((prefill?: UgcPrefill) => {
+    haptic('light')
+    setUgcPrefill(prefill ?? null)
+    setUgcOpen(true)
+  }, [])
+
+  const handleDismissExamGroup = useCallback((key: string) => {
+    setDismissedExamRecs((prev) => writeDismissedExamRecs([...prev, key]))
+    props.onToast?.('已隐藏该课程考前推荐，可随时点击「恢复隐藏」')
+  }, [props])
+
+  const handleRestoreDismissed = useCallback(() => {
+    setDismissedExamRecs(writeDismissedExamRecs([]))
+    props.onToast?.('已恢复全部考前推荐')
+  }, [props])
+
+  const handleUpdateManualBinding = useCallback((key: string, resourceIds: string[]) => {
+    setManualExamBindings((prev) => {
+      const next = { ...prev }
+      if (resourceIds.length === 0) {
+        delete next[key]
+      } else {
+        next[key] = resourceIds
+      }
+      return writeManualExamBindings(next)
+    })
+    props.onToast?.(resourceIds.length ? '已绑定所选资料至该考前课程' : '已恢复自动匹配')
+  }, [props])
+
+  const examRecommendations = useMemo(
+    () =>
+      buildExamResourceRecommendations({
+        exams: props.exams || [],
+        chaoxingExams: props.chaoxingExams || [],
+        chaoxingCourses: props.chaoxingCourses || [],
+        timetableCourses: props.timetableCourses || [],
+        resources: catalog.resources,
+        dismissedKeys: dismissedExamRecs,
+        manualBindings: manualExamBindings
+      }),
+    [
+      props.exams,
+      props.chaoxingExams,
+      props.chaoxingCourses,
+      props.timetableCourses,
+      catalog.resources,
+      dismissedExamRecs,
+      manualExamBindings
+    ]
+  )
+
   const filteredResources = useMemo(() => {
     const term = query.trim().toLowerCase()
     return catalog.resources.filter((item) => {
@@ -383,7 +516,10 @@ export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
         item.title.toLowerCase().includes(term) ||
         item.course.toLowerCase().includes(term) ||
         item.discipline.toLowerCase().includes(term) ||
-        item.summary.toLowerCase().includes(term)
+        item.summary.toLowerCase().includes(term) ||
+        Boolean(item.courseCode && item.courseCode.toLowerCase().includes(term)) ||
+        Boolean(item.contributor && item.contributor.toLowerCase().includes(term)) ||
+        Boolean(item.aliases?.some((a) => a.toLowerCase().includes(term)))
       )
     })
   }, [catalog.resources, discipline, favSet, query])
@@ -491,26 +627,57 @@ export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
 
       {hubTab === 'resources' ? (
         <div className="hk-section">
-          <div className="hk-search-wrap">
-            <Icon name="search" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索课程讲义、四六级词汇或历年真题…"
-              aria-label="搜索学习资料"
-            />
-            {query ? (
-              <button
-                type="button"
-                className="hk-search-clear"
-                aria-label="清空搜索"
-                onClick={() => setQuery('')}
-              >
-                <Icon name="close" />
-              </button>
-            ) : null}
+          <div className="hk-res-search-bar">
+            <div className="hk-search-wrap">
+              <Icon name="search" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索课程名、别名、代码或真题…"
+                aria-label="搜索学习资料"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  className="hk-search-clear"
+                  aria-label="清空搜索"
+                  onClick={() => setQuery('')}
+                >
+                  <Icon name="close" />
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              className="hk-ugc-trigger"
+              onClick={() => openUgcModal({ kind: 'submit' })}
+            >
+              <Icon name="upload" />
+              <span>投稿</span>
+            </button>
           </div>
+
+          {!query.trim() && discipline === '全部' ? (
+            <ExamResourcePinSection
+              groups={examRecommendations}
+              allResources={catalog.resources}
+              dismissedCount={dismissedExamRecs.length}
+              favSet={favSet}
+              onPreviewResource={(item) => {
+                trackAppEvent('hk_preview')
+                setPreviewItem(item)
+              }}
+              onToggleFavorite={toggleFavorite}
+              onDismissGroup={handleDismissExamGroup}
+              onRestoreDismissed={handleRestoreDismissed}
+              onUpdateManualBinding={handleUpdateManualBinding}
+              onOpenRequestUgc={(courseName, courseCode) =>
+                openUgcModal({ kind: 'request', course: courseName, courseCode })
+              }
+              onOpenChaoxingCourse={props.onOpenChaoxingCourse}
+            />
+          ) : null}
 
           <div className="hk-chip-row" role="tablist" aria-label="学科筛选">
             <button
@@ -555,13 +722,24 @@ export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
           {filteredResources.length === 0 ? (
             <Empty
               title={discipline === '收藏' ? '暂无收藏资料' : '当前条件下暂无学习资料'}
-              sub="可切换学科或清空关键词查看全部资料。"
+              sub="可切换学科、清空关键词，或直接发起缺课求资料 / 贡献笔记。"
               icon="book"
-            />
+            >
+              {discipline !== '收藏' ? (
+                <button
+                  type="button"
+                  className="softbtn"
+                  onClick={() => openUgcModal({ kind: 'request', course: query.trim() || undefined })}
+                >
+                  <Icon name="upload" /> 去求资料 / 贡献资料
+                </button>
+              ) : null}
+            </Empty>
           ) : (
             <div className="hk-card-list">
               {visibleResources.map((item) => {
                 const fav = favSet.has(item.id)
+                const attr = formatResourceAttribution(item)
                 return (
                   <article key={item.id} className="card hk-res-card">
                     <div className="hk-res-top">
@@ -569,6 +747,8 @@ export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
                         <span className={`hk-type-pill is-${item.fileType}`}>{item.fileType.toUpperCase()}</span>
                         <span className="hk-tag-pill">{item.discipline}</span>
                         <span className="hk-tag-pill">{item.materialType}</span>
+                        {item.examRelevant ? <span className="hk-exam-tag-pill">考前高频</span> : null}
+                        {attr ? <span className={`hk-contrib-pill is-${attr.tone}`}>{attr.label}</span> : null}
                       </div>
                       <button
                         type="button"
@@ -785,6 +965,27 @@ export function HekehuiHub(props: { onToast?: (msg: string) => void }) {
         onToggleFavorite={toggleFavorite}
         onClose={() => setPreviewItem(null)}
         onToast={props.onToast}
+        onQuarantined={(id) => {
+          setCatalog((prev) => ({
+            ...prev,
+            resources: prev.resources.filter((r) => r.id !== id)
+          }))
+        }}
+      />
+
+      <HekehuiUgcModal
+        open={ugcOpen}
+        prefill={ugcPrefill}
+        resources={catalog.resources}
+        onClose={() => setUgcOpen(false)}
+        onToast={props.onToast}
+        onPublished={(resource) => {
+          setCatalog((prev) => ({
+            ...prev,
+            updatedAt: new Date().toISOString(),
+            resources: [resource, ...prev.resources.filter((r) => r.id !== resource.id)]
+          }))
+        }}
       />
 
       {openAiItem ? (
