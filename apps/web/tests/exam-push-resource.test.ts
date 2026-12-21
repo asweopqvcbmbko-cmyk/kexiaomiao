@@ -96,7 +96,7 @@ test('buildNativePushSchedules 为匹配到河科汇资料的教务考试生成�
   // 工程制图匹配到资料 -> 产生 7 天前（12-23 09:00）和 3 天前（12-27 09:00）共 2 条提醒
   // 大学物理无匹配资料 -> 不发空资料提醒
   assert.equal(studyItems.length, 2)
-  assert.ok(studyItems.every((it) => it.route === 'dashboard' && it.channel === 'haust_exam'))
+  assert.ok(studyItems.every((it) => it.route === 'resources' && it.channel === 'haust_exam'))
   assert.ok(studyItems.some((it) => it.body.includes('还有 7 天') && it.body.includes('截交线与相贯线')))
   assert.ok(studyItems.some((it) => it.body.includes('还有 3 天')))
 })

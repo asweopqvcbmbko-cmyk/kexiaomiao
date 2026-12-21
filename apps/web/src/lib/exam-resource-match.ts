@@ -122,11 +122,12 @@ export function normalizeCourseName(raw: string): string {
   s = s.replace(/[-_·•:：、，,。/\\]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
 
   // 5. 循环剥离末尾常见分册/等级后缀（仅在保留主体 ≥ 2 字符时剥离，避免破坏 "c语言"、"python"、"cad"）
-  const suffixPatterns: RegExp[] = [
-    /(?:\s*(?:ⅰ|ⅱ|ⅲ|ⅳ|ⅴ|ⅵ|iv|iii|ii|i))$/i,
-    /(?:\s*[（(]?[一二三四五六上中下][）)]?)$/,
-    /(?:(?<=[\u4e00-\u9fa5])\s*[abcd][1-4]?)$/i,
-    /(?:(?<=[\u4e00-\u9fa5])\s*[1-6])$/
+  // 使用普通捕获组替代正则后行断言 (?<=...)，确保老旧 WebView / Safari 100% 兼容
+  const suffixRules: Array<{ pattern: RegExp; replacement: string }> = [
+    { pattern: /(?:\s*(?:ⅰ|ⅱ|ⅲ|ⅳ|ⅴ|ⅵ|iv|iii|ii|i))$/i, replacement: '' },
+    { pattern: /(?:\s*[（(]?[一二三四五六上中下][）)]?)$/, replacement: '' },
+    { pattern: /([\u4e00-\u9fa5])\s*[abcd][1-4]?$/i, replacement: '$1' },
+    { pattern: /([\u4e00-\u9fa5])\s*[1-6]$/, replacement: '$1' }
   ]
 
   let changed = true
@@ -134,8 +135,8 @@ export function normalizeCourseName(raw: string): string {
   while (changed && guard < 6) {
     changed = false
     guard += 1
-    for (const pattern of suffixPatterns) {
-      const next = s.replace(pattern, '').trim()
+    for (const rule of suffixRules) {
+      const next = s.replace(rule.pattern, rule.replacement).trim()
       const compactNext = next.replace(/\s+/g, '')
       if (next !== s && compactNext.length >= 2) {
         s = next
@@ -462,4 +463,13 @@ export function writeManualExamBindings(map: Record<string, string[]>): Record<s
     // ignore
   }
   return map
+}
+
+export function clearExamResourcePrefs(): void {
+  try {
+    localStorage.removeItem(DISMISSED_RECS_KEY)
+    localStorage.removeItem(MANUAL_BINDINGS_KEY)
+  } catch {
+    // ignore
+  }
 }

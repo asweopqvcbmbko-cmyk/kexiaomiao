@@ -28,8 +28,13 @@ export function ExamResourcePinSection(props: {
 }) {
   const [collapsed, setCollapsed] = useState(false)
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
-  const [bindingGroup, setBindingGroup] = useState<ExamRecommendationGroup | null>(null)
+  const [bindingGroupKey, setBindingGroupKey] = useState<string | null>(null)
   const [bindSearch, setBindSearch] = useState('')
+
+  const bindingGroup = useMemo(
+    () => (bindingGroupKey ? props.groups.find((g) => g.key === bindingGroupKey) || null : null),
+    [bindingGroupKey, props.groups]
+  )
 
   const matchedCourseCount = useMemo(
     () => props.groups.filter((g) => g.matches.length > 0).length,
@@ -136,7 +141,7 @@ export function ExamResourcePinSection(props: {
                         onClick={() => {
                           haptic('light')
                           setBindSearch(group.normalizedName || group.courseName)
-                          setBindingGroup(group)
+                          setBindingGroupKey(group.key)
                         }}
                       >
                         <Icon name="sliders" />
@@ -242,7 +247,7 @@ export function ExamResourcePinSection(props: {
       {bindingGroup ? (
         <Modal
           title={`为《${bindingGroup.courseName}》绑定资料`}
-          onClose={() => setBindingGroup(null)}
+          onClose={() => setBindingGroupKey(null)}
         >
           <p className="hk-ugc-lead">
             若自动匹配不够准确，可在此手动搜索并固定对应资料包；绑定记录仅保存在本机。
@@ -285,7 +290,6 @@ export function ExamResourcePinSection(props: {
                         ? currentManualIds.filter((id) => id !== res.id)
                         : [...currentManualIds, res.id]
                       props.onUpdateManualBinding(bindingGroup.key, nextIds)
-                      setBindingGroup(null)
                     }}
                   >
                     <div className="hk-bind-item-text">
@@ -299,21 +303,27 @@ export function ExamResourcePinSection(props: {
             )}
           </div>
 
-          {bindingGroup.hasManualBinding ? (
-            <div className="hk-preview-actions" style={{ marginTop: 12 }}>
+          <div className="hk-preview-actions" style={{ marginTop: 12 }}>
+            {bindingGroup.hasManualBinding ? (
               <button
                 type="button"
                 className="softbtn"
                 onClick={() => {
                   haptic('light')
                   props.onUpdateManualBinding(bindingGroup.key, [])
-                  setBindingGroup(null)
                 }}
               >
-                清除手动绑定，恢复自动匹配
+                恢复自动匹配
               </button>
-            </div>
-          ) : null}
+            ) : null}
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setBindingGroupKey(null)}
+            >
+              完成
+            </button>
+          </div>
         </Modal>
       ) : null}
     </section>

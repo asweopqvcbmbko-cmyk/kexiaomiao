@@ -8,7 +8,7 @@ import type { AirconElectricityResult } from '../../types/aircon-electricity.ts'
 import type { DormElectricityResult } from '../../types/dorm-electricity.ts'
 
 export type NativePushChannel = 'haust_course' | 'haust_exam' | 'haust_power' | 'haust_digest'
-export type NativePushRoute = 'home' | 'schedule' | 'exam' | 'dashboard' | 'notices' | 'chargers'
+export type NativePushRoute = 'home' | 'schedule' | 'exam' | 'dashboard' | 'resources' | 'notices' | 'chargers'
 export type LiveChipMode = 'countdown' | 'room' | 'course'
 
 export interface NativePushScheduleItem {
@@ -450,7 +450,7 @@ export function buildNativePushSchedules(
               channel: 'haust_exam',
               title: `考前复习资料 · ${ex.name}`,
               body: `距考试还有 ${leadDays} 天，已为你本地匹配 ${matched.length} 份复习资料（《${topTitle}》${matched.length > 1 ? '等' : ''}），点击直达复习`,
-              route: 'dashboard'
+              route: 'resources'
             })
           }
         }
@@ -899,7 +899,7 @@ export async function consumePendingPushRoute(): Promise<NativePushRoute | null>
   if (!isAndroidNativePushSupported()) return null
   try {
     const { route } = await NativePush.consumePendingRoute()
-    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'notices' || route === 'chargers') {
+    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'resources' || route === 'notices' || route === 'chargers') {
       return route
     }
     return null
@@ -915,7 +915,7 @@ export function subscribeNativePushRoute(cb: (route: NativePushRoute) => void): 
   void NativePush.addListener('pushRoute', (ev) => {
     if (!active) return
     const route = ev?.route
-    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'notices' || route === 'chargers') {
+    if (route === 'home' || route === 'schedule' || route === 'exam' || route === 'dashboard' || route === 'resources' || route === 'notices' || route === 'chargers') {
       cb(route)
     }
   }).then((h) => {

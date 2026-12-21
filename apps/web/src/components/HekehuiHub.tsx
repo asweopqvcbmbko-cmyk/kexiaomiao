@@ -14,6 +14,7 @@ import {
   readCachedHekehuiCatalog,
   readGpaCourses,
   readHekehuiFavorites,
+  removeLocalUgcResource,
   reportUgcResource,
   scoreToGpa5,
   shouldAutoSyncHekehui,
@@ -135,6 +136,7 @@ function DocumentPreviewModal(props: {
   }, [])
 
   useEffect(() => {
+    setReportOpen(false)
     if (!resource) {
       pdfDocRef.current?.destroy?.().catch(() => {})
       pdfDocRef.current = null
@@ -380,6 +382,7 @@ export function HekehuiHub(props: {
   timetableCourses?: Course[]
   onOpenChaoxingCourse?: (course?: ChaoxingCourse, examUrl?: string) => void
 }) {
+  const { onToast } = props
   const initialCache = useMemo(() => readCachedHekehuiCatalog(), [])
   const [catalog, setCatalog] = useState<CampusCatalog>(initialCache.catalog)
   const [syncing, setSyncing] = useState(false)
@@ -419,15 +422,15 @@ export function HekehuiHub(props: {
     setSyncing(false)
     if (res.source === 'remote-updated') {
       setSyncNote('已同步最新')
-      if (force) props.onToast?.('河科汇目录已更新')
+      if (force) onToast?.('河科汇目录已更新')
     } else if (res.source === 'remote-not-modified') {
       setSyncNote('已是最新')
-      if (force) props.onToast?.('河科汇目录已是最新')
+      if (force) onToast?.('河科汇目录已是最新')
     } else {
       setSyncNote('离线缓存')
-      if (force) props.onToast?.('网络暂不可用，当前显示离线缓存')
+      if (force) onToast?.('网络暂不可用，当前显示离线缓存')
     }
-  }, [props])
+  }, [onToast])
 
   useEffect(() => {
     if (shouldAutoSyncHekehui()) {
@@ -463,13 +466,13 @@ export function HekehuiHub(props: {
 
   const handleDismissExamGroup = useCallback((key: string) => {
     setDismissedExamRecs((prev) => writeDismissedExamRecs([...prev, key]))
-    props.onToast?.('已隐藏该课程考前推荐，可随时点击「恢复隐藏」')
-  }, [props])
+    onToast?.('已隐藏该课程考前推荐，可随时点击「恢复隐藏」')
+  }, [onToast])
 
   const handleRestoreDismissed = useCallback(() => {
     setDismissedExamRecs(writeDismissedExamRecs([]))
-    props.onToast?.('已恢复全部考前推荐')
-  }, [props])
+    onToast?.('已恢复全部考前推荐')
+  }, [onToast])
 
   const handleUpdateManualBinding = useCallback((key: string, resourceIds: string[]) => {
     setManualExamBindings((prev) => {
@@ -481,8 +484,8 @@ export function HekehuiHub(props: {
       }
       return writeManualExamBindings(next)
     })
-    props.onToast?.(resourceIds.length ? '已绑定所选资料至该考前课程' : '已恢复自动匹配')
-  }, [props])
+    onToast?.(resourceIds.length ? '已绑定所选资料至该考前课程' : '已恢复自动匹配')
+  }, [onToast])
 
   const examRecommendations = useMemo(
     () =>
@@ -966,10 +969,8 @@ export function HekehuiHub(props: {
         onClose={() => setPreviewItem(null)}
         onToast={props.onToast}
         onQuarantined={(id) => {
-          setCatalog((prev) => ({
-            ...prev,
-            resources: prev.resources.filter((r) => r.id !== id)
-          }))
+          const updated = removeLocalUgcResource(id)
+          setCatalog(updated)
         }}
       />
 

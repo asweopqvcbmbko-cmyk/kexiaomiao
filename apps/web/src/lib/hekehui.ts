@@ -175,6 +175,7 @@ export interface GpaCourseEntry {
 }
 
 const CATALOG_DATA_KEY = 'hekehui:catalog:data:v1'
+const CATALOG_OFFICIAL_DATA_KEY = 'hekehui:catalog:official:v1'
 const CATALOG_ETAG_KEY = 'hekehui:catalog:etag:v1'
 const CATALOG_SYNCED_AT_KEY = 'hekehui:catalog:syncedAt:v1'
 const FAVORITES_KEY = 'hekehui:favorites:v1'
@@ -187,11 +188,21 @@ export const FALLBACK_CATALOG = fallbackCatalogRaw as unknown as CampusCatalog
 
 let memoryCatalogState: {
   catalog: CampusCatalog
+  officialCatalog: CampusCatalog
   etag: string | null
   syncedAt: string | null
   hasLocalCache: boolean
   lastCheckMs: number
 } | null = null
+
+function stripRemoteUgcFromCatalog(catalog: CampusCatalog): CampusCatalog {
+  return {
+    ...catalog,
+    resources: catalog.resources.filter(
+      (r) => !(r.sourceType === 'ugc' && /^https:\/\/files\.luoyangcampus\.cn\/uploads\/ugc\//i.test(r.r2Url))
+    )
+  }
+}
 
 function isValidCatalogShape(value: unknown): value is CampusCatalog {
   if (!value || typeof value !== 'object') return false
@@ -223,25 +234,49 @@ export function readCachedHekehuiCatalog(): {
   }
   try {
     const raw = localStorage.getItem(CATALOG_DATA_KEY)
+    const rawOfficial = localStorage.getItem(CATALOG_OFFICIAL_DATA_KEY)
     const etag = localStorage.getItem(CATALOG_ETAG_KEY)
     const syncedAt = localStorage.getItem(CATALOG_SYNCED_AT_KEY)
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
       if (isValidCatalogShape(parsed)) {
-        memoryCatalogState = { catalog: parsed, etag, syncedAt, hasLocalCache: true, lastCheckMs: 0 }
+        let officialCatalog = stripRemoteUgcFromCatalog(parsed)
+        if (rawOfficial) {
+          try {
+            const parsedOfficial: unknown = JSON.parse(rawOfficial)
+            if (isValidCatalogShape(parsedOfficial)) officialCatalog = parsedOfficial
+          } catch {
+            // ignore corrupted official cache
+          }
+        }
+        memoryCatalogState = { catalog: parsed, officialCatalog, etag, syncedAt, hasLocalCache: true, lastCheckMs: 0 }
         return { catalog: parsed, etag, syncedAt, hasLocalCache: true }
       }
     }
   } catch {
     // ignore storage errors
   }
-  memoryCatalogState = { catalog: FALLBACK_CATALOG, etag: null, syncedAt: null, hasLocalCache: false, lastCheckMs: 0 }
+  memoryCatalogState = {
+    catalog: FALLBACK_CATALOG,
+    officialCatalog: FALLBACK_CATALOG,
+    etag: null,
+    syncedAt: null,
+    hasLocalCache: false,
+    lastCheckMs: 0
+  }
   return { catalog: FALLBACK_CATALOG, etag: null, syncedAt: null, hasLocalCache: false }
 }
 
-function saveCatalogCache(catalog: CampusCatalog, etag: string | null, syncedAt: string): void {
+function saveCatalogCache(
+  catalog: CampusCatalog,
+  etag: string | null,
+  syncedAt: string,
+  officialCatalog?: CampusCatalog
+): void {
+  const nextOfficial = officialCatalog ?? memoryCatalogState?.officialCatalog ?? stripRemoteUgcFromCatalog(catalog)
   memoryCatalogState = {
     catalog,
+    officialCatalog: nextOfficial,
     etag,
     syncedAt,
     hasLocalCache: true,
@@ -249,6 +284,7 @@ function saveCatalogCache(catalog: CampusCatalog, etag: string | null, syncedAt:
   }
   try {
     localStorage.setItem(CATALOG_DATA_KEY, JSON.stringify(catalog))
+    localStorage.setItem(CATALOG_OFFICIAL_DATA_KEY, JSON.stringify(nextOfficial))
     localStorage.setItem(CATALOG_SYNCED_AT_KEY, syncedAt)
     if (etag) localStorage.setItem(CATALOG_ETAG_KEY, etag)
   } catch {
@@ -294,7 +330,7 @@ export function mergeOfficialAndUgcCatalog(
   }
 }
 
-async function fetchRemoteUgcCatalog(): Promise<{ resources: ResourceItem[]; updatedAt?: string }> {
+async function fetchRemoteUgcCatalog(): Promise<{ ok: boolean; resources: ResourceItem[]; updatedAt?: string }> {
   try {
     let status = 0
     let payload: unknown = null
@@ -317,29 +353,44 @@ async function fetchRemoteUgcCatalog(): Promise<{ resources: ResourceItem[]; upd
       status = res.status
       if (status === 200) payload = await res.json()
     }
+    if (status === 404) {
+      return { ok: true, resources: [] }
+    }
     if (status === 200 && payload && typeof payload === 'object') {
       const doc = payload as { resources?: unknown; updatedAt?: unknown }
       if (Array.isArray(doc.resources)) {
         return {
+          ok: true,
           resources: doc.resources as ResourceItem[],
           updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : undefined
         }
       }
     }
   } catch {
-    // ignore missing ugc-catalog.json
+    // network/parse error: preserve existing cached UGC rather than wiping it
   }
-  return { resources: [] }
+  return { ok: false, resources: [] }
 }
 
 export function upsertLocalUgcResource(resource: ResourceItem): CampusCatalog {
   const cached = readCachedHekehuiCatalog()
+  const nowIso = new Date().toISOString()
   const nextCatalog: CampusCatalog = {
     ...cached.catalog,
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
     resources: [resource, ...cached.catalog.resources.filter((r) => r.id !== resource.id)]
   }
-  saveCatalogCache(nextCatalog, cached.etag, new Date().toISOString())
+  saveCatalogCache(nextCatalog, cached.etag, nowIso)
+  return nextCatalog
+}
+
+export function removeLocalUgcResource(resourceId: string): CampusCatalog {
+  const cached = readCachedHekehuiCatalog()
+  const nextCatalog: CampusCatalog = {
+    ...cached.catalog,
+    resources: cached.catalog.resources.filter((r) => r.id !== resourceId)
+  }
+  saveCatalogCache(nextCatalog, cached.etag, cached.syncedAt || new Date().toISOString())
   return nextCatalog
 }
 
@@ -383,19 +434,27 @@ export async function syncHekehuiCatalog(force = false): Promise<HekehuiSyncResu
     }
 
     const ugc = await ugcPromise
+    const fallbackCachedUgc = cached.catalog.resources.filter(
+      (r) => r.sourceType === 'ugc' && /^https:\/\/files\.luoyangcampus\.cn\/uploads\/ugc\//i.test(r.r2Url)
+    )
+    const effectiveUgcResources = ugc.ok ? ugc.resources : fallbackCachedUgc
+    const effectiveUgcUpdatedAt = ugc.ok ? ugc.updatedAt : undefined
 
     if (status === 304) {
-      const merged = mergeOfficialAndUgcCatalog(cached.catalog, ugc.resources, ugc.updatedAt)
-      saveCatalogCache(merged, nextEtag, nowIso)
+      const baseOfficial = memoryCatalogState?.officialCatalog ?? stripRemoteUgcFromCatalog(cached.catalog)
+      const merged = mergeOfficialAndUgcCatalog(baseOfficial, effectiveUgcResources, effectiveUgcUpdatedAt)
+      const prevIds = cached.catalog.resources.map((r) => r.id).join(',')
+      const nextIds = merged.resources.map((r) => r.id).join(',')
+      saveCatalogCache(merged, nextEtag, nowIso, baseOfficial)
       return {
         catalog: merged,
-        source: ugc.resources.length > 0 ? 'remote-updated' : 'remote-not-modified',
+        source: prevIds !== nextIds ? 'remote-updated' : 'remote-not-modified',
         syncedAt: nowIso
       }
     }
     if (status === 200 && isValidCatalogShape(payload)) {
-      const merged = mergeOfficialAndUgcCatalog(payload, ugc.resources, ugc.updatedAt)
-      saveCatalogCache(merged, nextEtag, nowIso)
+      const merged = mergeOfficialAndUgcCatalog(payload, effectiveUgcResources, effectiveUgcUpdatedAt)
+      saveCatalogCache(merged, nextEtag, nowIso, payload)
       return { catalog: merged, source: 'remote-updated', syncedAt: nowIso }
     }
     throw new Error(`HTTP ${status || 'ERR'}`)
@@ -750,6 +809,21 @@ export async function extractSampleTextForAiReview(file: File): Promise<string> 
   return ''
 }
 
+async function fetchWithTimeout(input: string, init: RequestInit, timeoutMs: number, timeoutMessage: string): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(input, { ...init, signal: controller.signal })
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(timeoutMessage)
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function submitUgcViaWorker(
   payload: UgcSubmissionPayload,
   file?: File | null
@@ -776,16 +850,21 @@ export async function submitUgcViaWorker(
       sampleText = await extractSampleTextForAiReview(file)
     }
 
-    const presignRes = await fetch(`${baseUrl}/api/ugc/presign`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fileName: file.name,
-        fileSizeBytes: file.size,
-        contentType: file.type || 'application/octet-stream',
-        trustCode: payload.trustCode || undefined
-      })
-    })
+    const presignRes = await fetchWithTimeout(
+      `${baseUrl}/api/ugc/presign`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          contentType: file.type || 'application/octet-stream',
+          trustCode: payload.trustCode || undefined
+        })
+      },
+      15000,
+      '申请上传凭证超时，请检查网络后重试或改用复制发群审核'
+    )
     const presignJson = (await presignRes.json().catch(() => ({}))) as {
       uploadUrl?: string
       objectKey?: string
@@ -798,11 +877,16 @@ export async function submitUgcViaWorker(
       throw new Error('安全校验失败：目标路径必须位于 pending/ 隔离区')
     }
 
-    const putRes = await fetch(presignJson.uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-      body: file
-    })
+    const putRes = await fetchWithTimeout(
+      presignJson.uploadUrl,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        body: file
+      },
+      60000,
+      '文件上传超时，请稍后重试或改填网盘分享链接'
+    )
     if (!putRes.ok) {
       const errBody = (await putRes.json().catch(() => ({}))) as { error?: string }
       throw new Error(errBody.error || `文件上传至隔离区失败（HTTP ${putRes.status}）`)
@@ -810,18 +894,23 @@ export async function submitUgcViaWorker(
     pendingObjectKey = presignJson.objectKey
   }
 
-  const submitRes = await fetch(`${baseUrl}/api/ugc/submit`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...payload,
-      pendingObjectKey,
-      fileName,
-      fileType,
-      fileSizeBytes,
-      sampleText
-    })
-  })
+  const submitRes = await fetchWithTimeout(
+    `${baseUrl}/api/ugc/submit`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        pendingObjectKey,
+        fileName,
+        fileType,
+        fileSizeBytes,
+        sampleText
+      })
+    },
+    45000,
+    '投稿审核请求超时，请稍后重试或改用复制发群审核'
+  )
   const submitJson = (await submitRes.json().catch(() => ({}))) as {
     status?: 'published' | 'pending' | 'rejected'
     reviewMode?: WorkerUgcSubmitResult['reviewMode']
@@ -856,11 +945,16 @@ export async function reportUgcResource(
       message: '当前版本未启用在线举报通道，请在群内反馈管理员处理'
     }
   }
-  const res = await fetch(`${baseUrl}/api/ugc/report`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ resourceId, reason, detail })
-  })
+  const res = await fetchWithTimeout(
+    `${baseUrl}/api/ugc/report`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resourceId, reason, detail })
+    },
+    15000,
+    '举报请求超时，请稍后重试'
+  )
   const json = (await res.json().catch(() => ({}))) as {
     ok?: boolean
     quarantined?: boolean

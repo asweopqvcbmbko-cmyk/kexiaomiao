@@ -31,6 +31,7 @@ const MentorsPage = lazy(() => import('./pages/MentorsPage').then((m) => ({ defa
 import { ContributorHeaderPill } from './components/ContributorSupport'
 import { readDauEnabled, setDauAppVersion, startDailyActiveReporter, subscribeDauEnabled, trackAppEvent } from './lib/dau'
 import { clearDiagnosticLogs } from './lib/diagnostics'
+import { clearExamResourcePrefs } from './lib/exam-resource-match'
 import { buildWidgetSnapshot, syncCampusWidgetSnapshot } from './android/lib/campus-widget'
 import { Dashboard, useChaoxingCourseData } from './pages/Dashboard'
 import {
@@ -850,6 +851,9 @@ export default function App() {
       } else if (route === 'dashboard') {
         setSub(null)
         setTab('dashboard')
+      } else if (route === 'resources') {
+        setSub(null)
+        setTab('resources')
       } else if (route === 'notices') {
         setTab('home')
         setSub('notices')
@@ -2915,6 +2919,7 @@ export default function App() {
           clearChaoxingState()
           clearDiagnosticLogs()
           clearHomeSnapshot()
+          clearExamResourcePrefs()
           if (!demoMode) {
             setTable(null)
             setExams([])
@@ -2939,6 +2944,7 @@ export default function App() {
           clearChaoxingState()
           clearDiagnosticLogs()
           clearHomeSnapshot()
+          clearExamResourcePrefs()
           setTable(null)
           setExams([])
           setCard(null)

@@ -212,17 +212,18 @@ function HekehuiUgcModalInner(props: {
   const handleWorkerSubmit = async () => {
     const payload = buildValidatedPayload()
     if (!payload) return
+    const uploadFile = payload.kind === 'submit' ? selectedFile : null
     setSubmitting(true)
     haptic('light')
     writeSavedTrustCode(trustCode)
     try {
-      const res = await submitUgcViaWorker(payload, selectedFile)
+      const res = await submitUgcViaWorker(payload, uploadFile)
       recordSubmission(
         {
           ...payload,
           pendingObjectKey: res.pendingObjectKey,
-          fileName: selectedFile?.name,
-          fileSizeBytes: selectedFile?.size
+          fileName: uploadFile?.name,
+          fileSizeBytes: uploadFile?.size
         },
         'worker',
         { id: res.submissionId, status: res.status, reviewMode: res.reviewMode }
@@ -319,6 +320,7 @@ function HekehuiUgcModalInner(props: {
           onClick={() => {
             haptic('light')
             setKind('request')
+            setSelectedFile(null)
             setErrorMsg('')
           }}
         >
@@ -425,8 +427,11 @@ function HekehuiUgcModalInner(props: {
                   <label className="hk-ugc-file-drop">
                     <input
                       type="file"
-                      accept=".pdf,.docx,.pptx,.zip"
-                      onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
+                      accept=".pdf,.docx,.pptx,.zip,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip"
+                      onChange={(e) => {
+                        handleFileChange(e.target.files?.[0] || null)
+                        e.currentTarget.value = ''
+                      }}
                     />
                     <Icon name="upload" />
                     <span>
@@ -529,12 +534,16 @@ function HekehuiUgcModalInner(props: {
               disabled={submitting}
               onClick={() => void handleWorkerSubmit()}
             >
-              <Icon name="upload" />{' '}
+              <Icon name={kind === 'request' ? 'chat' : 'upload'} />{' '}
               {submitting
-                ? '正在上传并审核…'
-                : trustCode.trim()
-                  ? '免审直传上架'
-                  : '上传并自动初审'}
+                ? kind === 'request'
+                  ? '正在登记求资料…'
+                  : '正在上传并审核…'
+                : kind === 'request'
+                  ? '提交求资料需求'
+                  : trustCode.trim()
+                    ? '免审直传上架'
+                    : '上传并自动初审'}
             </button>
           ) : (
             <button
@@ -601,7 +610,15 @@ function HekehuiUgcModalInner(props: {
                     <b>{item.course} · {item.materialType}</b>
                     <small>
                       {item.kind === 'request' ? '求资料' : '投稿'} · {item.submittedAt.slice(0, 10)} ·{' '}
-                      {item.channel === 'worker' ? '已入隔离区' : item.channel === 'github-issue' ? 'GitHub 审核单' : '已复制发群'}
+                      {item.channel === 'worker'
+                        ? item.status === 'published'
+                          ? '自动上架'
+                          : item.kind === 'request'
+                            ? '已登记需求'
+                            : '已入隔离区'
+                        : item.channel === 'github-issue'
+                          ? 'GitHub 审核单'
+                          : '已复制发群'}
                     </small>
                   </div>
                   <span className={item.status === 'published' ? 'hk-ugc-published-badge' : 'hk-ugc-pending-badge'}>
