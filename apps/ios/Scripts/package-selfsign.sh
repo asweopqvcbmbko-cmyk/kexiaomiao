@@ -12,11 +12,11 @@ output_dir="$2"
 version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$source_app/Info.plist")
 build=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$source_app/Info.plist")
 ipa="$output_dir/kexiaomiao-ios-v$version.ipa"
-label="$output_dir/kexiaomiao-ios-v$version.release-label.txt"
+metadata="$output_dir/ios-release.json"
 
 mkdir -p "$output_dir"
-if [ -e "$ipa" ] || [ -e "$label" ]; then
-    echo "The output already contains an IPA or release label for v$version." >&2
+if [ -e "$ipa" ] || [ -e "$metadata" ]; then
+    echo "The output already contains an IPA or release metadata for v$version." >&2
     exit 1
 fi
 
@@ -39,6 +39,7 @@ codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$scratch/Payload" "$scratch/package.ipa"
 unzip -tq "$scratch/package.ipa"
 
+digest=$(shasum -a 256 "$scratch/package.ipa" | cut -d ' ' -f1)
 cp "$scratch/package.ipa" "$ipa"
-printf 'iOS self-sign build %s\n' "$build_id" > "$label"
-printf '%s\n%s\n' "$ipa" "$label"
+printf '{"buildID":"%s","digest":"sha256:%s"}\n' "$build_id" "$digest" > "$metadata"
+printf '%s\n%s\n' "$ipa" "$metadata"
