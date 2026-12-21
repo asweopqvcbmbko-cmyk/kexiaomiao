@@ -31,6 +31,7 @@ let package = Package(
                 .copy("xiyuan-campus.json"),
                 .copy("campus-pois.json"),
                 .copy("college-notice-sources.json"),
+                .copy("mentors.json"),
                 .copy("DemoFixtures")
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]

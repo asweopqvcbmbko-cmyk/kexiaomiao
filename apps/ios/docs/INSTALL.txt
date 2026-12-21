@@ -1,6 +1,6 @@
-科小喵 iOS 0.3.9 自签安装说明
+科小喵 iOS 0.4.0 自签安装说明
 
-适用设备为 iOS 17 或更新版本的 iPhone。请使用随附的「kexiaomiao-ios-v0.3.9.ipa」，准备一台 Mac 或 Windows 电脑、一根数据线，以及自己的 Apple 账号。IPA 可直接存到 iPhone 的「文件」App。
+适用设备为 iOS 17 或更新版本的 iPhone。请使用随附的「kexiaomiao-ios-v0.4.0.ipa」，准备一台 Mac 或 Windows 电脑、一根数据线，以及自己的 Apple 账号。IPA 可直接存到 iPhone 的「文件」App。
 
 一、首次安装
 

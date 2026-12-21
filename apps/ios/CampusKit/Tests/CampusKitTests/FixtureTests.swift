@@ -132,14 +132,14 @@ struct FixtureTests {
     @Test("Release history deduplicates the current version and detects newer upstream versions numerically")
     func upstreamReleaseHistory() throws {
         let data = Data(#"""
-        {"schemaVersion":1,"stable":{"channel":"stable","versionCode":46,"versionName":"0.3.10","notes":"地图更新"},
-         "changelog":[{"channel":"stable","versionCode":45,"versionName":"0.3.9","notes":"上一版"},
-                      {"channel":"stable","versionCode":46,"versionName":"0.3.10","notes":"地图更新"}]}
+        {"schemaVersion":1,"stable":{"channel":"stable","versionCode":47,"versionName":"0.4.1","notes":"地图更新"},
+         "changelog":[{"channel":"stable","versionCode":46,"versionName":"0.4.0","notes":"上一版"},
+                      {"channel":"stable","versionCode":47,"versionName":"0.4.1","notes":"地图更新"}]}
         """#.utf8)
         let manifest = try CampusReleaseManifest.parse(data)
         #expect(manifest.hasNewUpstreamRelease)
-        #expect(manifest.history.map(\.tag) == ["v0.3.10", "v0.3.9"])
-        #expect(manifest.stable.url.lastPathComponent == "v0.3.10")
+        #expect(manifest.history.map(\.tag) == ["v0.4.1", "v0.4.0"])
+        #expect(manifest.stable.url.lastPathComponent == "v0.4.1")
     }
 
     @Test("App Store lookup matches the app bundle and compares numeric versions")

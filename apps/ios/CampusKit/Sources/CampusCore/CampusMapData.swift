@@ -145,6 +145,20 @@ public struct CampusMapData: Sendable {
         lat >= bounds.minLat - pad && lat <= bounds.maxLat + pad
     }
 
+    /// The map bounds are WGS-84, as are coordinates supplied by Core Location.
+    public static func campus(forLocation coordinate: CampusCoordinate, accuracy: Double) -> String? {
+        guard accuracy.isFinite, (0...120).contains(accuracy) else { return nil }
+        let candidates = [map(for: "kaiyuan"), map(for: "xiyuan")].compactMap { map -> (String, Double)? in
+            let bounds = map.bounds
+            let nearest = (lng: min(max(coordinate.lng, bounds.minLng), bounds.maxLng),
+                           lat: min(max(coordinate.lat, bounds.minLat), bounds.maxLat))
+            guard let distance = ChargeRules.haversineMeters(from: coordinate, to: nearest),
+                  distance <= min(accuracy, 60) else { return nil }
+            return (map.id, distance)
+        }
+        return candidates.min { $0.1 < $1.1 }?.0
+    }
+
     private init(campus: String) {
         id = campus
         let root = Self.readJSON("\(campus)-campus")

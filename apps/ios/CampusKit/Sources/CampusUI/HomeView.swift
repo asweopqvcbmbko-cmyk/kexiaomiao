@@ -18,6 +18,7 @@ public struct HomeView: View {
     @State private var campusCardOpen = false
     @State private var classrooms: ClassroomDestination?
     @State private var pickupOpen = false
+    @State private var mentorsOpen = false
     @ObservedObject public var controller: ChargeController
     public var onOpenChargers: () -> Void
     public var onOpenResources: () -> Void
@@ -221,6 +222,7 @@ public struct HomeView: View {
             if phase == .active { now = .now }
         }
         .sheet(isPresented: $pickupOpen) { PickupCodeView() }
+        .sheet(isPresented: $mentorsOpen) { CampusMentorsView() }
         .onChange(of: mapLocation.fix) { _, fix in
             guard let fix else { return }
             showLocation(fix)
@@ -264,9 +266,8 @@ public struct HomeView: View {
 
     private func showLocation(_ fix: CLLocation) {
         let coordinate = fix.coordinate
-        let nearby = ["kaiyuan", "xiyuan"].first {
-            CampusMapData.map(for: $0).contains(lng: coordinate.longitude, lat: coordinate.latitude)
-        }
+        let nearby = CampusMapData.campus(forLocation: (coordinate.longitude, coordinate.latitude),
+                                          accuracy: fix.horizontalAccuracy)
         guard let nearby else {
             userLocation = nil
             locationAccuracy = nil
@@ -463,7 +464,10 @@ public struct HomeView: View {
                     viewMode = viewMode.next
                 }
                 mapActionCircle(.pin, label: mapLocation.isLocating ? "正在定位" : "定位我的当前位置") {
+                    guard !mapLocation.isLocating else { return }
                     Haptics.light()
+                    userLocation = nil
+                    locationAccuracy = nil
                     mapLocation.locate()
                 }
             }
@@ -1023,6 +1027,11 @@ public struct HomeView: View {
 
     private var guideCards: some View {
         VStack(spacing: 10) {
+            Button { mentorsOpen = true } label: {
+                guideCard(icon: .user, tone: theme.iris, title: "导师查询",
+                          sub: "按姓名、学院和研究方向查询公开导师信息")
+            }
+            .buttonStyle(PressScaleButtonStyle())
             Button { openClassrooms() } label: {
                 guideCard(icon: .grid, tone: theme.hueBlue, title: "空闲教室查询",
                           sub: "按教学楼与节次查自习空教室 · 支持连空筛选与地图导航")
@@ -1091,6 +1100,8 @@ final class CampusMapLocation: NSObject, ObservableObject, @preconcurrency CLLoc
 
     private var bestFix: CLLocation?
     private var timeout: Task<Void, Never>?
+    private var accuracyRequest: Task<Void, Never>?
+    private var startedAt: Date?
 
     func locate() {
         guard !isLocating else { return }
@@ -1121,28 +1132,43 @@ final class CampusMapLocation: NSObject, ObservableObject, @preconcurrency CLLoc
     }
 
     private func startUpdates() {
-        guard timeout == nil else { return }
-        guard manager.accuracyAuthorization == .fullAccuracy else {
-            finish(error: "请在系统定位设置中为科小喵开启「精确位置」，以便在校区地图上定位。")
+        guard timeout == nil, accuracyRequest == nil else { return }
+        if manager.accuracyAuthorization == .reducedAccuracy {
+            accuracyRequest = Task { [weak self] in
+                guard let self else { return }
+                try? await manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "CampusMapLocation")
+                guard !Task.isCancelled, isLocating else { return }
+                accuracyRequest = nil
+                if manager.accuracyAuthorization == .fullAccuracy {
+                    startUpdates()
+                } else {
+                    finish(error: "当前仅允许大概位置。请在系统设置中为科小喵开启「精确位置」，然后重试。")
+                }
+            }
             return
         }
+        startedAt = .now
         manager.startUpdatingLocation()
         timeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(9)) } catch { return }
+            do { try await Task.sleep(for: .seconds(14)) } catch { return }
             guard let self else { return }
-            if let bestFix, bestFix.horizontalAccuracy <= 120 {
+            if let bestFix, Date.now.timeIntervalSince(bestFix.timestamp) <= 8 {
                 finish(using: bestFix)
             } else {
-                finish(error: "暂时无法获得足够准确的位置，请稍后重试。")
+                finish(error: "暂时无法获得足够准确的位置。可以走到开阔处再试一次。")
             }
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard isLocating else { return }
+        guard isLocating, let startedAt else { return }
+        let now = Date.now
         for location in locations where CLLocationCoordinate2DIsValid(location.coordinate) &&
-            location.horizontalAccuracy >= 0 && abs(location.timestamp.timeIntervalSinceNow) <= 15 {
-            if location.horizontalAccuracy < (bestFix?.horizontalAccuracy ?? .infinity) { bestFix = location }
+            (0...120).contains(location.horizontalAccuracy) &&
+            location.timestamp >= startedAt && abs(location.timestamp.timeIntervalSince(now)) <= 5 {
+            if let previous = bestFix, now.timeIntervalSince(previous.timestamp) <= 5,
+               previous.horizontalAccuracy < location.horizontalAccuracy { continue }
+            bestFix = location
         }
         if let bestFix, bestFix.horizontalAccuracy <= 35 { finish(using: bestFix) }
     }
@@ -1156,6 +1182,9 @@ final class CampusMapLocation: NSObject, ObservableObject, @preconcurrency CLLoc
         manager.stopUpdatingLocation()
         timeout?.cancel()
         timeout = nil
+        accuracyRequest?.cancel()
+        accuracyRequest = nil
+        startedAt = nil
         isLocating = false
         self.fix = fix
         self.error = error
