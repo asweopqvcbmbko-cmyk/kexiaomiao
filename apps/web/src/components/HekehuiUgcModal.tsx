@@ -16,9 +16,12 @@ import {
   formatUgcReviewText,
   getConfiguredUgcWorkerUrl,
   isValidShareLink,
+  readSavedTrustCode,
   readUgcSubmissions,
   submitUgcViaWorker,
+  upsertLocalUgcResource,
   validateUgcFile,
+  writeSavedTrustCode,
   type LocalUgcSubmissionRecord,
   type ResourceItem,
   type StudyDiscipline,
@@ -84,9 +87,18 @@ export function HekehuiUgcModal(props: {
   resources: ResourceItem[]
   onClose: () => void
   onToast?: (msg: string) => void
+  onPublished?: (resource: ResourceItem) => void
 }) {
   if (!props.open) return null
-  return <HekehuiUgcModalInner prefill={props.prefill} resources={props.resources} onClose={props.onClose} onToast={props.onToast} />
+  return (
+    <HekehuiUgcModalInner
+      prefill={props.prefill}
+      resources={props.resources}
+      onClose={props.onClose}
+      onToast={props.onToast}
+      onPublished={props.onPublished}
+    />
+  )
 }
 
 function HekehuiUgcModalInner(props: {
@@ -94,6 +106,7 @@ function HekehuiUgcModalInner(props: {
   resources: ResourceItem[]
   onClose: () => void
   onToast?: (msg: string) => void
+  onPublished?: (resource: ResourceItem) => void
 }) {
   const pf = props.prefill
   const initCourse = pf?.course || ''
@@ -113,6 +126,7 @@ function HekehuiUgcModalInner(props: {
   const [extractCode, setExtractCode] = useState('')
   const [aliasesInput, setAliasesInput] = useState('')
   const [contributor, setContributor] = useState('')
+  const [trustCode, setTrustCode] = useState(readSavedTrustCode)
   const [summary, setSummary] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [agreed, setAgreed] = useState(true)
@@ -171,16 +185,25 @@ function HekehuiUgcModalInner(props: {
       extractCode: extractCode.trim() || undefined,
       aliases: aliases.length ? aliases : undefined,
       summary: summary.trim() || undefined,
-      contributor: contributor.trim() || undefined
+      contributor: contributor.trim() || undefined,
+      trustCode: trustCode.trim() || undefined
     }
   }
 
-  const recordSubmission = (payload: UgcSubmissionPayload, channel: LocalUgcSubmissionRecord['channel'], id?: string) => {
+  const recordSubmission = (
+    payload: UgcSubmissionPayload,
+    channel: LocalUgcSubmissionRecord['channel'],
+    opts?: { id?: string; status?: 'pending' | 'published'; reviewMode?: LocalUgcSubmissionRecord['reviewMode'] }
+  ) => {
+    const safePayload = { ...payload }
+    delete safePayload.trustCode
+    delete safePayload.sampleText
     const next = appendUgcSubmission({
-      ...payload,
-      id: id || `ugc-${Date.now().toString(36)}`,
+      ...safePayload,
+      id: opts?.id || `ugc-${Date.now().toString(36)}`,
       channel,
-      status: 'pending',
+      status: opts?.status || 'pending',
+      reviewMode: opts?.reviewMode,
       submittedAt: new Date().toISOString()
     })
     setHistory(next)
@@ -191,6 +214,7 @@ function HekehuiUgcModalInner(props: {
     if (!payload) return
     setSubmitting(true)
     haptic('light')
+    writeSavedTrustCode(trustCode)
     try {
       const res = await submitUgcViaWorker(payload, selectedFile)
       recordSubmission(
@@ -201,10 +225,24 @@ function HekehuiUgcModalInner(props: {
           fileSizeBytes: selectedFile?.size
         },
         'worker',
-        res.submissionId
+        { id: res.submissionId, status: res.status, reviewMode: res.reviewMode }
       )
       trackAppEvent('hk_ugc_submit')
-      props.onToast?.(`已提交至待审核队列（单号 ${res.submissionId}），审核通过后将自动收录`)
+      if (res.status === 'published' && res.resource) {
+        upsertLocalUgcResource(res.resource)
+        props.onPublished?.(res.resource)
+        props.onToast?.(
+          res.reviewMode === 'trust-code'
+            ? '免审口令通过，资料已自动上架并署名！'
+            : 'AI 初审通过，资料已自动上架（约 30 秒同步全校）'
+        )
+      } else {
+        props.onToast?.(
+          res.reason
+            ? `已进入隔离区待复核（${res.reason}）`
+            : `已提交至待审核队列（单号 ${res.submissionId}）`
+        )
+      }
       props.onClose()
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '提交失败，请稍后重试或改用复制投稿')
@@ -290,7 +328,11 @@ function HekehuiUgcModalInner(props: {
 
       <p className="hk-ugc-lead">
         {kind === 'submit'
-          ? '所有投稿均先进入待审核队列，经人工核验后合入 catalog.json 并同步至 Cloudflare R2（禁止匿名直写正式目录）。'
+          ? workerUrl
+            ? trustCode.trim()
+              ? '已填免审口令：选择本地文件验证通过后将直接免审上架，约 30 秒全校可见。'
+              : '支持本地文件上传经 AI 自动初审通过后 30 秒自动上架；存疑内容进入 pending/ 隔离区复核。'
+            : '所有投稿均先进入待审核队列，经核验后合入资料库并同步至 Cloudflare R2。'
           : '找不到某门考试课的复习资料？登记课程信息，学长学姐看到后会优先补录。'}
       </p>
 
@@ -377,22 +419,35 @@ function HekehuiUgcModalInner(props: {
         {kind === 'submit' ? (
           <>
             {workerUrl ? (
-              <div className="hk-ugc-field">
-                <span>直传文件至隔离区 pending/（支持 {UGC_ALLOWED_EXTENSIONS.join('/').toUpperCase()}，≤ {Math.round(UGC_MAX_FILE_BYTES / 1024 / 1024)}MB）</span>
-                <label className="hk-ugc-file-drop">
+              <>
+                <div className="hk-ugc-field">
+                  <span>直传本地文件（支持 {UGC_ALLOWED_EXTENSIONS.join('/').toUpperCase()}，≤ {Math.round(UGC_MAX_FILE_BYTES / 1024 / 1024)}MB）</span>
+                  <label className="hk-ugc-file-drop">
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,.pptx,.zip"
+                      onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
+                    />
+                    <Icon name="upload" />
+                    <span>
+                      {selectedFile
+                        ? `${selectedFile.name}（${formatBytes(selectedFile.size)}）`
+                        : '点击选择本地文件（AI 自动初审 / 口令免审秒上架）'}
+                    </span>
+                  </label>
+                </div>
+
+                <label className="hk-ugc-field">
+                  <span>贡献者免审口令（学委 / 特邀学长专属，选填）</span>
                   <input
-                    type="file"
-                    accept=".pdf,.docx,.pptx,.zip"
-                    onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
+                    type="password"
+                    autoComplete="off"
+                    value={trustCode}
+                    onChange={(e) => setTrustCode(e.target.value)}
+                    placeholder="有口令可直通免审秒上架；留空则走 AI 自动初审"
                   />
-                  <Icon name="upload" />
-                  <span>
-                    {selectedFile
-                      ? `${selectedFile.name}（${formatBytes(selectedFile.size)}）`
-                      : '点击选择本地文件，或留空改填下方网盘链接'}
-                  </span>
                 </label>
-              </div>
+              </>
             ) : null}
 
             <div className="hk-ugc-grid-link">
@@ -474,7 +529,12 @@ function HekehuiUgcModalInner(props: {
               disabled={submitting}
               onClick={() => void handleWorkerSubmit()}
             >
-              <Icon name="upload" /> {submitting ? '提交中…' : '提交至审核队列'}
+              <Icon name="upload" />{' '}
+              {submitting
+                ? '正在上传并审核…'
+                : trustCode.trim()
+                  ? '免审直传上架'
+                  : '上传并自动初审'}
             </button>
           ) : (
             <button
@@ -544,7 +604,13 @@ function HekehuiUgcModalInner(props: {
                       {item.channel === 'worker' ? '已入隔离区' : item.channel === 'github-issue' ? 'GitHub 审核单' : '已复制发群'}
                     </small>
                   </div>
-                  <span className="hk-ugc-pending-badge">待审核</span>
+                  <span className={item.status === 'published' ? 'hk-ugc-published-badge' : 'hk-ugc-pending-badge'}>
+                    {item.status === 'published'
+                      ? item.reviewMode === 'trust-code'
+                        ? '免审已上架'
+                        : 'AI 已上架'
+                      : '待审核'}
+                  </span>
                 </div>
               ))}
             </div>

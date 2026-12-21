@@ -2,6 +2,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import fallbackCatalogRaw from '../../../hekehui/data/catalog.json'
 
 export const HEKEHUI_CATALOG_ENDPOINT = 'https://files.luoyangcampus.cn/catalog.json'
+export const HEKEHUI_UGC_CATALOG_ENDPOINT = 'https://files.luoyangcampus.cn/ugc-catalog.json'
 
 export const STUDY_DISCIPLINES = [
   '高等数学与理化',
@@ -92,6 +93,8 @@ export interface UgcSubmissionPayload {
   aliases?: string[]
   summary?: string
   contributor?: string
+  trustCode?: string
+  sampleText?: string
   pendingObjectKey?: string
   fileName?: string
   fileSizeBytes?: number
@@ -101,8 +104,18 @@ export interface UgcSubmissionPayload {
 export interface LocalUgcSubmissionRecord extends UgcSubmissionPayload {
   id: string
   channel: 'worker' | 'github-issue' | 'clipboard'
-  status: 'pending'
+  status: 'pending' | 'published'
+  reviewMode?: 'trust-code' | 'ai-auto' | 'manual-queue' | 'request'
   submittedAt: string
+}
+
+export interface WorkerUgcSubmitResult {
+  status: 'published' | 'pending'
+  reviewMode?: 'trust-code' | 'ai-auto' | 'manual-queue' | 'request'
+  submissionId: string
+  reason?: string
+  pendingObjectKey?: string
+  resource?: ResourceItem
 }
 
 export interface ContributorStat {
@@ -166,6 +179,7 @@ const CATALOG_SYNCED_AT_KEY = 'hekehui:catalog:syncedAt:v1'
 const FAVORITES_KEY = 'hekehui:favorites:v1'
 const GPA_COURSES_KEY = 'hekehui:gpa:courses:v1'
 const UGC_SUBMISSIONS_KEY = 'hekehui:ugc:submissions:v1'
+const UGC_TRUST_CODE_KEY = 'hekehui:ugc:trustCode:v1'
 const CATALOG_SYNC_COOLDOWN_MS = 5 * 60 * 1000
 
 export const FALLBACK_CATALOG = fallbackCatalogRaw as unknown as CampusCatalog
@@ -253,6 +267,81 @@ export interface HekehuiSyncResult {
   error?: string
 }
 
+export function mergeOfficialAndUgcCatalog(
+  official: CampusCatalog,
+  ugcResources: ResourceItem[],
+  ugcUpdatedAt?: string
+): CampusCatalog {
+  if (!ugcResources.length) return official
+  const officialIds = new Set(official.resources.map((r) => r.id))
+  const cleanUgc = ugcResources.filter(
+    (r) =>
+      r &&
+      typeof r.id === 'string' &&
+      typeof r.title === 'string' &&
+      typeof r.r2Url === 'string' &&
+      /^https:\/\/files\.luoyangcampus\.cn\/uploads\//i.test(r.r2Url) &&
+      !officialIds.has(r.id)
+  )
+  if (!cleanUgc.length) return official
+  const mergedUpdatedAt =
+    ugcUpdatedAt && ugcUpdatedAt > official.updatedAt ? ugcUpdatedAt : official.updatedAt
+  return {
+    ...official,
+    updatedAt: mergedUpdatedAt,
+    resources: [...cleanUgc, ...official.resources]
+  }
+}
+
+async function fetchRemoteUgcCatalog(): Promise<{ resources: ResourceItem[]; updatedAt?: string }> {
+  try {
+    let status = 0
+    let payload: unknown = null
+    if (Capacitor.isNativePlatform()) {
+      const res = await CapacitorHttp.get({
+        url: HEKEHUI_UGC_CATALOG_ENDPOINT,
+        headers: { Accept: 'application/json' },
+        connectTimeout: 8000,
+        readTimeout: 8000
+      })
+      status = res.status
+      if (status === 200) {
+        payload = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+      }
+    } else {
+      const res = await fetch(HEKEHUI_UGC_CATALOG_ENDPOINT, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store'
+      })
+      status = res.status
+      if (status === 200) payload = await res.json()
+    }
+    if (status === 200 && payload && typeof payload === 'object') {
+      const doc = payload as { resources?: unknown; updatedAt?: unknown }
+      if (Array.isArray(doc.resources)) {
+        return {
+          resources: doc.resources as ResourceItem[],
+          updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : undefined
+        }
+      }
+    }
+  } catch {
+    // ignore missing ugc-catalog.json
+  }
+  return { resources: [] }
+}
+
+export function upsertLocalUgcResource(resource: ResourceItem): CampusCatalog {
+  const cached = readCachedHekehuiCatalog()
+  const nextCatalog: CampusCatalog = {
+    ...cached.catalog,
+    updatedAt: new Date().toISOString(),
+    resources: [resource, ...cached.catalog.resources.filter((r) => r.id !== resource.id)]
+  }
+  saveCatalogCache(nextCatalog, cached.etag, new Date().toISOString())
+  return nextCatalog
+}
+
 export async function syncHekehuiCatalog(force = false): Promise<HekehuiSyncResult> {
   const cached = readCachedHekehuiCatalog()
   const nowIso = new Date().toISOString()
@@ -260,6 +349,7 @@ export async function syncHekehuiCatalog(force = false): Promise<HekehuiSyncResu
   if (!force && cached.etag) headers['If-None-Match'] = cached.etag
 
   try {
+    const ugcPromise = fetchRemoteUgcCatalog()
     let status = 0
     let payload: unknown = null
     let nextEtag: string | null = cached.etag
@@ -291,13 +381,21 @@ export async function syncHekehuiCatalog(force = false): Promise<HekehuiSyncResu
       }
     }
 
+    const ugc = await ugcPromise
+
     if (status === 304) {
-      saveCatalogCache(cached.catalog, nextEtag, nowIso)
-      return { catalog: cached.catalog, source: 'remote-not-modified', syncedAt: nowIso }
+      const merged = mergeOfficialAndUgcCatalog(cached.catalog, ugc.resources, ugc.updatedAt)
+      saveCatalogCache(merged, nextEtag, nowIso)
+      return {
+        catalog: merged,
+        source: ugc.resources.length > 0 ? 'remote-updated' : 'remote-not-modified',
+        syncedAt: nowIso
+      }
     }
     if (status === 200 && isValidCatalogShape(payload)) {
-      saveCatalogCache(payload, nextEtag, nowIso)
-      return { catalog: payload, source: 'remote-updated', syncedAt: nowIso }
+      const merged = mergeOfficialAndUgcCatalog(payload, ugc.resources, ugc.updatedAt)
+      saveCatalogCache(merged, nextEtag, nowIso)
+      return { catalog: merged, source: 'remote-updated', syncedAt: nowIso }
     }
     throw new Error(`HTTP ${status || 'ERR'}`)
   } catch (err) {
@@ -594,10 +692,64 @@ export function getConfiguredUgcWorkerUrl(): string {
   return typeof envUrl === 'string' ? envUrl.trim().replace(/\/+$/, '') : ''
 }
 
+export function readSavedTrustCode(): string {
+  try {
+    return localStorage.getItem(UGC_TRUST_CODE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function writeSavedTrustCode(code: string): void {
+  try {
+    const clean = code.trim()
+    if (clean) localStorage.setItem(UGC_TRUST_CODE_KEY, clean)
+    else localStorage.removeItem(UGC_TRUST_CODE_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+export async function extractSampleTextForAiReview(file: File): Promise<string> {
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  try {
+    const buf = await file.arrayBuffer()
+    if (ext === 'docx') {
+      const mammoth = await import('mammoth')
+      const res = await mammoth.extractRawText({ arrayBuffer: buf })
+      return String(res.value || '').replace(/\s+/g, ' ').trim().slice(0, 1200)
+    }
+    if (ext === 'pdf') {
+      const pdfjs = await import('pdfjs-dist')
+      const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+      pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default
+      const doc = await pdfjs.getDocument({ data: buf }).promise
+      try {
+        const chunks: string[] = []
+        const maxPages = Math.min(2, doc.numPages)
+        for (let p = 1; p <= maxPages; p++) {
+          const page = await doc.getPage(p)
+          const content = await page.getTextContent()
+          const pageText = (content.items as Array<{ str?: string }>)
+            .map((it) => it.str || '')
+            .join(' ')
+          if (pageText.trim()) chunks.push(pageText.trim())
+        }
+        return chunks.join('\n').replace(/\s+/g, ' ').trim().slice(0, 1200)
+      } finally {
+        void (doc as { destroy?: () => Promise<void> }).destroy?.()
+      }
+    }
+  } catch {
+    // ignore extraction errors
+  }
+  return ''
+}
+
 export async function submitUgcViaWorker(
   payload: UgcSubmissionPayload,
   file?: File | null
-): Promise<{ submissionId: string; pendingObjectKey?: string }> {
+): Promise<WorkerUgcSubmitResult> {
   const baseUrl = getConfiguredUgcWorkerUrl()
   if (!baseUrl) {
     throw new Error('未配置直传 Worker，请使用表单投稿通道')
@@ -607,6 +759,7 @@ export async function submitUgcViaWorker(
   let fileType = payload.fileType
   let fileSizeBytes = payload.fileSizeBytes
   let fileName = payload.fileName
+  let sampleText = payload.sampleText
 
   if (file) {
     const check = validateUgcFile(file)
@@ -615,13 +768,18 @@ export async function submitUgcViaWorker(
     fileSizeBytes = file.size
     fileName = file.name
 
+    if (!payload.trustCode?.trim() && !sampleText) {
+      sampleText = await extractSampleTextForAiReview(file)
+    }
+
     const presignRes = await fetch(`${baseUrl}/api/ugc/presign`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         fileName: file.name,
         fileSizeBytes: file.size,
-        contentType: file.type || 'application/octet-stream'
+        contentType: file.type || 'application/octet-stream',
+        trustCode: payload.trustCode || undefined
       })
     })
     const presignJson = (await presignRes.json().catch(() => ({}))) as {
@@ -642,7 +800,8 @@ export async function submitUgcViaWorker(
       body: file
     })
     if (!putRes.ok) {
-      throw new Error(`文件上传至隔离区失败（HTTP ${putRes.status}）`)
+      const errBody = (await putRes.json().catch(() => ({}))) as { error?: string }
+      throw new Error(errBody.error || `文件上传至隔离区失败（HTTP ${putRes.status}）`)
     }
     pendingObjectKey = presignJson.objectKey
   }
@@ -655,15 +814,61 @@ export async function submitUgcViaWorker(
       pendingObjectKey,
       fileName,
       fileType,
-      fileSizeBytes
+      fileSizeBytes,
+      sampleText
     })
   })
   const submitJson = (await submitRes.json().catch(() => ({}))) as {
+    status?: 'published' | 'pending' | 'rejected'
+    reviewMode?: WorkerUgcSubmitResult['reviewMode']
     submissionId?: string
+    reason?: string
+    resource?: ResourceItem
     error?: string
   }
   if (!submitRes.ok || !submitJson.submissionId) {
     throw new Error(submitJson.error || `投稿提交失败（HTTP ${submitRes.status}）`)
   }
-  return { submissionId: submitJson.submissionId, pendingObjectKey }
+  return {
+    status: submitJson.status === 'published' ? 'published' : 'pending',
+    reviewMode: submitJson.reviewMode,
+    submissionId: submitJson.submissionId,
+    reason: submitJson.reason,
+    pendingObjectKey,
+    resource: submitJson.resource
+  }
+}
+
+export async function reportUgcResource(
+  resourceId: string,
+  reason: string,
+  detail?: string
+): Promise<{ ok: boolean; quarantined: boolean; message: string }> {
+  const baseUrl = getConfiguredUgcWorkerUrl()
+  if (!baseUrl) {
+    return {
+      ok: false,
+      quarantined: false,
+      message: '当前版本未启用在线举报通道，请在群内反馈管理员处理'
+    }
+  }
+  const res = await fetch(`${baseUrl}/api/ugc/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resourceId, reason, detail })
+  })
+  const json = (await res.json().catch(() => ({}))) as {
+    ok?: boolean
+    quarantined?: boolean
+    message?: string
+    error?: string
+  }
+  if (!res.ok) {
+    throw new Error(json.error || `举报提交失败（HTTP ${res.status}）`)
+  }
+  return {
+    ok: Boolean(json.ok),
+    quarantined: Boolean(json.quarantined),
+    message: json.message || '已收到反馈'
+  }
 }

@@ -2,13 +2,22 @@ name = "hekehui-ugc-worker"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
-# 绑定到现有河科汇 Cloudflare R2 存储桶
+# 1. 绑定现有河科汇 Cloudflare R2 存储桶
 [[r2_buckets]]
 binding = "HEKEHUI_R2"
 bucket_name = "haust"
 
+# 2. 启用 Cloudflare Workers AI（每日 10,000 Neurons 免费额度，自动审核学习资料）
+[ai]
+binding = "AI"
+
 [vars]
 ALLOWED_ORIGIN = "*"
+R2_PUBLIC_BASE = "https://files.luoyangcampus.cn"
+AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast"
+REPORT_QUARANTINE_THRESHOLD = "2"
 
-# 部署前请通过命令设置签名密钥（切勿写入明文到仓库）：
-# wrangler secret put UGC_SIGNING_SECRET
+# 3. 部署前通过命令设置以下密钥（切勿明文写入仓库）：
+#    wrangler secret put UGC_SIGNING_SECRET   # 任意 32 位随机字符串，用于单次上传签名
+#    wrangler secret put UGC_ADMIN_KEY        # 管理员一键下架密钥
+#    wrangler secret put UGC_TRUST_CODES      # 逗号分隔的免审口令，例如：HAUST-MATH,HAUST-CS,LIKE-VIP
