@@ -210,13 +210,19 @@ function HekehuiUgcModalInner(props: {
   }
 
   const handleWorkerSubmit = async () => {
+    if (submitting) return
     const payload = buildValidatedPayload()
     if (!payload) return
     setSubmitting(true)
     haptic('light')
-    writeSavedTrustCode(trustCode)
     try {
       const res = await submitUgcViaWorker(payload, selectedFile)
+      // 仅在免审口令实际验证通过时才持久化保存，避免失败/误输的敏感字符串落盘明文
+      if (res.reviewMode === 'trust-code' && trustCode.trim()) {
+        writeSavedTrustCode(trustCode)
+      } else if (!trustCode.trim()) {
+        writeSavedTrustCode('')
+      }
       recordSubmission(
         {
           ...payload,

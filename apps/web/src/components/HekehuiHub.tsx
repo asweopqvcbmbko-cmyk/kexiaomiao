@@ -11,6 +11,8 @@ import {
   formatBytes,
   formatResourceAttribution,
   getConfiguredUgcWorkerUrl,
+  isSafeExternalHttpsUrl,
+  isTrustedHekehuiFileUrl,
   readCachedHekehuiCatalog,
   readGpaCourses,
   readHekehuiFavorites,
@@ -51,8 +53,10 @@ const SAFE_DOCX_TAGS = new Set([
   'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'SUP', 'SUB',
   'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE', 'HR',
   'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD',
-  'SPAN', 'DIV', 'A'
+  'SPAN', 'DIV', 'A', 'IMG'
 ])
+
+const SAFE_DOCX_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i
 
 /** 使用 DOMParser 白名单过滤 mammoth 转出的 DOCX HTML，彻底杜绝脚本/事件/危险协议注入 */
 function sanitizeDocxHtml(raw: string): string {
@@ -86,11 +90,27 @@ function sanitizeDocxHtml(raw: string): string {
             } else {
               el.removeAttribute('href')
             }
+          } else if (tag === 'IMG' && name === 'src') {
+            const src = attr.value.trim()
+            if (!SAFE_DOCX_DATA_IMAGE_RE.test(src)) {
+              el.removeAttribute('src')
+            } else {
+              el.setAttribute('loading', 'lazy')
+              el.setAttribute('style', 'max-width:100%;height:auto')
+            }
+          } else if (tag === 'IMG' && (name === 'alt' || name === 'loading' || name === 'style')) {
+            if (name === 'style' && attr.value !== 'max-width:100%;height:auto') {
+              el.removeAttribute('style')
+            }
           } else if ((tag === 'TD' || tag === 'TH') && (name === 'colspan' || name === 'rowspan')) {
             if (!/^\d{1,2}$/.test(attr.value.trim())) el.removeAttribute(attr.name)
           } else {
             el.removeAttribute(attr.name)
           }
+        }
+        if (tag === 'IMG' && !el.getAttribute('src')) {
+          el.remove()
+          continue
         }
         walk(el)
       } else if (child.nodeType === Node.COMMENT_NODE) {
@@ -120,6 +140,14 @@ function DocumentPreviewModal(props: {
   const [reportOpen, setReportOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
   const pdfDocRef = useRef<any>(null)
+  const pageRenderSeqRef = useRef(0)
+
+  useEffect(() => () => {
+    // 卸载时释放 PDF 文档与 Worker 侧缓冲，避免切页后整份文档常驻内存
+    pageRenderSeqRef.current += 1
+    pdfDocRef.current?.destroy?.().catch(() => {})
+    pdfDocRef.current = null
+  }, [])
 
   const renderPdfPage = useCallback(async (doc: any, pageNum: number) => {
     const safePage = Math.min(Math.max(1, pageNum), doc.numPages)
@@ -130,8 +158,14 @@ function DocumentPreviewModal(props: {
     canvas.height = viewport.height
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('无法初始化预览画布')
-    await page.render({ canvasContext: ctx, viewport, canvas }).promise
-    return { dataUrl: canvas.toDataURL('image/png'), safePage }
+    try {
+      await page.render({ canvasContext: ctx, viewport, canvas }).promise
+      return { dataUrl: canvas.toDataURL('image/png'), safePage }
+    } finally {
+      canvas.width = 0
+      canvas.height = 0
+      page.cleanup?.()
+    }
   }, [])
 
   useEffect(() => {
@@ -147,6 +181,11 @@ function DocumentPreviewModal(props: {
     }
 
     if (resource.fileType !== 'pdf' && resource.fileType !== 'docx') {
+      pdfDocRef.current?.destroy?.().catch(() => {})
+      pdfDocRef.current = null
+      setDocxHtml('')
+      setPdfPageDataUrl('')
+      setPdfTotalPages(0)
       setLoading(false)
       setErrorMsg(`${resource.fileType.toUpperCase()} 格式暂不支持应用内直接渲染，请点击下方「应用内打开」或「下载原文件」查看`)
       return
@@ -173,10 +212,9 @@ function DocumentPreviewModal(props: {
             setDocxHtml(sanitizeDocxHtml(result.value || '<p>文档内容为空</p>'))
           }
         } else {
-          const pdfjs = await import('pdfjs-dist')
-          const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-          pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default
-          const doc = await pdfjs.getDocument({ data: buffer }).promise
+          const { loadPdfjs, pdfDocumentParams } = await import('../lib/pdfjs-loader')
+          const pdfjs = await loadPdfjs()
+          const doc = await pdfjs.getDocument(pdfDocumentParams(buffer)).promise
           if (cancelled) {
             void (doc as { destroy?: () => Promise<void> }).destroy?.()
             return
@@ -210,16 +248,19 @@ function DocumentPreviewModal(props: {
     if (!doc) return
     const next = Math.min(Math.max(1, pdfPage + delta), doc.numPages)
     if (next === pdfPage) return
+    const seq = ++pageRenderSeqRef.current
     haptic('light')
     setLoading(true)
     try {
       const rendered = await renderPdfPage(doc, next)
+      if (seq !== pageRenderSeqRef.current) return
       setPdfPage(rendered.safePage)
       setPdfPageDataUrl(rendered.dataUrl)
     } catch (err) {
+      if (seq !== pageRenderSeqRef.current) return
       setErrorMsg(err instanceof Error ? err.message : '页面渲染失败')
     } finally {
-      setLoading(false)
+      if (seq === pageRenderSeqRef.current) setLoading(false)
     }
   }, [pdfPage, renderPdfPage])
 
@@ -319,6 +360,10 @@ function DocumentPreviewModal(props: {
           className="softbtn"
           onClick={() => {
             haptic('light')
+            if (!isTrustedHekehuiFileUrl(resource.r2Url)) {
+              props.onToast?.('资料来源地址不受信任，已安全拦截')
+              return
+            }
             void data.openInApp(resource.r2Url, resource.title, '河科汇').then((ok) => {
               if (!ok) {
                 void data.openExternal(resource.r2Url)
@@ -335,6 +380,10 @@ function DocumentPreviewModal(props: {
           className="primary"
           onClick={() => {
             haptic('light')
+            if (!isTrustedHekehuiFileUrl(resource.r2Url)) {
+              props.onToast?.('资料来源地址不受信任，已安全拦截')
+              return
+            }
             void data.openExternal(resource.r2Url)
           }}
         >
@@ -412,6 +461,7 @@ export function HekehuiHub(props: {
   const [newCourseCredits, setNewCourseCredits] = useState('3')
   const [newCourseScore, setNewCourseScore] = useState('85')
 
+  const { onToast } = props
   const refreshCatalog = useCallback(async (force = false) => {
     setSyncing(true)
     const res = await syncHekehuiCatalog(force)
@@ -419,15 +469,15 @@ export function HekehuiHub(props: {
     setSyncing(false)
     if (res.source === 'remote-updated') {
       setSyncNote('已同步最新')
-      if (force) props.onToast?.('河科汇目录已更新')
+      if (force) onToast?.('河科汇目录已更新')
     } else if (res.source === 'remote-not-modified') {
       setSyncNote('已是最新')
-      if (force) props.onToast?.('河科汇目录已是最新')
+      if (force) onToast?.('河科汇目录已是最新')
     } else {
       setSyncNote('离线缓存')
-      if (force) props.onToast?.('网络暂不可用，当前显示离线缓存')
+      if (force) onToast?.('网络暂不可用，当前显示离线缓存')
     }
-  }, [props])
+  }, [onToast])
 
   useEffect(() => {
     if (shouldAutoSyncHekehui()) {
@@ -1008,7 +1058,7 @@ export function HekehuiHub(props: {
               <p key={idx}>{para}</p>
             ))}
           </div>
-          {openAiItem.sourceUrl ? (
+          {isSafeExternalHttpsUrl(openAiItem.sourceUrl) ? (
             <div className="hk-preview-actions">
               <button
                 type="button"
@@ -1035,7 +1085,7 @@ export function HekehuiHub(props: {
               <p key={idx}>{p}</p>
             ))}
           </div>
-          {openNotice.sourceUrl ? (
+          {isSafeExternalHttpsUrl(openNotice.sourceUrl) ? (
             <div className="hk-preview-actions">
               <button type="button" className="primary" onClick={() => void data.openExternal(openNotice.sourceUrl!)}>
                 <Icon name="external" /> 打开原文链接

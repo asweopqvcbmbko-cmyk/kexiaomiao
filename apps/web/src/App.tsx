@@ -1268,8 +1268,8 @@ export default function App() {
   /* ---------------- 充电行为埋点（/api/v1/events，无 PII，受隐私开关统一控制） ---------------- */
   useEffect(() => {
     if (onboardingOpen || !dauEnabled) {
-      setChargeTracker(null)
       if (!dauEnabled) clearChargeTrackerQueue()
+      setChargeTracker(null)
       return
     }
     if (!isNativePlatform() || !supportsChargeBackend()) return
@@ -1397,17 +1397,17 @@ export default function App() {
     }
   }, [toast])
 
-  /* ---------------- 真实模式冷启动初始化与会话监听 ---------------- */
+  /* ---------------- 真实模式冷启动初始化与独立会话监听 ---------------- */
   const didInitReal = useRef(false)
   const suppressInitRefreshRef = useRef(false)
   useEffect(() => {
     if (onboardingOpen || demoMode) return
     if (didInitReal.current) return
-    didInitReal.current = true
     let alive = true
     ;(async () => {
       const cached = await Promise.race([data.cached(), new Promise<null>((r) => setTimeout(() => r(null), 1200))])
       if (!alive || demoModeRef.current) return
+      didInitReal.current = true
       applyCached(cached)
       const now = Date.now()
       // 有本地快照时仅按分层 TTL 静默重验证；空调/宿舍电费仅在已绑定或未拉取过房间配置时检查
@@ -1427,6 +1427,14 @@ export default function App() {
       }
       await refreshAll({ force: true })
     })()
+    return () => {
+      alive = false
+    }
+  }, [onboardingOpen, demoMode, applyCached, refreshAll, refreshAircon, refreshDorm, boot.snapshot])
+
+  // 独立订阅原生会话状态广播：避免 StrictMode 重放或重看引导页后永久丢失 onSession 监听
+  useEffect(() => {
+    if (onboardingOpen || demoMode) return
     const offSession = events.onSession((st) => {
       if (demoModeRef.current) return
       if (!st.loggedIn && loginRunning.current) {
@@ -1442,6 +1450,7 @@ export default function App() {
       }
       setStatus((prev) => {
         if (prev?.studentName && st.studentName && prev.studentName !== st.studentName) {
+          schoolSession.current += 1
           dormRequest.current += 1
           setTable(null)
           setExams([])
@@ -1457,10 +1466,9 @@ export default function App() {
       }
     })
     return () => {
-      alive = false
       offSession()
     }
-  }, [onboardingOpen, demoMode, applyCached, refreshAll, refreshAircon, boot.snapshot])
+  }, [onboardingOpen, demoMode, refreshAll])
 
   /* 切回前台 & 断网恢复联网：按分层 SWR 静默重验证（不遮挡旧数据，1.5s 防抖避免瞬时双刷） */
   const resumeTimerRef = useRef<number | null>(null)
@@ -1938,7 +1946,10 @@ export default function App() {
   const loginSchool = useCallback(async (options?: SchoolLogin, forceManual = false) => {
     // 从原生登录页切换至手动网页登录时，可能上一轮刚 abort 的 nativeAuth 尚未落完 finally，此处强制接管
     if (loginRunning.current && !forceManual) return undefined
+    nativeAttempt.current = null
     loginRunning.current = true
+    schoolSession.current += 1
+    pendingRefreshOptsRef.current = null
     setSyncStage('logging_in')
     const wasDemo = demoModeRef.current
     const prevName = wasDemo ? '' : (status?.studentName || '')
@@ -1949,12 +1960,18 @@ export default function App() {
         if (wasDemo) {
           exitDemoState()
         } else if (options?.username || (prevName && st.studentName && prevName !== st.studentName)) {
+          airconRequest.current += 1
           dormRequest.current += 1
           setTable(null)
           setExams([])
           setCard(null)
+          setAirconResult(null)
           setDormResult(null)
+          syncTimesRef.current.academic = 0
+          syncTimesRef.current.card = 0
+          syncTimesRef.current.aircon = 0
           syncTimesRef.current.dorm = 0
+          fpRef.current = {}
           setCourseError('')
         }
         setStatus(st)
@@ -1978,7 +1995,7 @@ export default function App() {
     } finally {
       loginRunning.current = false
     }
-  }, [exitDemoState, refreshAircon, refreshAll, status?.studentName, toast])
+  }, [exitDemoState, refreshAircon, refreshAll, refreshDorm, status?.studentName, toast])
 
   const onLoginTap = useCallback(() => {
     if (loginRunning.current) return
@@ -2006,9 +2023,18 @@ export default function App() {
       if (options.signal.aborted || !result.ok) return result
       if (demoModeRef.current) exitDemoState()
       if (result.platform === 'school') {
+        airconRequest.current += 1
         dormRequest.current += 1
+        setTable(null)
+        setExams([])
+        setCard(null)
+        setAirconResult(null)
         setDormResult(null)
+        syncTimesRef.current.academic = 0
+        syncTimesRef.current.card = 0
+        syncTimesRef.current.aircon = 0
         syncTimesRef.current.dorm = 0
+        fpRef.current = {}
         setStatus(result.session)
         setCourseError('')
         void refreshAll({ force: true, knownStatus: result.session })
@@ -2029,7 +2055,7 @@ export default function App() {
         signingIn.current = false
       }
     }
-  }, [exitDemoState, refreshAll, refreshAircon, resetChaoxingCourses, toast])
+  }, [exitDemoState, refreshAll, refreshAircon, refreshDorm, resetChaoxingCourses, toast])
 
   const handleOnboardingBind = useCallback(() => {
     markOnboardingCompleted()
@@ -2911,16 +2937,24 @@ export default function App() {
           })
         }}
         onClearCache={async () => {
+          schoolSession.current += 1
+          airconRequest.current += 1
+          dormRequest.current += 1
+          pendingRefreshOptsRef.current = null
           await data.clearCache()
           clearChaoxingState()
           clearDiagnosticLogs()
           clearHomeSnapshot()
+          syncTimesRef.current = { academic: 0, notices: 0, card: 0, chargers: 0, aircon: 0, dorm: 0 }
+          fpRef.current = {}
           if (!demoMode) {
             setTable(null)
             setExams([])
             setNotices([])
             setChargers(null)
             setCard(null)
+            setAirconResult(null)
+            setDormResult(null)
             setCourseError('')
           }
           toast('已清除本地业务缓存')
@@ -2931,7 +2965,9 @@ export default function App() {
             return
           }
           schoolSession.current += 1
+          airconRequest.current += 1
           dormRequest.current += 1
+          pendingRefreshOptsRef.current = null
           await data.clearCache()
           await cancelAllNativePush(true)
           setPushScheduledCount(0)
@@ -2939,11 +2975,13 @@ export default function App() {
           clearChaoxingState()
           clearDiagnosticLogs()
           clearHomeSnapshot()
+          syncTimesRef.current = { academic: 0, notices: 0, card: 0, chargers: 0, aircon: 0, dorm: 0 }
+          fpRef.current = {}
           setTable(null)
           setExams([])
           setCard(null)
+          setAirconResult(null)
           setDormResult(null)
-          syncTimesRef.current.dorm = 0
           setCourseError('')
           setStatus(null)
           toast('已清除登录凭据与账号缓存')

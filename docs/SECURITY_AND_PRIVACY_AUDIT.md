@@ -46,7 +46,7 @@ flowchart LR
     GH["GitHub Releases / 加速代理<br/>仅拉取公开版本清单与 APK"]
     CHG["充电桩服务 charge.qianze.top<br/>仅传本机随机匿名设备 ID"]
     UM["匿名统计 cloud.umami.is<br/>仅页面路径与版本号（可一键关闭）"]
-    RES["公开学习资料与外部跳转<br/>files.luoyangcampus.cn / 导航 / 快递"]
+    RES["公开学习资料与投稿审核<br/>files / ugc.luoyangcampus.cn / 导航 / 快递"]
   end
 
   User -- "账号/Cookie 仅直连官方" --> Official
@@ -79,6 +79,7 @@ flowchart LR
 | `charge.qianze.top`、`charge-read-{1101,1160,1307,9028}.qianze.top` | 校内电动车充电桩空闲状态、收藏、空口提醒与公开致谢名单 | 仅发送本机随机生成的匿名设备凭证（`X-Visitor-Id` / 设备令牌）与站点编号，**严禁也不包含任何学号/姓名/学校 Cookie** |
 | `cloud.umami.is` | 匿名日活（DAU）与功能页访问计数 | 仅发送白名单路径（如 `/launch`、`/home`）、版本号与屏幕分辨率；**绝不上传学号、姓名、密码、Cookie、GPS 或硬件设备号**；在「我的 → 关于应用 → 隐私许可」支持一键关闭，关闭后零请求 |
 | `files.luoyangcampus.cn`、`docs.qq.com` | 河科汇公开学习资料索引与在线文档预览 | 公开学习资料只读请求 |
+| `ugc.luoyangcampus.cn` | 河科汇学习资料投稿初审与社区异常资料举报（仅用户主动点击投稿/举报时通信） | 仅上传用户自愿提交的公开学习资料文件、课程元信息、可选匿名署名或异常资料举报原因，**绝不携带学号、姓名、密码、学校 Cookie 或 GPS** |
 | `uri.amap.com`、`map.baidu.com`、`api.map.baidu.com`、`h5.m.taobao.com`、`pages-fast.m.taobao.com`、`m.pinduoduo.net`、`mobile.yangkeduo.com`、`order.jd.com`、`m.dewu.com`、`app.kwaixiaodian.com` | 用户主动点击「地图导航」或「取件快码」时唤起对应外部应用/网页 | 仅在用户点击后跳转外部 App，后台不主动请求 |
 
 ---

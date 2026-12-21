@@ -2802,6 +2802,24 @@ async function runTests() {
     assert.ok(clean.includes('[JWT]'), '裸 JWT 应替换为 [JWT]')
     assert.ok(!clean.includes('XYZ'), 'jsessionid 必须被脱敏')
     assert.ok(!clean.includes('ST-999'), 'URL ticket 参数必须被剥离')
+    const jsonDirty = JSON.stringify({
+      password: 'JsonPassword99',
+      idToken: 'tok_secret_value_abc',
+      authorization: 'Bearer cc_dev_live_token_98765',
+      user: 'user_202498765432',
+      idCard: '41030520040516123X'
+    })
+    const jsonClean = sanitizeDiagnosticText(jsonDirty)
+    assert.ok(!jsonClean.includes('JsonPassword99'), 'JSON 引号密码必须被脱敏')
+    assert.ok(!jsonClean.includes('tok_secret_value_abc'), 'JSON idToken 必须被脱敏')
+    assert.ok(!jsonClean.includes('cc_dev_live_token_98765'), 'Bearer 令牌必须被脱敏')
+    assert.ok(!jsonClean.includes('202498765432'), '带前缀学号必须被脱敏')
+    assert.ok(!jsonClean.includes('41030520040516123X'), '18位身份证号必须被脱敏')
+    const { isValidSha256Hex } = await import('../src/updater.ts')
+    assert.ok(compareSemver('0.3.9-beta10', '0.3.9-beta2') > 0, 'SemVer beta10 应大于 beta2')
+    assert.equal(isValidSha256Hex(''), false)
+    assert.equal(isValidSha256Hex('aaa'), false)
+    assert.equal(isValidSha256Hex('a'.repeat(64)), true)
     assert.equal(
       sanitizeDiagnosticUrl('https://cas.haust.edu.cn/cas/login;jsessionid=ABCDEF?service=http://jwgl.haust.edu.cn'),
       'https://cas.haust.edu.cn/cas/login;jsessionid=[REDACTED]'
@@ -2858,15 +2876,149 @@ async function runTests() {
       await new Promise((r) => setTimeout(r, 30))
       assert.equal(requests.length, 2, '不同功能应正常发送')
       assert.equal(requests[1].headers['x-umami-cache'], 'umami-daily-token-1', '应复用持久化的 x-umami-cache')
-      // 模拟关闭统计时清理本地持久化缓存
+      // 模拟关闭统计时清理所有本地持久化标识与队列（含充电访客 ID 和埋点队列）
+      mem.set('haust:dau_last_day_v2', '2026-12-21')
+      mem.set('haust.charge.visitor.v1', 'kxm-test-visitor')
+      mem.set('haust.charge.track.queue.v1', '[{"id":"e1","name":"app_launch","at":1}]')
       dau.writeDauEnabled(false)
+      assert.equal(mem.get('haust:dau_last_day_v2'), undefined, '关闭统计应清除 dau_last_day_v2')
       assert.equal(mem.get('haust:dau_umami_cache_v1'), undefined, '关闭统计应清除 x-umami-cache')
       assert.equal(mem.get('haust:dau_events_day_v1'), undefined, '关闭统计应清除当日事件去重缓存')
+      assert.equal(mem.get('haust.charge.visitor.v1'), undefined, '关闭统计应清除匿名充电访客 ID')
+      assert.equal(mem.get('haust.charge.track.queue.v1'), undefined, '关闭统计应清除待发充电埋点队列')
+      // 即使 activeTracker 为 null，clearChargeTrackerQueue 也必须直接清除持久化队列
+      const { setChargeTracker, clearChargeTrackerQueue } = await import('../src/android/lib/charge-track.ts')
+      setChargeTracker(null)
+      mem.set('haust.charge.track.queue.v1', '[{"id":"e2","name":"page_view","at":2}]')
+      clearChargeTrackerQueue()
+      assert.equal(mem.get('haust.charge.track.queue.v1'), undefined, 'activeTracker=null 时也应彻底清理 localStorage 埋点队列')
     } finally {
       globalThis.localStorage = origLS
       globalThis.fetch = origFetch
       globalThis.window = origWindow
     }
+  }
+
+  console.log('69. Testing Hekehui URL whitelist, 304 UGC takedown purge & DAU worker rate limit...')
+  {
+    const {
+      isTrustedHekehuiFileUrl,
+      isSafeExternalHttpsUrl,
+      mergeOfficialAndUgcCatalog
+    } = await import('../src/lib/hekehui.ts')
+    assert.equal(isTrustedHekehuiFileUrl('https://files.luoyangcampus.cn/uploads/ugc/2026-12/a.pdf'), true)
+    assert.equal(isTrustedHekehuiFileUrl('https://files.luoyangcampus.cn/pending/files/a.pdf'), false)
+    assert.equal(isTrustedHekehuiFileUrl('https://files.luoyangcampus.cn/uploads/../pending/a.pdf'), false)
+    assert.equal(isTrustedHekehuiFileUrl('https://files.luoyangcampus.cn@evil.com/uploads/a.pdf'), false)
+    assert.equal(isTrustedHekehuiFileUrl('http://files.luoyangcampus.cn/uploads/a.pdf'), false)
+    assert.equal(isSafeExternalHttpsUrl('https://www.haust.edu.cn/info/1.htm'), true)
+    assert.equal(isSafeExternalHttpsUrl('javascript:alert(1)'), false)
+    assert.equal(isSafeExternalHttpsUrl('http://evil.com/phish'), false)
+
+    const cachedWithOldUgc = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-20T00:00:00Z',
+      featured: [],
+      announcements: [],
+      jobs: [],
+      aiNews: [],
+      resources: [
+        {
+          id: 'ugc-removed',
+          title: '已被下架的异常投稿',
+          discipline: '高等数学与理化',
+          course: '高数',
+          materialType: '笔记',
+          fileType: 'pdf',
+          fileSizeBytes: 100,
+          year: '2026',
+          summary: 'old',
+          r2Url: 'https://files.luoyangcampus.cn/uploads/ugc/2026-12/old.pdf',
+          sourceType: 'ugc',
+          publishedAt: '2026-12-20'
+        },
+        {
+          id: 'official-1',
+          title: '官方高数',
+          discipline: '高等数学与理化',
+          course: '高数',
+          materialType: '笔记',
+          fileType: 'pdf',
+          fileSizeBytes: 100,
+          year: '2026',
+          summary: 'official',
+          r2Url: 'https://files.luoyangcampus.cn/uploads/official.pdf',
+          publishedAt: '2026-12-20'
+        }
+      ]
+    }
+    const purged = mergeOfficialAndUgcCatalog(cachedWithOldUgc, [])
+    assert.deepEqual(purged.resources.map((r) => r.id), ['official-1'], '重新合并空 UGC 列表必须清除已下架的旧 UGC')
+
+    // 验证 DAU Worker 写入限流、超大请求体拦截与 stats 防爆破锁定
+    const { default: dauWorker } = await import('../../../infra/dau-worker/worker.js')
+    const kv = new Map()
+    const dauEnv = {
+      STATS_KEY: 'super-secret-stats-key',
+      DAU_KV: {
+        async get(k, type) {
+          const v = kv.get(k)
+          if (v == null) return null
+          return type === 'json' ? JSON.parse(v) : v
+        },
+        async put(k, v) { kv.set(k, String(v)) }
+      }
+    }
+    const bigRes = await dauWorker.fetch(
+      new Request('https://dau.example/api/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.9.0.1' },
+        body: JSON.stringify({ vid: 'v12345678', pad: 'x'.repeat(9000) })
+      }),
+      dauEnv
+    )
+    assert.equal(bigRes.status, 413, '超大请求体必须返回 413')
+
+    let hit429 = false
+    for (let i = 0; i < 25; i++) {
+      const r = await dauWorker.fetch(
+        new Request('https://dau.example/api/ping', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.9.0.2' },
+          body: JSON.stringify({ vid: `vid_test_${i}` })
+        }),
+        dauEnv
+      )
+      if (r.status === 429) { hit429 = true; break }
+    }
+    assert.equal(hit429, true, 'DAU 写入接口高频刷量必须触发 429 限流')
+
+    for (let i = 0; i < 10; i++) {
+      const r = await dauWorker.fetch(
+        new Request('https://dau.example/api/stats?key=wrong', {
+          headers: { 'CF-Connecting-IP': '10.9.0.3' }
+        }),
+        dauEnv
+      )
+      assert.equal(r.status, 401)
+    }
+    const locked = await dauWorker.fetch(
+      new Request('https://dau.example/api/stats', {
+        headers: { 'CF-Connecting-IP': '10.9.0.3', Authorization: 'Bearer super-secret-stats-key' }
+      }),
+      dauEnv
+    )
+    assert.equal(locked.status, 429, '连续鉴权失败 10 次后应临时锁定 429')
+
+    const validStats = await dauWorker.fetch(
+      new Request('https://dau.example/api/stats', {
+        headers: { 'CF-Connecting-IP': '10.9.0.4', Authorization: 'Bearer super-secret-stats-key' }
+      }),
+      dauEnv
+    )
+    assert.equal(validStats.status, 200)
+    assert.equal(validStats.headers.get('Cache-Control'), 'no-store')
+    assert.equal(validStats.headers.get('X-Content-Type-Options'), 'nosniff')
   }
 
   console.log('ALL OFFLINE UNIT TESTS PASSED')

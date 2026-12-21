@@ -21,15 +21,19 @@ export function sanitizeDiagnosticText(raw: string): string {
   text = text.replace(/https?:\/\/[^\s"'<>]+/gi, (m) => sanitizeDiagnosticUrl(m))
   // 抹除裸 JWT（如 idToken / Bearer 载荷片段）
   text = text.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[JWT]')
-  // 抹除敏感键值对
+  // 抹除 Bearer 令牌（避免 Authorization: Bearer <token> 仅抹除前缀而泄漏后段令牌）
+  text = text.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{6,}/gi, 'Bearer [REDACTED]')
+  // 抹除敏感键值对（同时覆盖普通 key=val 与 JSON "key":"val" 格式）
   text = text.replace(
-    /(password|passwd|pwd|cookie|token|secret|authorization|jsessionid|ticket|fid|uid)\s*[:=]\s*[^\s;,&"']+/gi,
-    '$1=[REDACTED]'
+    /(["']?(?:password|passwd|pwd|cookie|set-cookie|token|idtoken|access_token|refresh_token|secret|authorization|jsessionid|ticket|fid|uid|x-csrftoken|x-id-token)["']?\s*[:=]\s*)(?:(["'])[^"']*\2|[^\s;,&"'}\]]+)/gi,
+    '$1[REDACTED]'
   )
+  // 抹除 18 位中国大陆身份证号
+  text = text.replace(/\b[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]\b/g, '[IDCARD]')
   // 抹除中国大陆手机号
-  text = text.replace(/\b1[3-9]\d{9}\b/g, '[PHONE]')
-  // 抹除 8~16 位学号/卡号/长数字串
-  text = text.replace(/\b\d{8,16}\b/g, '[ID]')
+  text = text.replace(/(^|[^\d])(1[3-9]\d{9})(?!\d)/g, '$1[PHONE]')
+  // 抹除 8~16 位学号/卡号/长数字串（含 user_2024... 等带前缀形式）
+  text = text.replace(/(^|[^\d])(\d{8,16})(?!\d)/g, '$1[ID]')
   // 抹除邮箱
   text = text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL]')
   return text.length > 260 ? `${text.slice(0, 260)}…` : text
@@ -154,7 +158,21 @@ export function buildDiagnosticReport(meta: {
 }
 
 export function buildGitHubIssueUrl(report: string, title = '[Bug] 教务/学习通登录或使用问题反馈'): string {
-  const compactReport = report.length > 2600 ? `${report.slice(0, 2600)}\n...(已截断，完整日志请粘贴剪贴板)` : report
+  let compactReport = report
+  if (report.length > 2600) {
+    const lines = report.split('\n')
+    const kept: string[] = []
+    let len = 0
+    for (const line of lines) {
+      if (len + line.length + 1 > 2500) break
+      kept.push(line)
+      len += line.length + 1
+    }
+    const fenceCount = kept.filter((l) => l.trim().startsWith('```')).length
+    if (fenceCount % 2 === 1) kept.push('```')
+    kept.push('...(已截断，完整日志请粘贴剪贴板)')
+    compactReport = kept.join('\n')
+  }
   const body = [
     '### 问题描述',
     '（请简述你做了什么操作、遇到了什么提示或现象）',
