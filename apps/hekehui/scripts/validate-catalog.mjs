@@ -13,6 +13,8 @@ const ALLOWED_DISCIPLINES = new Set([
   '考研与学科竞赛',
 ]);
 
+const ALLOWED_FILE_TYPES = new Set(['pdf', 'docx', 'pptx', 'zip']);
+const ALLOWED_SOURCE_TYPES = new Set(['official', 'ugc', 'curated']);
 const R2_PREFIX = 'https://files.luoyangcampus.cn/uploads/';
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -80,17 +82,34 @@ if (errors.length === 0) {
     if (!ALLOWED_DISCIPLINES.has(item.discipline)) {
       errors.push(`resources[${item.id}]: invalid discipline "${item.discipline}"`);
     }
-    if (!['pdf', 'docx'].includes(item.fileType)) {
-      errors.push(`resources[${item.id}]: fileType must be pdf or docx`);
+    if (!ALLOWED_FILE_TYPES.has(item.fileType)) {
+      errors.push(`resources[${item.id}]: fileType must be one of pdf, docx, pptx, zip`);
     }
     if (typeof item.fileSizeBytes !== 'number' || item.fileSizeBytes <= 0) {
       errors.push(`resources[${item.id}]: fileSizeBytes must be > 0`);
     }
     if (typeof item.r2Url !== 'string' || !item.r2Url.startsWith(R2_PREFIX)) {
-      errors.push(`resources[${item.id}]: r2Url must start with ${R2_PREFIX}`);
+      errors.push(`resources[${item.id}]: r2Url must start with ${R2_PREFIX} (never pending/)`);
     }
     if (!ISO_DATE_RE.test(item.publishedAt || '')) {
       errors.push(`resources[${item.id}]: invalid publishedAt`);
+    }
+    if (item.courseCode !== undefined && (typeof item.courseCode !== 'string' || !item.courseCode.trim())) {
+      errors.push(`resources[${item.id}]: courseCode must be a non-empty string when provided`);
+    }
+    if (item.aliases !== undefined) {
+      if (!Array.isArray(item.aliases) || item.aliases.some((a) => typeof a !== 'string' || !a.trim())) {
+        errors.push(`resources[${item.id}]: aliases must be an array of non-empty strings`);
+      }
+    }
+    if (item.examRelevant !== undefined && typeof item.examRelevant !== 'boolean') {
+      errors.push(`resources[${item.id}]: examRelevant must be a boolean`);
+    }
+    if (item.contributor !== undefined && (typeof item.contributor !== 'string' || !item.contributor.trim())) {
+      errors.push(`resources[${item.id}]: contributor must be a non-empty string when provided`);
+    }
+    if (item.sourceType !== undefined && !ALLOWED_SOURCE_TYPES.has(item.sourceType)) {
+      errors.push(`resources[${item.id}]: sourceType must be one of official, ugc, curated`);
     }
   }
 

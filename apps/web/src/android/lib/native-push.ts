@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { periodTime, sessionsForWeek } from '../../adapters.ts'
 import { parseLeftTimeMinutes } from './chaoxing.ts'
+import { matchResourcesForCourse } from '../../lib/exam-resource-match.ts'
+import type { ResourceItem } from '../../lib/hekehui.ts'
 import type { ChaoxingDashboard, CourseTable, Exam } from '../../types.ts'
 import type { AirconElectricityResult } from '../../types/aircon-electricity.ts'
 import type { DormElectricityResult } from '../../types/dorm-electricity.ts'
@@ -80,6 +82,7 @@ export interface NativePushSyncInput {
   airconElectricity: AirconElectricityResult | null
   notices?: Array<{ source: string; sourceName: string; id: string; title: string; date: string }>
   subscribedColleges?: Array<{ id: string; shortName: string; listUrl: string }>
+  hekehuiResources?: ResourceItem[]
 }
 
 type NativePushPluginContract = {
@@ -419,6 +422,38 @@ export function buildNativePushSchedules(
           body: `${m.label}（${ex.date} ${ex.time || formatShortTime(ts)}）${place ? ` · ${place}` : ''}`,
           route: 'exam'
         })
+      }
+
+      // 2b. 考前 7 天 / 3 天（09:00）本地复习资料匹配提醒，点击直达学习页
+      if (input.hekehuiResources?.length) {
+        const matched = matchResourcesForCourse(
+          { courseName: ex.name, courseCode: ex.code },
+          input.hekehuiResources
+        )
+        if (matched.length > 0) {
+          const examDay = new Date(ts)
+          const topTitle = matched[0].resource.title
+          for (const leadDays of [7, 3] as const) {
+            const remindDay = new Date(
+              examDay.getFullYear(),
+              examDay.getMonth(),
+              examDay.getDate() - leadDays,
+              9,
+              0,
+              0,
+              0
+            ).getTime()
+            if (remindDay <= minTrigger || remindDay >= ts) continue
+            items.push({
+              id: stablePushId(`exam-study:${ex.name}:${ex.date}:${leadDays}d`),
+              triggerAt: remindDay,
+              channel: 'haust_exam',
+              title: `考前复习资料 · ${ex.name}`,
+              body: `距考试还有 ${leadDays} 天，已为你本地匹配 ${matched.length} 份复习资料（《${topTitle}》${matched.length > 1 ? '等' : ''}），点击直达复习`,
+              route: 'dashboard'
+            })
+          }
+        }
       }
     }
 
@@ -769,12 +804,27 @@ export async function sendNativePushTest(): Promise<boolean> {
   }
 }
 
+function readLocalCachedResourcesForPush(): ResourceItem[] {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    const raw = localStorage.getItem('hekehui:catalog:data:v1')
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as { resources?: ResourceItem[] }
+    return Array.isArray(parsed?.resources) ? parsed.resources : []
+  } catch {
+    return []
+  }
+}
+
 export async function syncNativePushSchedules(
   input: NativePushSyncInput,
   prefs: NativePushPrefs = readNativePushPrefs()
 ): Promise<{ scheduled: number; exact: boolean; nextItem: NativePushScheduleItem | null }> {
   const now = Date.now()
-  const items = buildNativePushSchedules(input, prefs, now)
+  const enrichedInput: NativePushSyncInput = input.hekehuiResources
+    ? input
+    : { ...input, hekehuiResources: readLocalCachedResourcesForPush() }
+  const items = buildNativePushSchedules(enrichedInput, prefs, now)
   const liveSessions = buildLiveCourseSessions(input, prefs, now)
   const nextSession = prefs.course && prefs.liveCourse ? liveSessions.find((s) => s.endAt > now) : undefined
   const nextLive = nextSession

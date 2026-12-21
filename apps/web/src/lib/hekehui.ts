@@ -42,18 +42,73 @@ export interface AnnouncementItem {
   sourceUrl?: string
 }
 
+export type ResourceFileType = 'pdf' | 'docx' | 'pptx' | 'zip'
+export type ResourceSourceType = 'official' | 'ugc' | 'curated'
+
+export const RESOURCE_MATERIAL_TYPES = [
+  '期末复习',
+  '课程笔记',
+  '重点整理',
+  '历年真题',
+  '习题解答',
+  '课程课件'
+] as const
+
+export type ResourceMaterialType = (typeof RESOURCE_MATERIAL_TYPES)[number]
+
+export const UGC_ALLOWED_EXTENSIONS = ['pdf', 'docx', 'pptx', 'zip'] as const
+export const UGC_MAX_FILE_BYTES = 25 * 1024 * 1024 // 25 MB
+export const UGC_REPO_ISSUE_BASE = 'https://github.com/yanm50408-ctrl/haust-campus-hub/issues/new'
+
 export interface ResourceItem {
   id: string
   title: string
   discipline: StudyDiscipline
   course: string
+  courseCode?: string
+  aliases?: string[]
+  examRelevant?: boolean
   materialType: string
-  fileType: 'pdf' | 'docx'
+  fileType: ResourceFileType
   fileSizeBytes: number
   year: string
   summary: string
   r2Url: string
+  contributor?: string
+  sourceType?: ResourceSourceType
   publishedAt: string
+}
+
+export interface UgcSubmissionPayload {
+  kind: 'submit' | 'request'
+  course: string
+  courseCode?: string
+  discipline: StudyDiscipline
+  termYear: string
+  materialType: string
+  title: string
+  resourceLink?: string
+  extractCode?: string
+  aliases?: string[]
+  summary?: string
+  contributor?: string
+  pendingObjectKey?: string
+  fileName?: string
+  fileSizeBytes?: number
+  fileType?: ResourceFileType
+}
+
+export interface LocalUgcSubmissionRecord extends UgcSubmissionPayload {
+  id: string
+  channel: 'worker' | 'github-issue' | 'clipboard'
+  status: 'pending'
+  submittedAt: string
+}
+
+export interface ContributorStat {
+  name: string
+  count: number
+  latestAt: string
 }
 
 export interface JobItem {
@@ -110,6 +165,7 @@ const CATALOG_ETAG_KEY = 'hekehui:catalog:etag:v1'
 const CATALOG_SYNCED_AT_KEY = 'hekehui:catalog:syncedAt:v1'
 const FAVORITES_KEY = 'hekehui:favorites:v1'
 const GPA_COURSES_KEY = 'hekehui:gpa:courses:v1'
+const UGC_SUBMISSIONS_KEY = 'hekehui:ugc:submissions:v1'
 const CATALOG_SYNC_COOLDOWN_MS = 5 * 60 * 1000
 
 export const FALLBACK_CATALOG = fallbackCatalogRaw as unknown as CampusCatalog
@@ -385,4 +441,229 @@ export function summarizeGpa(courses: GpaCourseEntry[]) {
     gpa5: totalCredits > 0 ? weightedGpa5 / totalCredits : 0,
     gpa4: totalCredits > 0 ? weightedGpa4 / totalCredits : 0
   }
+}
+
+export function formatResourceAttribution(item: ResourceItem): {
+  label: string
+  tone: 'ugc' | 'official' | 'curated'
+} | null {
+  const contributor = item.contributor?.trim()
+  if (contributor) {
+    const isTeam = /河科汇|官方/.test(contributor)
+    return {
+      label: isTeam ? contributor : `贡献 · ${contributor}`,
+      tone: item.sourceType === 'ugc' || !isTeam ? 'ugc' : item.sourceType === 'curated' ? 'curated' : 'official'
+    }
+  }
+  if (item.sourceType === 'ugc') return { label: '同学投稿', tone: 'ugc' }
+  if (item.sourceType === 'official') return { label: '官方整理', tone: 'official' }
+  if (item.sourceType === 'curated') return { label: '精选收录', tone: 'curated' }
+  return null
+}
+
+export function aggregateContributors(resources: ResourceItem[]): ContributorStat[] {
+  const map = new Map<string, ContributorStat>()
+  for (const r of resources) {
+    const name = r.contributor?.trim()
+    if (!name || name === '匿名' || name === '匿名同学') continue
+    const prev = map.get(name)
+    if (!prev) {
+      map.set(name, { name, count: 1, latestAt: r.publishedAt || '' })
+    } else {
+      prev.count += 1
+      if ((r.publishedAt || '') > prev.latestAt) prev.latestAt = r.publishedAt || ''
+    }
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || b.latestAt.localeCompare(a.latestAt))
+}
+
+export function readUgcSubmissions(): LocalUgcSubmissionRecord[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(UGC_SUBMISSIONS_KEY) || '[]')
+    if (!Array.isArray(raw)) return []
+    return raw.filter((item): item is LocalUgcSubmissionRecord => Boolean(item && typeof item.id === 'string' && typeof item.course === 'string'))
+  } catch {
+    return []
+  }
+}
+
+export function appendUgcSubmission(record: LocalUgcSubmissionRecord): LocalUgcSubmissionRecord[] {
+  const prev = readUgcSubmissions()
+  const next = [record, ...prev.filter((r) => r.id !== record.id)].slice(0, 30)
+  try {
+    localStorage.setItem(UGC_SUBMISSIONS_KEY, JSON.stringify(next))
+  } catch {
+    // ignore quota
+  }
+  return next
+}
+
+export function validateUgcFile(file: { name: string; size: number }): {
+  ok: true
+  ext: ResourceFileType
+} | {
+  ok: false
+  reason: string
+} {
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  if (!UGC_ALLOWED_EXTENSIONS.includes(ext as ResourceFileType)) {
+    return { ok: false, reason: `仅支持 ${UGC_ALLOWED_EXTENSIONS.map((x) => x.toUpperCase()).join(' / ')} 格式文件` }
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, reason: '文件内容为空，请重新选择' }
+  }
+  if (file.size > UGC_MAX_FILE_BYTES) {
+    return { ok: false, reason: `单文件不能超过 ${Math.round(UGC_MAX_FILE_BYTES / 1024 / 1024)} MB，超大文件请改填网盘分享链接` }
+  }
+  return { ok: true, ext: ext as ResourceFileType }
+}
+
+export function isValidShareLink(raw: string): boolean {
+  const text = raw.trim()
+  if (!text) return false
+  return /https?:\/\/[^\s]+/i.test(text)
+}
+
+export function formatUgcReviewText(payload: UgcSubmissionPayload): string {
+  const kindLabel = payload.kind === 'request' ? '缺课求资料' : 'UGC 复习资料投稿'
+  const linkLine = payload.resourceLink
+    ? `${payload.resourceLink}${payload.extractCode ? `（提取码：${payload.extractCode}）` : ''}`
+    : payload.pendingObjectKey
+      ? `R2 隔离区对象：${payload.pendingObjectKey}`
+      : '（暂无链接 / 求资料登记）'
+
+  const reviewJson = {
+    kind: payload.kind,
+    course: payload.course,
+    ...(payload.courseCode ? { courseCode: payload.courseCode } : {}),
+    discipline: payload.discipline,
+    termYear: payload.termYear,
+    materialType: payload.materialType,
+    title: payload.title,
+    ...(payload.aliases?.length ? { aliases: payload.aliases } : {}),
+    ...(payload.resourceLink ? { resourceLink: payload.resourceLink } : {}),
+    ...(payload.extractCode ? { extractCode: payload.extractCode } : {}),
+    ...(payload.pendingObjectKey ? { pendingObjectKey: payload.pendingObjectKey } : {}),
+    ...(payload.fileType ? { fileType: payload.fileType } : {}),
+    ...(payload.fileSizeBytes ? { fileSizeBytes: payload.fileSizeBytes } : {}),
+    ...(payload.summary ? { summary: payload.summary } : {}),
+    contributor: payload.contributor || '热心同学',
+    sourceType: 'ugc'
+  }
+
+  return [
+    `【河科汇 · ${kindLabel}】`,
+    `课程名称：${payload.course}${payload.courseCode ? ` (${payload.courseCode})` : ''}`,
+    `学科分类：${payload.discipline}`,
+    `学期/年份：${payload.termYear}`,
+    `资料类型：${payload.materialType}`,
+    `资料标题：${payload.title}`,
+    `资料来源：${linkLine}`,
+    `贡献者署名：${payload.contributor || '热心同学（匿名）'}`,
+    ...(payload.summary ? [`简介备注：${payload.summary}`] : []),
+    '',
+    '```json',
+    JSON.stringify(reviewJson, null, 2),
+    '```'
+  ].join('\n')
+}
+
+export function buildUgcGithubIssueUrl(payload: UgcSubmissionPayload): string {
+  const prefix = payload.kind === 'request' ? '[求资料]' : '[投稿]'
+  const params = new URLSearchParams({
+    template: 'resource-submission.yml',
+    title: `${prefix} ${payload.course} - ${payload.title}`.slice(0, 110),
+    kind: payload.kind === 'request' ? '缺课求资料（登记需求）' : '贡献复习资料（UGC 投稿）',
+    course: payload.course,
+    discipline: payload.discipline,
+    term_year: payload.termYear,
+    material_type: payload.materialType,
+    summary: formatUgcReviewText(payload)
+  })
+  if (payload.courseCode) params.set('course_code', payload.courseCode)
+  if (payload.resourceLink) {
+    params.set('resource_link', payload.extractCode ? `${payload.resourceLink} 提取码: ${payload.extractCode}` : payload.resourceLink)
+  }
+  if (payload.aliases?.length) params.set('aliases', payload.aliases.join(', '))
+  if (payload.contributor) params.set('contributor', payload.contributor)
+  return `${UGC_REPO_ISSUE_BASE}?${params.toString()}`
+}
+
+export function getConfiguredUgcWorkerUrl(): string {
+  const envUrl = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_HEKEHUI_UGC_WORKER_URL
+  return typeof envUrl === 'string' ? envUrl.trim().replace(/\/+$/, '') : ''
+}
+
+export async function submitUgcViaWorker(
+  payload: UgcSubmissionPayload,
+  file?: File | null
+): Promise<{ submissionId: string; pendingObjectKey?: string }> {
+  const baseUrl = getConfiguredUgcWorkerUrl()
+  if (!baseUrl) {
+    throw new Error('未配置直传 Worker，请使用表单投稿通道')
+  }
+
+  let pendingObjectKey: string | undefined
+  let fileType = payload.fileType
+  let fileSizeBytes = payload.fileSizeBytes
+  let fileName = payload.fileName
+
+  if (file) {
+    const check = validateUgcFile(file)
+    if (!check.ok) throw new Error(check.reason)
+    fileType = check.ext
+    fileSizeBytes = file.size
+    fileName = file.name
+
+    const presignRes = await fetch(`${baseUrl}/api/ugc/presign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        contentType: file.type || 'application/octet-stream'
+      })
+    })
+    const presignJson = (await presignRes.json().catch(() => ({}))) as {
+      uploadUrl?: string
+      objectKey?: string
+      error?: string
+    }
+    if (!presignRes.ok || !presignJson.uploadUrl || !presignJson.objectKey) {
+      throw new Error(presignJson.error || `申请隔离区上传凭证失败（HTTP ${presignRes.status}）`)
+    }
+    if (!presignJson.objectKey.startsWith('pending/')) {
+      throw new Error('安全校验失败：目标路径必须位于 pending/ 隔离区')
+    }
+
+    const putRes = await fetch(presignJson.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file
+    })
+    if (!putRes.ok) {
+      throw new Error(`文件上传至隔离区失败（HTTP ${putRes.status}）`)
+    }
+    pendingObjectKey = presignJson.objectKey
+  }
+
+  const submitRes = await fetch(`${baseUrl}/api/ugc/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...payload,
+      pendingObjectKey,
+      fileName,
+      fileType,
+      fileSizeBytes
+    })
+  })
+  const submitJson = (await submitRes.json().catch(() => ({}))) as {
+    submissionId?: string
+    error?: string
+  }
+  if (!submitRes.ok || !submitJson.submissionId) {
+    throw new Error(submitJson.error || `投稿提交失败（HTTP ${submitRes.status}）`)
+  }
+  return { submissionId: submitJson.submissionId, pendingObjectKey }
 }

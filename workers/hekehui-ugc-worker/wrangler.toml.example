@@ -1,0 +1,14 @@
+name = "hekehui-ugc-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# 绑定到现有河科汇 Cloudflare R2 存储桶
+[[r2_buckets]]
+binding = "HEKEHUI_R2"
+bucket_name = "haust"
+
+[vars]
+ALLOWED_ORIGIN = "*"
+
+# 部署前请通过命令设置签名密钥（切勿写入明文到仓库）：
+# wrangler secret put UGC_SIGNING_SECRET

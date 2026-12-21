@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { FC } from 'react';
-import { FileText, Star } from 'lucide-react';
+import { FileText, Star, Upload } from 'lucide-react';
+import { openExternalUrl } from '../native/browser';
 import { SearchBar } from '../components/hig/SearchBar';
 import { formatBytes } from '../components/preview/DocumentPreviewSheet';
 import { STUDY_DISCIPLINES } from '../types/catalog';
@@ -31,7 +32,10 @@ export const ResourcesPage: FC<ResourcesPageProps> = ({
       return (
         item.title.toLowerCase().includes(normalizedQuery) ||
         item.course.toLowerCase().includes(normalizedQuery) ||
-        item.summary.toLowerCase().includes(normalizedQuery)
+        item.summary.toLowerCase().includes(normalizedQuery) ||
+        Boolean(item.courseCode && item.courseCode.toLowerCase().includes(normalizedQuery)) ||
+        Boolean(item.contributor && item.contributor.toLowerCase().includes(normalizedQuery)) ||
+        Boolean(item.aliases?.some((a) => a.toLowerCase().includes(normalizedQuery)))
       );
     });
   }, [resources, selectedDiscipline, normalizedQuery]);
@@ -45,11 +49,29 @@ export const ResourcesPage: FC<ResourcesPageProps> = ({
           backgroundColor: 'var(--hig-bg-card)',
         }}
       >
-        <div className="flex items-baseline justify-between px-4">
-          <h1 className="text-[22px] font-bold tracking-tight">学习资料</h1>
-          <span className="tabular-nums text-[12px]" style={{ color: 'var(--hig-text-secondary)' }}>
-            9 大学科 · {filteredResources.length} / {resources.length} 份
-          </span>
+        <div className="flex items-center justify-between gap-2 px-4">
+          <div className="flex items-baseline gap-2.5">
+            <h1 className="text-[22px] font-bold tracking-tight">学习资料</h1>
+            <span className="tabular-nums text-[12px]" style={{ color: 'var(--hig-text-secondary)' }}>
+              {filteredResources.length} / {resources.length} 份
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              void openExternalUrl(
+                'https://github.com/yanm50408-ctrl/haust-campus-hub/issues/new?template=resource-submission.yml'
+              )
+            }
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[12px] font-semibold transition-transform active:scale-95"
+            style={{
+              backgroundColor: 'var(--hig-fill-pill)',
+              color: 'var(--hig-text-primary)',
+            }}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            我要投稿
+          </button>
         </div>
 
         <div className="mt-2.5 px-4">
@@ -142,6 +164,17 @@ export const ResourcesPage: FC<ResourcesPageProps> = ({
                       >
                         {item.discipline}
                       </span>
+                      {item.contributor ? (
+                        <span
+                          className="truncate rounded-md px-2 py-0.5 text-[10.5px] font-medium"
+                          style={{
+                            backgroundColor: 'rgba(217, 169, 92, 0.14)',
+                            color: '#b47824',
+                          }}
+                        >
+                          {/河科汇|官方/.test(item.contributor) ? item.contributor : `贡献 · ${item.contributor}`}
+                        </span>
+                      ) : null}
                     </div>
 
                     <button
