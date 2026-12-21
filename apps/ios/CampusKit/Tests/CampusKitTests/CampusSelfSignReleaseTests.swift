@@ -69,6 +69,32 @@ struct CampusSelfSignReleaseTests {
         #expect(try CampusSelfSignRelease.parseExpandedAssets(Data(html.utf8), tag: "v0.5.0") == nil)
     }
 
+    @Test("The short display label keeps build identity independent of the attachment name")
+    func shortLabelBuildMetadata() throws {
+        let digest = "sha256:" + String(repeating: "c", count: 64)
+        var attachment = asset(id: 25, digest: digest)
+        attachment["label"] = "iOS 自签版"
+        let metadataURL = "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.0/ios-release.json"
+        let sidecar: [String: Any] = ["id": 26, "name": "ios-release.json", "state": "uploaded", "size": 128,
+                                     "browser_download_url": metadataURL, "created_at": "2026-12-21T08:30:00Z"]
+        var release = release(asset: attachment)
+        release["assets"] = [attachment, sidecar]
+        let fetched = try parse([release])
+        #expect(fetched.usesBuildMetadata)
+        let unchanged = try fetched.withVerifiedBuildMetadata(metadata(id: installedID, digest: digest))
+        let replaced = try fetched.withVerifiedBuildMetadata(metadata(id: otherID, digest: digest))
+        #expect(!unchanged.isNewer(than: installed))
+        #expect(replaced.isNewer(than: installed))
+        #expect(replaced.reminderID == digest)
+        #expect(throws: URLError.self) {
+            try fetched.withVerifiedBuildMetadata(metadata(id: otherID, digest: "sha256:" + String(repeating: "d", count: 64)))
+        }
+    }
+
+    private func metadata(id: UUID, digest: String) -> Data {
+        Data(#"{"buildID":"\#(id.uuidString)","digest":"\#(digest)"}"#.utf8)
+    }
+
     private func parse(_ releases: [[String: Any]]) throws -> CampusSelfSignRelease {
         let data = try JSONSerialization.data(withJSONObject: releases)
         let parsed = try CampusSelfSignRelease.parse(data)

@@ -22,6 +22,11 @@ public struct CampusSelfSignBuild: Sendable {
 }
 
 public struct CampusSelfSignRelease: Sendable {
+    private struct BuildMetadata: Decodable {
+        let buildID: UUID
+        let digest: String
+    }
+
     private struct GitHubRelease: Decodable {
         struct Asset: Decodable {
             let id: Int64
@@ -45,6 +50,7 @@ public struct CampusSelfSignRelease: Sendable {
     public let publishedAt: Date
     public let reminderID: String
     private let buildID: UUID?
+    let usesBuildMetadata: Bool
 
     private static let api = URL(string: "https://api.github.com/repos/asweopqvcbmbko-cmyk/kexiaomiao/releases")!
     private static let labelPrefix = "iOS self-sign build "
@@ -60,12 +66,28 @@ public struct CampusSelfSignRelease: Sendable {
     }
 
     public static func latest(for installed: CampusSelfSignBuild) async throws -> Self? {
+        let release: Self?
         do {
-            return try await latestFromAPI(for: installed)
+            release = try await latestFromAPI(for: installed)
         } catch {
             try Task.checkCancellation()
-            return try await latestFromReleasePage(for: installed)
+            release = try await latestFromReleasePage(for: installed)
         }
+        guard let release, release.usesBuildMetadata, release.version == installed.version else { return release }
+        let (data, response) = try await URLSession.shared.data(for: pageRequest(metadataURL(for: release.url)))
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        return try release.withVerifiedBuildMetadata(data)
+    }
+
+    func withVerifiedBuildMetadata(_ data: Data) throws -> Self {
+        let metadata = try JSONDecoder().decode(BuildMetadata.self, from: data)
+        guard reminderID.hasPrefix("sha256:"), metadata.digest == reminderID else {
+            throw URLError(.cannotParseResponse)
+        }
+        return Self(version: version, url: url, publishedAt: publishedAt, reminderID: reminderID,
+                    buildID: metadata.buildID, usesBuildMetadata: usesBuildMetadata)
     }
 
     private static func latestFromAPI(for installed: CampusSelfSignBuild) async throws -> Self? {
@@ -103,8 +125,14 @@ public struct CampusSelfSignRelease: Sendable {
             let digest = asset.digest.flatMap {
                 $0.range(of: #"^sha256:[0-9a-f]{64}$"#, options: .regularExpression) == nil ? nil : $0
             }
+            let metadata = metadataURL(for: expectedURL)
+            let hasMetadata = release.assets.contains {
+                $0.name == metadata.lastPathComponent && $0.state == "uploaded" && $0.size > 0 &&
+                    $0.browserDownloadUrl == metadata
+            }
             return Self(version: String(tag.dropFirst()), url: expectedURL, publishedAt: asset.createdAt,
-                        reminderID: digest ?? "asset:\(asset.id)", buildID: id)
+                        reminderID: digest ?? "asset:\(asset.id)", buildID: id,
+                        usesBuildMetadata: hasMetadata)
         }.max { $0.version.compare($1.version, options: .numeric) == .orderedAscending }
     }
 
@@ -140,6 +168,10 @@ public struct CampusSelfSignRelease: Sendable {
         URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
     }
 
+    private static func metadataURL(for ipa: URL) -> URL {
+        ipa.deletingLastPathComponent().appendingPathComponent("ios-release.json")
+    }
+
     static func parseExpandedAssets(_ data: Data, tag: String) throws -> Self? {
         guard isStableTag(tag), let html = String(data: data, encoding: .utf8) else {
             throw URLError(.cannotParseResponse)
@@ -161,7 +193,8 @@ public struct CampusSelfSignRelease: Sendable {
         let digest = capture(#"\bvalue="(sha256:[0-9a-f]{64})""#)
         let id = capture(#"iOS self-sign build ([a-fA-F0-9-]{36})"#).flatMap(UUID.init(uuidString:))
         return Self(version: String(tag.dropFirst()), url: url, publishedAt: date,
-                    reminderID: digest ?? "upload:\(tag):\(dateText)", buildID: id)
+                    reminderID: digest ?? "upload:\(tag):\(dateText)", buildID: id,
+                    usesBuildMetadata: html.contains("href=\"\(metadataURL(for: url).path)\""))
     }
 
     private static func decoder() -> JSONDecoder {
