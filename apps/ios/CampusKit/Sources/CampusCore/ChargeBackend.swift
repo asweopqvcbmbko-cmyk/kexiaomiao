@@ -66,6 +66,8 @@ public struct HTTPRequest: Sendable {
     public var url: URL
     public var headers: [String: String]
     public var body: Data?
+    public var timeout: TimeInterval? = nil
+    public var followsRedirects = true
 }
 
 public struct HTTPResponse: Sendable {
@@ -80,7 +82,18 @@ public protocol HTTPTransport: Sendable {
 
 public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
     private let session: URLSession
+    private let timeout: TimeInterval
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
     public init(timeout: TimeInterval = 20) {
+        self.timeout = timeout
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = timeout
         cfg.timeoutIntervalForResource = timeout
@@ -90,11 +103,11 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
     }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        var req = URLRequest(url: request.url, timeoutInterval: 20)
+        var req = URLRequest(url: request.url, timeoutInterval: request.timeout ?? timeout)
         req.httpMethod = request.method
         req.httpBody = request.body
         for (k, v) in request.headers { req.setValue(v, forHTTPHeaderField: k) }
-        let (data, resp) = try await session.data(for: req)
+        let (data, resp) = try await session.data(for: req, delegate: request.followsRedirects ? nil : NoRedirect())
         guard let http = resp as? HTTPURLResponse else {
             throw ChargeAPIError("响应格式异常", status: 502, code: "INVALID_RESPONSE")
         }
@@ -122,6 +135,7 @@ public final class ChargeBackend: @unchecked Sendable {
 
     private let store: DeviceCredentialStore
     private let transport: HTTPTransport
+    private let stationReadTransport: HTTPTransport?
     private let now: () -> Int64
     private let lock = NSLock()
     private var credential: DeviceCredential?
@@ -134,6 +148,7 @@ public final class ChargeBackend: @unchecked Sendable {
     public init(baseURL: URL = ChargeBackend.productionBase,
                 store: DeviceCredentialStore,
                 transport: HTTPTransport = URLSessionTransport(),
+                stationReadTransport: HTTPTransport? = nil,
                 platform: String = "ios",
                 appVersion: String = CampusReleaseManifest.portBaseline,
                 deviceModel: String = "iPhone",
@@ -143,6 +158,7 @@ public final class ChargeBackend: @unchecked Sendable {
         self.baseURL = baseURL
         self.store = store
         self.transport = transport
+        self.stationReadTransport = stationReadTransport
         self.platform = platform
         self.appVersion = appVersion
         self.deviceModel = String(deviceModel.prefix(128))
@@ -246,7 +262,8 @@ public final class ChargeBackend: @unchecked Sendable {
                          body: [String: Any]? = nil,
                          auth: Bool = true,
                          query: [(String, String?)] = [],
-                         headers: [String: String] = [:]) async throws -> Any? {
+                         headers: [String: String] = [:],
+                         timeout: TimeInterval? = nil) async throws -> Any? {
         try checkState()
         let sent: DeviceCredential? = {
             lock.lock(); defer { lock.unlock() }; return credential
@@ -283,7 +300,8 @@ public final class ChargeBackend: @unchecked Sendable {
 
         let resp: HTTPResponse
         do {
-            resp = try await transport.send(HTTPRequest(method: method, url: url, headers: hdrs, body: bodyData))
+            resp = try await transport.send(HTTPRequest(method: method, url: url, headers: hdrs, body: bodyData,
+                                                        timeout: timeout, followsRedirects: timeout == nil))
         } catch let e as ChargeAPIError {
             throw e
         } catch {
@@ -429,6 +447,10 @@ public final class ChargeBackend: @unchecked Sendable {
     public func fetchStations(slim: Bool = false, onlyFree: Bool = false,
                               provider: String? = nil, poll: Bool = false) async throws -> StationList {
         try await authed {
+            if !slim, !onlyFree, provider == nil, let stationReadTransport,
+               let regional = try await self.fetchDistributedStations(poll: poll, transport: stationReadTransport) {
+                return regional
+            }
             let data = try await self.request("GET", "/stations",
                                               query: [("slim", slim ? "1" : nil),
                                                       ("onlyFree", onlyFree ? "true" : nil),
@@ -436,6 +458,47 @@ public final class ChargeBackend: @unchecked Sendable {
                                                       ("poll", poll ? "1" : nil)],
                                               headers: poll ? ["X-Poll": "1"] : [:])
             return try Self.decodeStationList(data)
+        }
+    }
+
+    private static let distributedStationURLs = Set(["1160", "1101", "1307", "9028"].compactMap {
+        URL(string: "https://charge-read-\($0).qianze.top/v1/stations")
+    })
+
+    private func fetchDistributedStations(poll: Bool, transport: HTTPTransport) async throws -> StationList? {
+        let token = lock.withLock { credential?.token }
+        func checkDevice() throws {
+            guard lock.withLock({ credential?.token == token && !revoked && pendingChange == nil }) else {
+                throw ChargeAPIError("充电设备状态已变更，请刷新", status: 409, code: "DEVICE_STATE_CHANGED")
+            }
+            try Task.checkCancellation()
+        }
+        do {
+            let route = try await request("GET", "/station-read/route", headers: poll ? ["X-Poll": "1"] : [:],
+                                          timeout: 3) as? [String: Any]
+            try checkDevice()
+            guard let address = route?["url"] as? String, let url = URL(string: address),
+                  url.absoluteString == address, Self.distributedStationURLs.contains(url),
+                  let ticket = route?["ticket"] as? String, !ticket.isEmpty, ticket.utf8.count <= 640,
+                  ticket.utf8.allSatisfy({ (33...126).contains($0) }) else { return nil }
+            let response = try await transport.send(HTTPRequest(method: "GET", url: url,
+                headers: ["Accept": "application/json", "X-Station-Read-Grant": ticket],
+                body: nil, timeout: 3.5, followsRedirects: false))
+            try checkDevice()
+            guard response.status == 200 else { return nil }
+            struct Freshness: Decodable { let ageSec: Double }
+            guard let freshness = try? JSONDecoder().decode(Freshness.self, from: response.data),
+                  (0..<150).contains(freshness.ageSec) else { return nil }
+            let snapshot = try Self.decodeStationList(JSONSerialization.jsonObject(with: response.data))
+            guard !snapshot.items.isEmpty, snapshot.items.allSatisfy({ !$0.stationId.isEmpty }) else { return nil }
+            return snapshot
+        } catch {
+            if let api = error as? ChargeAPIError,
+               api.status == 401 || api.status == 429 || api.code == "DEVICE_REVOKED" {
+                throw api
+            }
+            try checkDevice()
+            return nil
         }
     }
 
@@ -690,6 +753,10 @@ public final class ChargeBackend: @unchecked Sendable {
             let data = try await self.request("GET", "/app/config")
             return (data as? [String: Any]) ?? [:]
         }
+    }
+
+    public func fetchChargeContent() async throws -> ChargeContent {
+        ChargeContent(try await fetchAppConfig())
     }
 
     public enum TrackResult: Equatable, Sendable {

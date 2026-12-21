@@ -13,6 +13,7 @@ public final class ChargeController: ObservableObject {
     @Published public var state = ResourceState<[StationRow]>(loading: true)
     @Published public var devices: [StationItem] = []
     @Published private(set) var stationsUpdatedAt: String?
+    @Published private(set) var chargeContent = ChargeContent()
     @Published public var favorites: Set<String>?
     @Published public var subscriptions: [NotifySub]?
     @Published public var notifyDisabled = false
@@ -32,6 +33,7 @@ public final class ChargeController: ObservableObject {
     private var siteRequest: UUID?
     private var stationCacheRevision = UUID()
     private var fixtureSite: SiteDetail?
+    private var refreshingContent = false
 
     var fixtureStation: StationRow? {
         guard let fixtureSite else { return nil }
@@ -164,6 +166,17 @@ public final class ChargeController: ObservableObject {
             } else {
                 state = ResourceState(value: nil, loading: false, error: kind, stale: false)
             }
+        }
+    }
+
+    func refreshContent() async {
+        guard !demoFixtures, !ProcessInfo.processInfo.arguments.contains("-demoFixtures"), !refreshingContent else { return }
+        refreshingContent = true
+        defer { refreshingContent = false }
+        let revision = stationCacheRevision
+        if let content = try? await backend.fetchChargeContent(),
+           !Task.isCancelled, revision == stationCacheRevision, !demoFixtures {
+            chargeContent = content
         }
     }
 
@@ -352,6 +365,7 @@ public final class ChargeController: ObservableObject {
         clearSite()
         devices = []
         stationsUpdatedAt = nil
+        chargeContent = ChargeContent()
         state = ResourceState()
     }
 
@@ -359,6 +373,7 @@ public final class ChargeController: ObservableObject {
         guard !demoFixtures else { toast = "演示模式使用示例设备"; return }
         do {
             try await backend.revokeDevice()
+            chargeContent = ChargeContent()
             await syncActions()
             favorites = []
             subscriptions = []
@@ -487,11 +502,12 @@ public struct ChargersView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 110)
                 }
-                .refreshable { await controller.refresh() }
+                .refreshable { await refreshList() }
                 .campusPinnedHeader(top: 0) { listHeader }
             }
         }
         .task { await controller.loadIfNeeded() }
+        .task { await controller.refreshContent() }
         .sheet(isPresented: $supportOpen) {
             VStack(spacing: 0) {
                 HStack {
@@ -579,7 +595,7 @@ public struct ChargersView: View {
                      sub: headerSummary,
                      onRefresh: {
                          onRefresh()
-                         Task { await controller.refresh() }
+                         Task { await refreshList() }
                      },
                      refreshing: controller.state.loading) {
             AnyView(Button {
@@ -597,11 +613,18 @@ public struct ChargersView: View {
         }
     }
 
+    private func refreshList() async {
+        async let stations: Void = controller.refresh()
+        await controller.refreshContent()
+        await stations
+    }
+
     @ViewBuilder private var listContent: some View {
         let scopedRows = campusRows
         let totals = ChargeController.totals(for: scopedRows)
         let campusName = campus == "all" ? "全校" : CampusGeo.campusShortLabel(campus)
         let rows = listRows
+        ChargeAnnouncementsView(items: controller.chargeContent.announcements)
         CampusSegmented(options: [("kaiyuan", "开元校区"), ("xiyuan", "西苑校区"), ("all", "全校")],
                         selection: Binding(get: { campus }, set: { campusPreference = $0 }), liquid: true)
             .accessibilityLabel("按校区筛选充电站")
@@ -1056,6 +1079,8 @@ public struct StationDetailView: View {
     private func detailCards(isFav: Bool, isSub: Bool, freeTotal: Int, chargingTotal: Int,
                              total: Int, offline: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            ChargeSiteContentView(banner: controller.chargeContent.banner(for: row.provider),
+                                  notice: controller.chargeContent.notice(for: row.provider))
             SurfaceCard {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {

@@ -51,6 +51,7 @@ final class AppState: ObservableObject {
         let store = KeychainCredentialStore(service: "top.qianze.campuscharge.ios", account: "device-credential")
         let backend = ChargeBackend(
             store: store,
+            stationReadTransport: URLSessionTransport(timeout: 3.5),
             platform: "ios",
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? CampusReleaseManifest.portBaseline,
             deviceModel: Self.deviceModel()

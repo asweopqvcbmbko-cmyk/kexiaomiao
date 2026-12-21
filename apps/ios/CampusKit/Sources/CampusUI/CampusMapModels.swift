@@ -96,7 +96,9 @@ struct CampusMapModels: UIViewRepresentable {
                 groups.append(model)
                 if let id = placement.building { coverage.insert(id) }
             }
-            return groups.isEmpty ? nil : Content(groups: groups, coverage: coverage, replacesAllBuildings: false)
+            guard !groups.isEmpty else { return nil }
+            groups.append(XiyuanNightScene.makeLights())
+            return Content(groups: groups, coverage: coverage, replacesAllBuildings: false)
         }
 
         private nonisolated static func node(file: String, campus: String) -> SCNNode? {
@@ -179,6 +181,7 @@ struct CampusMapModels: UIViewRepresentable {
             case "outdoor": node.isHidden = !dark && projection.zoom < 1.52
             case "jia", "jing", "qian": node.isHidden = projection.zoom < 2.14
             case "evening": node.isHidden = !dark
+            case "xiyuan-night": node.isHidden = !dark
             default: break
             }
         }
@@ -193,6 +196,15 @@ struct CampusMapModels: UIViewRepresentable {
         coordinator.sun.light?.intensity = dark ? (content.replacesAllBuildings ? 390 : 432) : 810
         coordinator.fill.light?.color = color(dark ? 0x43628e : 0xdceaff)
         coordinator.fill.light?.intensity = dark ? (content.replacesAllBuildings ? 210 : 228) : 372
+
+        if !content.replacesAllBuildings {
+            if dark {
+                coordinator.ambient.light?.color = color(0x5e82be)
+                coordinator.sun.light?.color = color(0x8cb2ec)
+                coordinator.fill.light?.color = color(0x365586)
+            }
+            XiyuanNightScene.applyWindowLighting(to: content.groups, dark: dark)
+        }
 
         if let water = content.groups.first(where: { $0.name == "water" }) {
             water.position.y = 0.04
