@@ -143,6 +143,9 @@ final class AcademicController: ObservableObject {
             guard request == token, !Task.isCancelled else { return }
             if switchingAccount || (studentName != nil && account.name != nil && studentName != account.name) {
                 clearResults(keepingRequest: true)
+                dormElectricity.clearReading()
+                await airconElectricity.signOut()
+                _ = await ClassroomView.clearCachedData()
                 _ = await CampusNoticeArticleStore.shared.clear(portalOnly: true)
                 try? await cache.remove(Self.snapshotKey)
                 try? await cache.remove(Self.cardKey)
@@ -273,6 +276,7 @@ final class AcademicController: ObservableObject {
         clearResults()
         syncReminders(clear: true)
         dormElectricity.clearReading()
+        _ = await ClassroomView.clearCachedData()
         defaults.removeObject(forKey: Self.key)
         let erased = await removeSnapshots()
         let noticesErased = await CampusNoticeArticleStore.shared.clear(portalOnly: true)

@@ -209,6 +209,10 @@ public struct CampusClassActivityAttributes: ActivityAttributes {
         let previous = defaults?.stringArray(forKey: stoppedKey) ?? []
         defaults?.set(Array((previous.filter { $0 != sessionID } + [sessionID]).suffix(32)), forKey: stoppedKey)
     }
+
+    public static func clearStoppedSessions() {
+        UserDefaults(suiteName: CampusWidgetData.group)?.removeObject(forKey: stoppedKey)
+    }
 }
 
 public extension CampusClassSession {

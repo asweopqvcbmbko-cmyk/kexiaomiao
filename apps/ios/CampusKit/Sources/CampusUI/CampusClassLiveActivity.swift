@@ -48,6 +48,7 @@ public final class CampusClassLiveActivity: ObservableObject {
         defaults.removeObject(forKey: Self.planKey)
         defaults.removeObject(forKey: Self.stoppedKey)
         defaults.removeObject(forKey: Self.startedKey)
+        CampusClassActivityAttributes.clearStoppedSessions()
         for activity in Self.activities { await activity.end(nil, dismissalPolicy: .immediate) }
         updateRunning()
     }

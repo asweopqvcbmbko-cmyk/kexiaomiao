@@ -46,18 +46,31 @@ final class StudyDownloadHistory: ObservableObject {
         guard let id = UUID(uuidString: file.deletingLastPathComponent().lastPathComponent),
               let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return }
         items.insert(.init(id: id, filename: file.lastPathComponent, course: course, date: .now, bytes: size), at: 0)
-        if items.count > 50 { items.removeLast(items.count - 50) }
+        if items.count > 50 {
+            let evicted = items.suffix(items.count - 50)
+            for item in evicted { deleteDiskFolder(for: item) }
+            items.removeLast(items.count - 50)
+        }
         persist()
     }
 
     func remove(_ id: UUID) {
+        let removed = items.filter { $0.id == id }
         items.removeAll { $0.id == id }
+        for item in removed { deleteDiskFolder(for: item) }
         persist()
     }
 
     func clear() {
+        let all = items
         items.removeAll()
         defaults.removeObject(forKey: Self.key)
+        for item in all { deleteDiskFolder(for: item) }
+    }
+
+    private func deleteDiskFolder(for item: StudyDownload) {
+        let folder = item.file.deletingLastPathComponent()
+        try? FileManager.default.removeItem(at: folder)
     }
 
     private func persist() {
