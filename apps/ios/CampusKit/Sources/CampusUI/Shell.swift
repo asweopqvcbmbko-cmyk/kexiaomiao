@@ -192,7 +192,9 @@ public struct CampusRootView: View {
             Color.clear
                 .allowsHitTesting(false)
                 .overlay(alignment: .bottom) {
-                    if !(tab == .profile && profileSubpage) {
+                    let showingStation = tab == .chargers &&
+                        controller.state.value?.contains(where: { $0.key == chargerOpenKey }) == true
+                    if !(tab == .profile && profileSubpage) && !showingStation {
                         FloatingGlassTabBar(tabs: configuration.tabs, selection: $tab, onSelect: switchTab)
                             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
