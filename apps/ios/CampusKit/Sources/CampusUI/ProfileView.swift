@@ -187,7 +187,7 @@ public struct ProfileView: View {
                 ("河科大生存指北", "开源指南", "开源指南", .book, "teal", {
                     openURL(CampusGeo.guideURL)
                 }),
-                ("软件更新", "上游版本与更新说明", updates.manifest?.hasNewUpstreamRelease == true ? "上游有更新" : CampusReleaseController.installedVersion,
+                ("软件更新", "检查更新与安装包", updates.updateAvailable ? "有更新" : CampusReleaseController.installedVersion,
                  .refresh, "violet", { openUpdates(from: .root) })
             ])
         ]
@@ -340,7 +340,7 @@ public struct ProfileView: View {
             privacyPage
         case .about:
             CampusAboutView(academic: academic,
-                            hasUpdate: updates.storeUpdate != nil || updates.manifest?.hasNewUpstreamRelease == true,
+                            hasUpdate: updates.updateAvailable,
                             openUpdates: { openUpdates(from: .about) },
                             replayOnboarding: { showingOnboarding = true },
                             openPrivacy: { subpage = .privacy })
