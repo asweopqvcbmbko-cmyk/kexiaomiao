@@ -224,6 +224,7 @@ public class SchoolBrowserPlugin extends Plugin {
 
                 LinearLayout bar = new LinearLayout(getContext());
                 bar.setOrientation(LinearLayout.HORIZONTAL);
+                bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 bar.setBackgroundColor(Color.parseColor("#151D27"));
                 bar.setPadding(dp(14), dp(10), dp(10), dp(10));
 
@@ -231,6 +232,9 @@ public class SchoolBrowserPlugin extends Plugin {
                 tv.setText(title);
                 tv.setTextColor(Color.parseColor("#EDF2F7"));
                 tv.setTextSize(15);
+                tv.setSingleLine(true);
+                tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tv.setPadding(dp(8), 0, dp(8), 0);
                 LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 tv.setLayoutParams(tvLp);
 
@@ -780,7 +784,8 @@ public class SchoolBrowserPlugin extends Plugin {
         String h = host.toLowerCase(Locale.ROOT);
         return h.equals("chaoxing.com") || h.endsWith(".chaoxing.com")
                 || h.equals("cldisk.com") || h.endsWith(".cldisk.com")
-                || h.equals("haust.edu.cn") || h.endsWith(".haust.edu.cn");
+                || h.equals("haust.edu.cn") || h.endsWith(".haust.edu.cn")
+                || h.equals("files.luoyangcampus.cn");
     }
 
     private static String formatByteSize(long bytes) {
@@ -796,10 +801,11 @@ public class SchoolBrowserPlugin extends Plugin {
                 main.removeCallbacks(overlayDlHideTask);
                 overlayDlHideTask = null;
             }
+            boolean isError = done && openUri == null && text != null && (text.contains("失败") || text.contains("异常"));
             overlayDlWrap.setVisibility(View.VISIBLE);
-            overlayDlWrap.setBackgroundColor(Color.parseColor(done ? "#ECFDF5" : "#EEF2FF"));
+            overlayDlWrap.setBackgroundColor(Color.parseColor(isError ? "#FEF2F2" : done ? "#ECFDF5" : "#EEF2FF"));
             overlayDlLabel.setText(text);
-            overlayDlLabel.setTextColor(Color.parseColor(done ? "#065F46" : "#1E293B"));
+            overlayDlLabel.setTextColor(Color.parseColor(isError ? "#991B1B" : done ? "#065F46" : "#1E293B"));
             if (done) {
                 overlayDlBar.setVisibility(View.GONE);
                 if (openUri != null) {
