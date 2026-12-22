@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
+import worker, {
   checkHardBlockRules,
   isTrustedCode,
   parseAiModerationJson,
@@ -47,4 +47,16 @@ test('parseAiModerationJson 正确解析合法 JSON 并在模型乱输出时降�
   const fallback = parseAiModerationJson('这是一段没有 JSON 的异常回复')
   assert.equal(fallback.decision, 'review')
   assert.equal(fallback.confidence, 0)
+})
+
+test('GET / 与 GET /upload 返回电脑端网页资料投稿页面', async () => {
+  const res = await worker.fetch(new Request('https://ugc.luoyangcampus.cn/'), {} as any)
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('Content-Type') || '', /text\/html/i)
+  const html = await res.text()
+  assert.match(html, /河科汇 · 电脑端复习资料投稿/)
+  assert.match(html, /\/api\/ugc\/presign/)
+
+  const res2 = await worker.fetch(new Request('https://ugc.luoyangcampus.cn/upload'), {} as any)
+  assert.equal(res2.status, 200)
 })

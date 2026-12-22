@@ -1,3 +1,5 @@
+import { renderUploadPageHtml } from './upload-page.ts'
+
 /**
  * 河科汇 UGC 自动审核 + 免审口令直传 Cloudflare Worker（方案 1 + 方案 2 融合版）
  *
@@ -347,6 +349,18 @@ export default {
 
     const url = new URL(request.url)
     const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown'
+
+    if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/upload')) {
+      return new Response(renderUploadPageHtml(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY'
+        }
+      })
+    }
 
     if (request.method === 'GET' && url.pathname === '/health') {
       return jsonResponse(
