@@ -14,6 +14,7 @@ binding = "AI"
 [vars]
 ALLOWED_ORIGIN = "*"
 R2_PUBLIC_BASE = "https://files.luoyangcampus.cn"
+R2_BUCKET_NAME = "haust"
 AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast"
 REPORT_QUARANTINE_THRESHOLD = "2"
 
@@ -21,3 +22,7 @@ REPORT_QUARANTINE_THRESHOLD = "2"
 #    wrangler secret put UGC_SIGNING_SECRET   # 任意 32 位随机字符串，用于单次上传签名
 #    wrangler secret put UGC_ADMIN_KEY        # 管理员一键下架密钥
 #    wrangler secret put UGC_TRUST_CODES      # 逗号分隔的免审口令，例如：HAUST-MATH,HAUST-CS,LIKE-VIP
+# 4. 可选：启用 R2 真预签名直传（省掉 Worker 中转，大文件上传更快；需确保桶 CORS 允许 PUT）：
+#    wrangler secret put R2_ACCOUNT_ID        # Cloudflare Account ID
+#    wrangler secret put R2_ACCESS_KEY_ID     # R2 S3 API Access Key ID
+#    wrangler secret put R2_SECRET_ACCESS_KEY # R2 S3 API Secret Access Key

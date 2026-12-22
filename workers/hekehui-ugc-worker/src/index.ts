@@ -1,4 +1,5 @@
 import { renderUploadPageHtml } from './upload-page.ts'
+import { createR2PresignedPutUrl } from './r2-presign.ts'
 
 /**
  * 河科汇 UGC 自动审核 + 免审口令直传 Cloudflare Worker（方案 1 + 方案 2 融合版）
@@ -27,6 +28,10 @@ export interface Env {
   UGC_TRUST_CODES?: string
   ALLOWED_ORIGIN?: string
   R2_PUBLIC_BASE?: string
+  R2_ACCOUNT_ID?: string
+  R2_BUCKET_NAME?: string
+  R2_ACCESS_KEY_ID?: string
+  R2_SECRET_ACCESS_KEY?: string
   AI_MODEL?: string
   REPORT_QUARANTINE_THRESHOLD?: string
 }
@@ -363,12 +368,16 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/health') {
+      const directUploadEnabled = Boolean(
+        env.R2_ACCOUNT_ID?.trim() && env.R2_ACCESS_KEY_ID?.trim() && env.R2_SECRET_ACCESS_KEY?.trim()
+      )
       return jsonResponse(
         {
           ok: true,
           service: 'hekehui-ugc-worker',
           aiEnabled: Boolean(env.AI),
-          trustCodeEnabled: Boolean(env.UGC_TRUST_CODES?.trim())
+          trustCodeEnabled: Boolean(env.UGC_TRUST_CODES?.trim()),
+          directUploadEnabled
         },
         200,
         env
@@ -406,12 +415,34 @@ export default {
       const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
       const objectKey = `pending/files/${todayStamp()}/${id}.${ext}`
       const exp = Date.now() + TOKEN_TTL_MS
+
+      // 优先使用 R2 真预签名直传 URL（浏览器直传 R2，省掉 Worker 二次中转）
+      if (env.R2_ACCOUNT_ID?.trim() && env.R2_ACCESS_KEY_ID?.trim() && env.R2_SECRET_ACCESS_KEY?.trim()) {
+        const uploadUrl = await createR2PresignedPutUrl({
+          accountId: env.R2_ACCOUNT_ID,
+          bucket: env.R2_BUCKET_NAME || 'haust',
+          objectKey,
+          accessKeyId: env.R2_ACCESS_KEY_ID,
+          secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+          expiresSeconds: Math.round(TOKEN_TTL_MS / 1000)
+        })
+        return jsonResponse(
+          { uploadUrl, objectKey, uploadMode: 'r2-direct', expiresAt: new Date(exp).toISOString() },
+          200,
+          env
+        )
+      }
+
       const payload = `${objectKey}|${fileSizeBytes}|${exp}`
       const sig = await hmacHex(env.UGC_SIGNING_SECRET, payload)
       const token = btoa(`${payload}|${sig}`)
 
       const uploadUrl = `${url.origin}/api/ugc/upload?token=${encodeURIComponent(token)}`
-      return jsonResponse({ uploadUrl, objectKey, expiresAt: new Date(exp).toISOString() }, 200, env)
+      return jsonResponse(
+        { uploadUrl, objectKey, uploadMode: 'worker-proxy', expiresAt: new Date(exp).toISOString() },
+        200,
+        env
+      )
     }
 
     // 2. 携带限时签名 Token 写入 R2 pending/ 隔离区（含魔数检验）
@@ -555,7 +586,31 @@ export default {
         }
       }
 
-      // 仅当决策通过 AND 文件已真实上传至 R2 pending/files/（已过魔数校验）时自动上架！
+      // 若携带已上传至 pending/files/ 的文件，先统一在服务端做体积上限 + 文件头魔数校验（覆盖 R2 直传路径）
+      let verifiedPendingSize = 0
+      if (pendingObjectKey) {
+        const extRaw = (pendingObjectKey.split('.').pop() || '').toLowerCase()
+        if (!ALLOWED_EXTS.has(extRaw)) {
+          await env.HEKEHUI_R2.delete(pendingObjectKey).catch(() => {})
+          return jsonResponse({ error: '文件扩展名不在白名单内' }, 400, env)
+        }
+        const headObj = await env.HEKEHUI_R2.get(pendingObjectKey, { range: { offset: 0, length: 8 } })
+        if (!headObj) {
+          return jsonResponse({ error: '未找到已上传的隔离区文件，请重新选择文件上传' }, 400, env)
+        }
+        verifiedPendingSize = headObj.size
+        const magicBytes = new Uint8Array(await headObj.arrayBuffer())
+        if (verifiedPendingSize <= 0 || verifiedPendingSize > MAX_FILE_BYTES) {
+          await env.HEKEHUI_R2.delete(pendingObjectKey).catch(() => {})
+          return jsonResponse({ error: '文件体积超出 25MB 限制，已拦截清理' }, 400, env)
+        }
+        if (!validateMagicBytes(extRaw, magicBytes)) {
+          await env.HEKEHUI_R2.delete(pendingObjectKey).catch(() => {})
+          return jsonResponse({ error: '文件内容校验未通过，请确认未修改后缀伪装格式' }, 400, env)
+        }
+      }
+
+      // 仅当决策通过 AND 文件已通过隔离区体积+魔数检验时流式上架！
       if ((reviewMode === 'trust-code' || reviewMode === 'ai-auto') && pendingObjectKey) {
         const pendingObj = await env.HEKEHUI_R2.get(pendingObjectKey)
         if (!pendingObj) {
@@ -565,10 +620,9 @@ export default {
         const extRaw = (pendingObjectKey.split('.').pop() || 'pdf').toLowerCase()
         const fileType = (ALLOWED_EXTS.has(extRaw) ? extRaw : 'pdf') as UgcResourceRecord['fileType']
         const finalKey = `uploads/ugc/${monthStamp()}/${submissionId}.${fileType}`
-        const fileBuf = await pendingObj.arrayBuffer()
         const publicBase = (env.R2_PUBLIC_BASE || DEFAULT_PUBLIC_BASE).replace(/\/+$/, '')
 
-        await env.HEKEHUI_R2.put(finalKey, fileBuf, {
+        await env.HEKEHUI_R2.put(finalKey, pendingObj.body, {
           httpMetadata: {
             contentType:
               fileType === 'pdf'
@@ -599,7 +653,7 @@ export default {
           examRelevant: moderation.examRelevant ?? /期末|真题|重点|复习/.test(materialType),
           materialType,
           fileType,
-          fileSizeBytes: fileBuf.byteLength,
+          fileSizeBytes: verifiedPendingSize || pendingObj.size,
           year: termYear,
           summary,
           r2Url: `${publicBase}/${finalKey}`,
