@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-20T16:45:00Z",
+  "updatedAt": "2026-12-22T12:36:00Z",
   "schemaVersion": 1,
   "beta": {
     "mirrors": [
@@ -17,17 +17,17 @@
   },
   "stable": {
     "mirrors": [
-      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.0/kexiaomiao-v0.4.0.apk",
-      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.0/kexiaomiao-v0.4.0.apk"
+      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.1/kexiaomiao-v0.4.1.apk",
+      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.1/kexiaomiao-v0.4.1.apk"
     ],
-    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.0/kexiaomiao-v0.4.0.apk",
-    "size": 10520732,
-    "notes": "1. 新增「导师查询」模块（首页上滑菜单直达）：收录河科大 21 个学院共 1181 位博导/硕导公开信息，支持离线秒搜、按学院与职称筛选、收藏置顶、一键复制邮箱及官网精读模式直达，按需懒加载不拖慢冷启动\n2. 西苑校区 3D 校园全景精修：补齐北苑与实验楼全量建筑建模、露天泳池、梧桐大道、小吃街夜景、国旗/太极广场、新菜鸟驿站及 71 盏校园路灯与夜间窗灯\n3. 充电桩服务提速与体验升级：接入分布式站点读取路由提升高峰期加载速度，支持充电站公告/活动轮播与全屏详情查看\n4. 流畅度与低版本 WebView 全面加固：地图渲染像素比收敛至 1.5x、优化移动端底栏与长列表离屏裁剪；修复旧版安卓 WebView 下 JS/CSS 兼容问题与深色模式显示细节",
-    "publishedAt": "2026-12-20T16:45:00Z",
-    "sha256": "993967c1734422bc50c50f1a2ffc57b2dca96c4747af847df94e0d0359335521",
+    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.1/kexiaomiao-v0.4.1.apk",
+    "size": 12150203,
+    "notes": "1. 首页上滑卡片全新「常用 ⇄ 工具」双页自定义：新增悬浮液态水滴切换器，14 项校园服务均支持长按在常用大卡片与工具小图标间自由互换，大卡片升级高信息密度展示，地图右下角快捷胶囊默认收纳更省视野，返回二级页保持当前视图且禁用误触长按复制\n2. 新增「成绩与绩点」与「本学期期末推算」：本地直连教务按河科大官方规则（必修 ×1.2、选修/公选 ×1.0）核算平均学分绩点；自动带入本学期课表支持预计分实时推算、勾选试算与「目标总 GPA 反推」（纯本地计算绝不上传云端）\n3. 新增「体质测试」全功能模块：支持校外 WebVPN 直连官方体测网自动抓取成绩与一键同步；内置《国家学生体质健康标准（2014）》大一大二/大三大四男女生分数估算器、河科大校园跑加分（区分大一与常规年级）联动测算、毕业体测总分测算与体测安排公告\n4. 「今天吃什么」与课表体验升级：接入 129 家校内外美食云端目录，支持分类抽签、照片大图预览与投稿；课表支持自定义调课/添加个人日程、同步系统日历、导出 .ics 与一键设系统闹钟，全面统一弹窗交互细节",
+    "publishedAt": "2026-12-22T12:36:00Z",
+    "sha256": "b9fec1992a3846ed1a03672fdfbb0a6496c1116e5d023fa32e9f041f49fd81cc",
     "channel": "stable",
-    "versionName": "0.4.0",
-    "versionCode": 46
+    "versionName": "0.4.1",
+    "versionCode": 47
   },
   "changelog": [
     {
@@ -173,6 +173,12 @@
       "versionCode": 46,
       "versionName": "0.4.0",
       "notes": "1. 新增「导师查询」模块（首页上滑菜单直达）：收录河科大 21 个学院共 1181 位博导/硕导公开信息，支持离线秒搜、按学院与职称筛选、收藏置顶、一键复制邮箱及官网精读模式直达，按需懒加载不拖慢冷启动\n2. 西苑校区 3D 校园全景精修：补齐北苑与实验楼全量建筑建模、露天泳池、梧桐大道、小吃街夜景、国旗/太极广场、新菜鸟驿站及 71 盏校园路灯与夜间窗灯\n3. 充电桩服务提速与体验升级：接入分布式站点读取路由提升高峰期加载速度，支持充电站公告/活动轮播与全屏详情查看\n4. 流畅度与低版本 WebView 全面加固：地图渲染像素比收敛至 1.5x、优化移动端底栏与长列表离屏裁剪；修复旧版安卓 WebView 下 JS/CSS 兼容问题与深色模式显示细节"
+    },
+    {
+      "channel": "stable",
+      "versionCode": 47,
+      "versionName": "0.4.1",
+      "notes": "1. 首页上滑卡片全新「常用 ⇄ 工具」双页自定义：新增悬浮液态水滴切换器，14 项校园服务均支持长按在常用大卡片与工具小图标间自由互换，大卡片升级高信息密度展示，地图右下角快捷胶囊默认收纳更省视野，返回二级页保持当前视图且禁用误触长按复制\n2. 新增「成绩与绩点」与「本学期期末推算」：本地直连教务按河科大官方规则（必修 ×1.2、选修/公选 ×1.0）核算平均学分绩点；自动带入本学期课表支持预计分实时推算、勾选试算与「目标总 GPA 反推」（纯本地计算绝不上传云端）\n3. 新增「体质测试」全功能模块：支持校外 WebVPN 直连官方体测网自动抓取成绩与一键同步；内置《国家学生体质健康标准（2014）》大一大二/大三大四男女生分数估算器、河科大校园跑加分（区分大一与常规年级）联动测算、毕业体测总分测算与体测安排公告\n4. 「今天吃什么」与课表体验升级：接入 129 家校内外美食云端目录，支持分类抽签、照片大图预览与投稿；课表支持自定义调课/添加个人日程、同步系统日历、导出 .ics 与一键设系统闹钟，全面统一弹窗交互细节"
     }
   ]
 }

@@ -415,3 +415,45 @@ export type ChargeSponsorEntry = {
   date?: string
   note?: string
 }
+
+export type GradeRecord = {
+  id: string
+  term: string
+  code: string
+  name: string
+  category: string
+  credits: number
+  scoreText: string
+  scoreNum: number | null
+  gpa: number | null
+  passed: boolean
+  makeup?: boolean
+}
+
+export type GradesResult = {
+  fetchedAt: string
+  pageUrl?: string
+  grades: GradeRecord[]
+  stale?: boolean
+}
+
+export type FitnessMetric = {
+  name: string
+  rawValue: string
+  score: string
+  level: string
+}
+
+export type FitnessRecord = {
+  year: string
+  totalScore: string
+  level: string
+  metrics: FitnessMetric[]
+}
+
+export type FitnessResult = {
+  fetchedAt: string
+  pageUrl?: string
+  records: FitnessRecord[]
+  stale?: boolean
+}

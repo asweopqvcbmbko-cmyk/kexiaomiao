@@ -35,6 +35,9 @@ declare global {
       login: (schoolLogin?: import('./types').SchoolLogin) => Promise<import('./types').SessionStatus>
       refreshCourses: () => Promise<import('./types').CourseTable>
       refreshExams: () => Promise<{ fetchedAt: string; exams: import('./types').Exam[] }>
+      refreshGrades?: () => Promise<import('./types').GradesResult>
+      syncFitness?: () => Promise<{ ok: boolean; needPortal: boolean; data: import('./types').FitnessResult | null }>
+      openFitnessPortal?: (url?: string, title?: string) => Promise<{ ok: boolean; data: import('./types').FitnessResult | null }>
       refreshNotices: () => Promise<{ fetchedAt: string; items: import('./types').NoticeItem[]; stale?: boolean }>
       refreshChargers: (opts?: { poll?: boolean }) => Promise<import('./types').ChargerData>
       /** 充电后端（ADR-006 匿名设备凭证），仅访问 charge.qianze.top */
@@ -64,6 +67,7 @@ declare global {
       cached: () => Promise<{
         courses: import('./types').CourseTable | null
         exams: { exams: import('./types').Exam[]; fetchedAt?: string } | null
+        grades?: import('./types').GradesResult | null
         notices: { items: import('./types').NoticeItem[]; fetchedAt?: string } | null
         chargers: import('./types').ChargerData | null
         card: import('./types').CardInfo | null

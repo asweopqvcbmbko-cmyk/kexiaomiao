@@ -30,9 +30,13 @@ import { Onboarding, type OnboardingRevealAction } from './components/Onboarding
 import { HekehuiHub } from './components/HekehuiHub'
 const MentorsPage = lazy(() => import('./pages/MentorsPage').then((m) => ({ default: m.MentorsPage })))
 const FoodPickerPage = lazy(() => import('./pages/FoodPickerPage').then((m) => ({ default: m.FoodPickerPage })))
+const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })))
+const FitnessPage = lazy(() => import('./pages/FitnessPage').then((m) => ({ default: m.FitnessPage })))
 import { ContributorHeaderPill } from './components/ContributorSupport'
 import { readDauEnabled, setDauAppVersion, startDailyActiveReporter, subscribeDauEnabled, trackAppEvent } from './lib/dau'
 import { clearDiagnosticLogs } from './lib/diagnostics'
+import { clearCachedFitness, readCachedFitness } from './lib/grades'
+import type { FitnessResult, GradesResult } from './types'
 import { clearExamResourcePrefs } from './lib/exam-resource-match'
 import {
   applyScheduleEdits,
@@ -156,7 +160,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food'
+type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'grades' | 'fitness'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -502,6 +506,10 @@ export default function App() {
   const effectiveTable = useMemo(() => applyScheduleEdits(table, scheduleEdits), [table, scheduleEdits])
   const scheduleEditCount = useMemo(() => countScheduleEdits(scheduleEdits), [scheduleEdits])
   const [exams, setExams] = useState<Exam[]>(() => initialDemo?.exams ?? boot.snapshot?.exams ?? [])
+  const [gradesData, setGradesData] = useState<GradesResult | null>(null)
+  const [gradesRefreshing, setGradesRefreshing] = useState(false)
+  const [fitnessData, setFitnessData] = useState<FitnessResult | null>(() => readCachedFitness())
+  const [fitnessSyncing, setFitnessSyncing] = useState(false)
   const [notices, setNotices] = useState<NoticeItem[]>(() => initialDemo?.notices ?? boot.snapshot?.notices ?? [])
   const [subscribedColleges, setSubscribedColleges] = useState<string[]>(() => readSubscribedColleges())
   const noticeSubscriptionRevision = useRef(0)
@@ -983,6 +991,9 @@ export default function App() {
     if (anyC.exams?.exams?.length) {
       setExams(anyC.exams.exams as Exam[])
       updateFingerprint('exam', fingerprintExam(anyC.exams.exams as Exam[]), false)
+    }
+    if (anyC.grades?.grades?.length) {
+      setGradesData(anyC.grades as GradesResult)
     }
     if (anyC.notices?.items?.length) {
       setNotices(anyC.notices.items as NoticeItem[])
@@ -1473,6 +1484,9 @@ export default function App() {
         dormRequest.current += 1
         setTable(null)
         setExams([])
+        setGradesData(null)
+        setFitnessData(null)
+        clearCachedFitness()
         setCard(null)
         setDormResult(null)
         syncTimesRef.current.dorm = 0
@@ -1484,6 +1498,9 @@ export default function App() {
           dormRequest.current += 1
           setTable(null)
           setExams([])
+          setGradesData(null)
+          setFitnessData(null)
+          clearCachedFitness()
           setCard(null)
           setDormResult(null)
           syncTimesRef.current.dorm = 0
@@ -1802,6 +1819,9 @@ export default function App() {
     setShowDemoTip(false)
     setTable(null)
     setExams([])
+    setGradesData(null)
+    setFitnessData(null)
+    clearCachedFitness()
     setNotices([])
     setChargers(null)
     setCard(null)
@@ -1991,6 +2011,9 @@ export default function App() {
           dormRequest.current += 1
           setTable(null)
           setExams([])
+          setGradesData(null)
+          setFitnessData(null)
+          clearCachedFitness()
           setCard(null)
           setDormResult(null)
           syncTimesRef.current.dorm = 0
@@ -2480,7 +2503,7 @@ export default function App() {
             {nativeCal ? (
               <button
                 type="button"
-                className="btn primary"
+                className="sheet-btn sheet-btn-primary"
                 style={{ width: '100%' }}
                 onClick={() => {
                   const events = buildAllEvents()
@@ -2497,7 +2520,7 @@ export default function App() {
             ) : null}
             <button
               type="button"
-              className="softbtn"
+              className="sheet-btn sheet-btn-cancel"
               style={{ width: '100%' }}
               onClick={() => {
                 const events = buildAllEvents()
@@ -2514,8 +2537,8 @@ export default function App() {
             {nativeCal ? (
               <button
                 type="button"
-                className="btn ghost"
-                style={{ width: '100%', color: '#ef4444' }}
+                className="sheet-btn sheet-btn-danger"
+                style={{ width: '100%' }}
                 onClick={() => {
                   void clearSystemCalendar()
                     .then((res) => toast(res.message))
@@ -2837,6 +2860,71 @@ export default function App() {
   ))
 
   const body = (() => {
+    if (sub === 'grades')
+      return (
+        <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载成绩与绩点…</div>}>
+          <GradesPage
+            data={gradesData}
+            table={effectiveTable}
+            loggedIn={!!status?.loggedIn}
+            refreshing={gradesRefreshing}
+            onRefresh={() => {
+              if (gradesRefreshing) return
+              setGradesRefreshing(true)
+              void data
+                .grades()
+                .then((res) => {
+                  if (res) {
+                    setGradesData(res)
+                    toast(`已同步 ${res.grades.length} 门课程成绩`)
+                  } else {
+                    toast('暂未读取到教务成绩，请确认已登录教务账号')
+                  }
+                })
+                .finally(() => setGradesRefreshing(false))
+            }}
+            onLogin={onLoginTap}
+            onBack={() => setSub(null)}
+          />
+        </Suspense>
+      )
+    if (sub === 'fitness')
+      return (
+        <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载体质测试…</div>}>
+          <FitnessPage
+            data={fitnessData}
+            syncing={fitnessSyncing}
+            onSync={() => {
+              if (fitnessSyncing) return
+              setFitnessSyncing(true)
+              void data
+                .syncFitness()
+                .then((res) => {
+                  if (res.data) setFitnessData(res.data)
+                  if (res.ok && res.data?.records.length) {
+                    toast(`已同步 ${res.data.records.length} 条体测记录`)
+                  } else {
+                    toast('请先点击「打开官方体测网」登录，再回来点同步成绩')
+                  }
+                })
+                .finally(() => setFitnessSyncing(false))
+            }}
+            onOpenPortal={(url, title) => {
+              if (isNativePlatform()) {
+                void data.openFitnessPortal(url, title).then((res) => {
+                  if (res.data) setFitnessData(res.data)
+                  if (res.ok && res.data?.records.length) {
+                    toast(`已自动同步 ${res.data.records.length} 条体测记录`)
+                  }
+                })
+              } else {
+                void data.openInApp(url, title)
+              }
+            }}
+            onBack={() => setSub(null)}
+          />
+        </Suspense>
+      )
     if (sub === 'food')
       return (
         <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载美食清单…</div>}>
@@ -3102,6 +3190,21 @@ export default function App() {
           }}
           onOpenMentors={() => setSub('mentors')}
           onOpenFood={() => setSub('food')}
+          gradesData={gradesData}
+          fitnessData={fitnessData}
+          onOpenGrades={() => {
+            setSub('grades')
+            if (!gradesData && status?.loggedIn && !gradesRefreshing) {
+              setGradesRefreshing(true)
+              void data
+                .grades()
+                .then((res) => {
+                  if (res) setGradesData(res)
+                })
+                .finally(() => setGradesRefreshing(false))
+            }
+          }}
+          onOpenFitness={() => setSub('fitness')}
           onOpenChargers={() => {
             setSub(null)
             setTab('chargers')
@@ -3221,6 +3324,9 @@ export default function App() {
           if (!demoMode) {
             setTable(null)
             setExams([])
+            setGradesData(null)
+            setFitnessData(null)
+            clearCachedFitness()
             setNotices([])
             setChargers(null)
             setCard(null)
@@ -3245,6 +3351,9 @@ export default function App() {
           clearExamResourcePrefs()
           setTable(null)
           setExams([])
+          setGradesData(null)
+          setFitnessData(null)
+          clearCachedFitness()
           setCard(null)
           setDormResult(null)
           syncTimesRef.current.dorm = 0

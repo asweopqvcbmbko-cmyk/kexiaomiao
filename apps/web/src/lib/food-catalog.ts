@@ -58,6 +58,23 @@ export const FOOD_API_BASE =
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_FOOD_API_BASE?.trim() ||
   'https://charge.qianze.top/api/v1'
 
+const FOOD_API_ORIGIN = (() => {
+  try {
+    return new URL(FOOD_API_BASE).origin
+  } catch {
+    return 'https://charge.qianze.top'
+  }
+})()
+
+function normalizeFoodPhotoUrl(raw: string): string {
+  const s = raw.trim()
+  if (!s) return ''
+  if (/^(https?:|data:|blob:)/i.test(s)) return s
+  // 后端上传图路径如 /api/feedback/image/xxx.webp 在 Android https://localhost 下需补全后端域名
+  if (s.startsWith('/api/')) return `${FOOD_API_ORIGIN}${s}`
+  return s
+}
+
 export const FOOD_CATALOG_ENDPOINT =
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_FOOD_CATALOG_ENDPOINT?.trim() ||
   `${FOOD_API_BASE.replace(/\/$/, '')}/food-catalog`
@@ -151,7 +168,10 @@ function sanitizeFoodItem(raw: unknown): FoodItem | null {
     ? r.reviews.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
     : []
   const photos = Array.isArray(r.photos)
-    ? r.photos.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
+    ? r.photos
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        .map(normalizeFoodPhotoUrl)
+        .filter(Boolean)
     : []
   const menu = Array.isArray(r.menu)
     ? r.menu.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
@@ -275,16 +295,28 @@ export function toggleFavoriteFoodId(id: string): string[] {
   return next
 }
 
+function foodDedupKey(item: Pick<FoodItem, 'name' | 'area'>): string {
+  return `${item.name.trim().toLowerCase()}@@${(item.area || '').trim().toLowerCase()}`
+}
+
 export function mergeFoodCatalog(remote: FoodCatalogPayload | null, customItems: FoodItem[]): FoodItem[] {
   const baseItems = remote && remote.items.length > 0 ? remote.items : BUILTIN_CATALOG.items
   const map = new Map<string, FoodItem>()
-  for (const item of customItems) {
-    map.set(item.id, { ...item, custom: true })
-  }
+  const seenNameArea = new Set<string>()
+  // 先放入远程/基础库（确保审核通过上架后以正式版为准，不与本地投稿副本重复）
   for (const item of baseItems) {
-    if (!map.has(item.id)) map.set(item.id, item)
+    const normalizedPhotos = (item.photos || []).map(normalizeFoodPhotoUrl).filter(Boolean)
+    const normalized = normalizedPhotos.length ? { ...item, photos: normalizedPhotos } : item
+    map.set(normalized.id, normalized)
+    seenNameArea.add(foodDedupKey(normalized))
   }
-  return [...map.values()]
+  const mergedCustom: FoodItem[] = []
+  for (const item of customItems) {
+    if (map.has(item.id)) continue
+    if (seenNameArea.has(foodDedupKey(item))) continue
+    mergedCustom.push({ ...item, custom: true })
+  }
+  return [...mergedCustom, ...map.values()]
 }
 
 export function filterFoodItemsByHierarchy(

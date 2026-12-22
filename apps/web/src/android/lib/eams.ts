@@ -6,8 +6,12 @@
  * 所有解析都在页面上下文完成，主进程只拿结构化 JSON。
  */
 
+import { parseEamsGradesHtml } from '../../lib/grades.ts'
+
 const COURSE_URL = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/courseTableForStd.action'
 const EXAM_URL = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/stdExamTable.action'
+const GRADE_HISTORY_URL = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/teach/grade/course/person!historyCourseGrade.action?projectType=MAJOR'
+const GRADE_HOME_URL = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/teach/grade/course/person.action'
 // 校外访问（aTrust 网关）下，页面自带的 jQuery/bg.js 有时根本没被注入，
 // 页面里的 searchTable() 永远不跑，课表/考试表就不会在浏览器端渲染出来。
 // 这两个地址是同一个后端直接吐「表格版」HTML 的入口（GET、只读），
@@ -928,4 +932,50 @@ async function fetchExamsFast(http: EamsHttpClient) {
   return { fetchedAt: parsed.fetchedAt, pageUrl: parsed.pageUrl, term: parsed.term, exams: parsed.exams }
 }
 
-export { fetchCourseTable, fetchExams, fetchCourseTableFast, fetchExamsFast, COURSE_URL, EXAM_URL }
+async function fetchGradesFast(http: EamsHttpClient) {
+  const cookie = (await http.getCookies?.(GRADE_HOME_URL)) || (await http.getCookies?.(COURSE_URL)) || ''
+  if (!cookie.trim()) {
+    throw Object.assign(new Error('教务登录已失效'), { code: 'NO_SESSION' })
+  }
+  const headers = { Cookie: cookie, Referer: GRADE_HOME_URL }
+  let res = await http.get(GRADE_HISTORY_URL, { headers, timeoutMs: 12000 })
+  if (isEamsAuthFailure(res)) {
+    throw Object.assign(new Error('教务登录已失效'), { code: 'NO_SESSION' })
+  }
+  if (String(res.data || '').includes('请不要过快点击')) {
+    await sleep(2200)
+    res = await http.get(GRADE_HISTORY_URL, { headers, timeoutMs: 12000 })
+    if (isEamsAuthFailure(res)) {
+      throw Object.assign(new Error('教务登录已失效'), { code: 'NO_SESSION' })
+    }
+  }
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error('EAMS grade HTTP ' + res.status)
+  }
+  const parsed = parseEamsGradesHtml(res.data, res.url || GRADE_HISTORY_URL)
+  if (parsed.login) throw Object.assign(new Error('教务登录已失效'), { code: 'NO_SESSION' })
+  if (!parsed.recognized) throw new Error('EAMS grade HTML unrecognized')
+  return { fetchedAt: parsed.fetchedAt, pageUrl: parsed.pageUrl, grades: parsed.grades }
+}
+
+async function fetchGrades(win) {
+  await win.load(GRADE_HISTORY_URL)
+  const html = await (typeof win.run === 'function' ? win.run(`document.documentElement.outerHTML`) : win.eval(`document.documentElement.outerHTML`))
+  const url = await win.url()
+  const parsed = parseEamsGradesHtml(String(html || ''), String(url || GRADE_HISTORY_URL))
+  if (parsed.login) throw Object.assign(new Error('教务登录已失效'), { code: 'NO_SESSION' })
+  if (!parsed.recognized) throw new Error('暂未解析到教务成绩表，请确认已登录教务系统')
+  return { fetchedAt: parsed.fetchedAt, pageUrl: parsed.pageUrl, grades: parsed.grades }
+}
+
+export {
+  fetchCourseTable,
+  fetchExams,
+  fetchGrades,
+  fetchCourseTableFast,
+  fetchExamsFast,
+  fetchGradesFast,
+  COURSE_URL,
+  EXAM_URL,
+  GRADE_HISTORY_URL
+}

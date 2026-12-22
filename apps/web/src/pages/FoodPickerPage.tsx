@@ -107,6 +107,10 @@ export function FoodPickerPage(props: {
   const [pointerTick, setPointerTick] = useState(false)
   const [revealed, setRevealed] = useState<FoodItem | null>(null)
   const [photoIdx, setPhotoIdx] = useState(0)
+  const [brokenPhotoUrls, setBrokenPhotoUrls] = useState<Record<string, true>>({})
+  const [lightboxPhotos, setLightboxPhotos] = useState<string[] | null>(null)
+  const [lightboxIdx, setLightboxIdx] = useState(0)
+  const [lightboxZoom, setLightboxZoom] = useState(false)
   const [confettiKey, setConfettiKey] = useState(0)
 
   // 投稿/私藏弹窗状态
@@ -126,6 +130,20 @@ export function FoodPickerPage(props: {
 
   const spinTimersRef = useRef<number[]>([])
   const lastShakeRef = useRef(0)
+  const photoInputRef = useRef<HTMLInputElement | null>(null)
+
+  const openLightbox = (photos: string[], startIndex = 0) => {
+    if (!photos.length) return
+    haptic('light')
+    setLightboxPhotos(photos)
+    setLightboxIdx(Math.max(0, Math.min(startIndex, photos.length - 1)))
+    setLightboxZoom(false)
+  }
+
+  const closeLightbox = () => {
+    setLightboxPhotos(null)
+    setLightboxZoom(false)
+  }
 
   const blockedSet = useMemo(() => new Set(blockedIds), [blockedIds])
   const favSet = useMemo(() => new Set(favoriteIds), [favoriteIds])
@@ -378,7 +396,7 @@ export function FoodPickerPage(props: {
     })
   }, [confettiKey])
 
-  const revealedPhotos = revealed?.photos || []
+  const revealedPhotos = (revealed?.photos || []).filter((url) => !brokenPhotoUrls[url])
   const activePhoto = revealedPhotos[photoIdx] || revealedPhotos[0] || ''
   const revealedBuilding = revealed ? resolveFoodMapBuilding(revealed) : ''
   const showingBlocked = showBlocked && blockedItems.length > 0
@@ -722,8 +740,17 @@ export function FoodPickerPage(props: {
                     setRevealed(item)
                   }}
                 >
-                  {item.photos?.[0] ? (
-                    <img src={item.photos[0]} alt="" className="food-list-thumb" loading="lazy" />
+                  {item.photos?.[0] && !brokenPhotoUrls[item.photos[0]] ? (
+                    <img
+                      src={item.photos[0]}
+                      alt=""
+                      className="food-list-thumb"
+                      loading="lazy"
+                      onError={() => {
+                        const bad = item.photos?.[0]
+                        if (bad) setBrokenPhotoUrls((prev) => (prev[bad] ? prev : { ...prev, [bad]: true }))
+                      }}
+                    />
                   ) : (
                     <div className="food-list-thumb">{CATEGORY_EMOJI[item.category]}</div>
                   )}
@@ -809,16 +836,31 @@ export function FoodPickerPage(props: {
         <Modal title="🎉 就决定吃这家！" onClose={() => setRevealed(null)}>
           <div className="food-reveal-card">
             <div
-              className="food-card-hero"
+              className={`food-card-hero${activePhoto ? ' is-clickable' : ''}`}
+              role={activePhoto ? 'button' : undefined}
+              tabIndex={activePhoto ? 0 : undefined}
+              aria-label={activePhoto ? `查看大图：${revealed.name}` : undefined}
               onClick={() => {
-                if (revealedPhotos.length > 1) {
-                  haptic('light')
-                  setPhotoIdx((idx) => (idx + 1) % revealedPhotos.length)
+                if (activePhoto) {
+                  openLightbox(revealedPhotos, photoIdx)
+                }
+              }}
+              onKeyDown={(e) => {
+                if (activePhoto && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault()
+                  openLightbox(revealedPhotos, photoIdx)
                 }
               }}
             >
               {activePhoto ? (
-                <img src={activePhoto} alt={revealed.name} className="food-card-photo" />
+                <img
+                  src={activePhoto}
+                  alt={revealed.name}
+                  className="food-card-photo"
+                  onError={() => {
+                    setBrokenPhotoUrls((prev) => (prev[activePhoto] ? prev : { ...prev, [activePhoto]: true }))
+                  }}
+                />
               ) : (
                 <div className="food-card-placeholder">
                   <div className="food-emoji">{CATEGORY_EMOJI[revealed.category]}</div>
@@ -857,6 +899,16 @@ export function FoodPickerPage(props: {
                   </button>
                 </div>
               </div>
+              {activePhoto ? (
+                <span className="food-zoom-hint" aria-hidden="true">
+                  <Icon name="search" />
+                  <span>
+                    {revealedPhotos.length > 1
+                      ? `${photoIdx + 1}/${revealedPhotos.length} · 点击查看大图`
+                      : '点击查看大图'}
+                  </span>
+                </span>
+              ) : null}
               {revealedPhotos.length > 1 ? (
                 <div className="food-photo-dots">
                   {revealedPhotos.map((_, idx) => (
@@ -924,10 +976,10 @@ export function FoodPickerPage(props: {
               </div>
             ) : null}
 
-            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+            <div className="sheet-actions">
               <button
                 type="button"
-                className="softbtn"
+                className="sheet-btn sheet-btn-cancel"
                 style={{ flex: 1 }}
                 onClick={() => {
                   setRevealed(null)
@@ -940,7 +992,7 @@ export function FoodPickerPage(props: {
               </button>
               <button
                 type="button"
-                className="btn primary"
+                className="sheet-btn sheet-btn-primary"
                 style={{ flex: 1 }}
                 onClick={() => setRevealed(null)}
               >
@@ -954,7 +1006,7 @@ export function FoodPickerPage(props: {
       {/* 投稿全校审核 / 添加本地私藏弹窗 */}
       {addOpen ? (
         <Modal title="投稿食堂 / 推荐美食" onClose={() => setAddOpen(false)}>
-          <div className="food-form">
+          <div className="sheet-form">
             <div className="food-mode-switch">
               <button
                 type="button"
@@ -972,61 +1024,70 @@ export function FoodPickerPage(props: {
               </button>
             </div>
 
-            <label>
-              <span>窗口名或店名 *</span>
-              <input
-                type="text"
-                placeholder="例如：嘉园二楼隆江猪脚饭 / 龙翔街蛋炒饭"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                autoFocus
-              />
-            </label>
+            <section className="sheet-section">
+              <div className="sheet-section-head">
+                <span className="sheet-section-title">基本信息</span>
+                <span className="sheet-section-badge">
+                  {submitMode === 'ugc' ? '审核通过全校可见' : '仅保存在本机'}
+                </span>
+              </div>
 
-            <div className="food-form-row">
-              <label>
-                <span>分类</span>
-                <select
-                  value={newCategory}
-                  onChange={(e) => {
-                    const cat = e.target.value as FoodCategory
-                    setNewCategory(cat)
-                    if (cat === 'canteen' && !CANTEEN_AREA_OPTIONS.includes(newArea)) {
-                      setNewArea('开元 · 嘉园')
-                    }
-                  }}
-                >
-                  {Object.entries(FOOD_CATEGORY_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+              <label className="sheet-field">
+                <span>
+                  窗口名或店名<em>*</em>
+                </span>
+                <input
+                  type="text"
+                  placeholder="例如：嘉园二楼隆江猪脚饭 / 龙翔街蛋炒饭"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  autoFocus
+                />
               </label>
-              <label>
-                <span>{newCategory === 'canteen' ? '所属食堂' : '位置 / 区域'}</span>
-                {newCategory === 'canteen' ? (
-                  <select value={newArea} onChange={(e) => setNewArea(e.target.value)}>
-                    {CANTEEN_AREA_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
+
+              <div className="sheet-grid-2">
+                <label className="sheet-field">
+                  <span>分类</span>
+                  <select
+                    value={newCategory}
+                    onChange={(e) => {
+                      const cat = e.target.value as FoodCategory
+                      setNewCategory(cat)
+                      if (cat === 'canteen' && !CANTEEN_AREA_OPTIONS.includes(newArea)) {
+                        setNewArea('开元 · 嘉园')
+                      }
+                    }}
+                  >
+                    {Object.entries(FOOD_CATEGORY_LABELS).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
                       </option>
                     ))}
                   </select>
-                ) : (
-                  <input
-                    type="text"
-                    placeholder="龙翔街 / 洛宜路 / 美团"
-                    value={newArea}
-                    onChange={(e) => setNewArea(e.target.value)}
-                  />
-                )}
-              </label>
-            </div>
+                </label>
+                <label className="sheet-field">
+                  <span>{newCategory === 'canteen' ? '所属食堂' : '位置 / 区域'}</span>
+                  {newCategory === 'canteen' ? (
+                    <select value={newArea} onChange={(e) => setNewArea(e.target.value)}>
+                      {CANTEEN_AREA_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder="龙翔街 / 洛宜路 / 美团"
+                      value={newArea}
+                      onChange={(e) => setNewArea(e.target.value)}
+                    />
+                  )}
+                </label>
+              </div>
 
-            <div className="food-form-row">
-              <label>
-                <span>人均 / 价格</span>
+              <label className="sheet-field">
+                <span>人均 / 价格（选填）</span>
                 <input
                   type="text"
                   placeholder="例如：12-15元"
@@ -1034,58 +1095,128 @@ export function FoodPickerPage(props: {
                   onChange={(e) => setNewPrice(e.target.value)}
                 />
               </label>
-              <label>
+
+              <div className="sheet-field">
                 <span>辣度</span>
-                <select value={newSpicy} onChange={(e) => setNewSpicy(e.target.value as FoodSpicy)}>
-                  <option value="mild">不辣</option>
-                  <option value="optional">微辣/可选</option>
-                  <option value="spicy">偏辣</option>
-                </select>
-              </label>
-            </div>
+                <div className="sheet-seg-3" role="radiogroup" aria-label="辣度">
+                  {(
+                    [
+                      { value: 'mild' as const, label: '🍃 不辣' },
+                      { value: 'optional' as const, label: '🌶️ 微辣可选' },
+                      { value: 'spicy' as const, label: '🔥 偏辣' }
+                    ]
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`sheet-seg-btn${newSpicy === opt.value ? ' is-on' : ''}`}
+                      aria-pressed={newSpicy === opt.value}
+                      onClick={() => setNewSpicy(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
 
-            <label>
-              <span>推荐菜单（用逗号分隔，选填）</span>
-              <input
-                type="text"
-                placeholder="例如：猪脚饭, 卤蛋, 免费例汤"
-                value={newMenuText}
-                onChange={(e) => setNewMenuText(e.target.value)}
-              />
-            </label>
+            <section className="sheet-section">
+              <div className="sheet-section-head">
+                <span className="sheet-section-title">菜品与实拍</span>
+                <span className="small muted">选填</span>
+              </div>
 
-            <label>
-              <span>推荐理由 / 避坑指南</span>
-              <textarea
-                rows={2}
-                placeholder="写一句口感、份量或点单技巧"
-                value={newRecommend}
-                onChange={(e) => setNewRecommend(e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span>实拍图（自动压缩，选填）</span>
-              <div className="food-photo-upload">
-                {newPhotoDataUrl ? (
-                  <img src={newPhotoDataUrl} alt="预览" className="food-photo-preview" />
-                ) : null}
+              <label className="sheet-field">
+                <span>推荐菜单（用逗号分隔）</span>
                 <input
+                  type="text"
+                  placeholder="例如：猪脚饭, 卤蛋, 免费例汤"
+                  value={newMenuText}
+                  onChange={(e) => setNewMenuText(e.target.value)}
+                />
+              </label>
+
+              <label className="sheet-field">
+                <span>推荐理由 / 避坑指南</span>
+                <textarea
+                  rows={2}
+                  placeholder="写一句口感、份量或点单技巧"
+                  value={newRecommend}
+                  onChange={(e) => setNewRecommend(e.target.value)}
+                />
+              </label>
+
+              <div className="sheet-field">
+                <span>实拍图（菜单 / 窗口 / 菜品）</span>
+                <input
+                  ref={photoInputRef}
                   type="file"
                   accept="image/*"
-                  style={{ border: 0, padding: 0, background: 'transparent' }}
-                  onChange={(e) => void handlePickPhoto(e.target.files?.[0] || null)}
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    void handlePickPhoto(e.target.files?.[0] || null)
+                    e.target.value = ''
+                  }}
                 />
+                {newPhotoDataUrl ? (
+                  <div className="sheet-upload-preview-box">
+                    <img
+                      src={newPhotoDataUrl}
+                      alt="实拍图预览"
+                      className="sheet-upload-thumb"
+                      onClick={() => openLightbox([newPhotoDataUrl], 0)}
+                    />
+                    <div className="sheet-upload-copy">
+                      <b>已添加实拍图</b>
+                      <small>点击缩略图可放大预览，已自动压缩</small>
+                    </div>
+                    <div className="sheet-upload-actions">
+                      <button
+                        type="button"
+                        className="food-mini-btn"
+                        onClick={() => photoInputRef.current?.click()}
+                      >
+                        换一张
+                      </button>
+                      <button
+                        type="button"
+                        className="food-mini-btn"
+                        style={{ color: '#ef4444' }}
+                        onClick={() => setNewPhotoDataUrl('')}
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="sheet-upload-card"
+                    onClick={() => photoInputRef.current?.click()}
+                  >
+                    <span className="sheet-upload-icon" aria-hidden="true">
+                      <Icon name="upload" />
+                    </span>
+                    <span className="sheet-upload-copy" style={{ textAlign: 'left' }}>
+                      <b>点击选择实拍照片</b>
+                      <small>支持从相册选取或拍照，自动压缩上传</small>
+                    </span>
+                  </button>
+                )}
               </div>
-            </label>
+            </section>
 
             {submitMode === 'ugc' ? (
-              <>
-                <label>
-                  <span>贡献者昵称 / ID（审核通过后展示在卡片上）</span>
+              <section className="sheet-section">
+                <div className="sheet-section-head">
+                  <span className="sheet-section-title">贡献者署名</span>
+                  <span className="small muted">审核通过后展示</span>
+                </div>
+                <label className="sheet-field">
+                  <span>昵称 / ID（留空显示热心同学）</span>
                   <input
                     type="text"
-                    placeholder="例如：开元干饭王（留空显示热心同学）"
+                    placeholder="例如：开元干饭王"
                     value={contributorName}
                     onChange={(e) => setContributorName(e.target.value)}
                   />
@@ -1102,16 +1233,16 @@ export function FoodPickerPage(props: {
                     </button>
                   ))}
                 </div>
-              </>
+              </section>
             ) : null}
 
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
-              <button type="button" className="btn ghost" onClick={() => setAddOpen(false)}>
+            <div className="sheet-actions">
+              <button type="button" className="sheet-btn sheet-btn-cancel" onClick={() => setAddOpen(false)}>
                 取消
               </button>
               <button
                 type="button"
-                className="btn primary"
+                className="sheet-btn sheet-btn-primary"
                 disabled={submitting}
                 onClick={() => void handleAddSubmit()}
               >
@@ -1120,6 +1251,81 @@ export function FoodPickerPage(props: {
             </div>
           </div>
         </Modal>
+      ) : null}
+
+      {/* 全屏大图预览灯箱（支持点击放大查看食堂菜单价目表 + 多图切换） */}
+      {lightboxPhotos && lightboxPhotos.length > 0 ? (
+        <div
+          className="food-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="实拍大图预览"
+          onClick={closeLightbox}
+        >
+          <div className="food-lightbox-bar" onClick={(e) => e.stopPropagation()}>
+            <span className="food-lightbox-meta">
+              {lightboxPhotos.length > 1
+                ? `${lightboxIdx + 1} / ${lightboxPhotos.length} · `
+                : ''}
+              {lightboxZoom ? '已放大 · 拖动查看细节' : '轻点图片放大查看细节'}
+            </span>
+            <button
+              type="button"
+              className="food-lightbox-close"
+              aria-label="关闭大图预览"
+              onClick={closeLightbox}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+
+          <div
+            className={`food-lightbox-stage${lightboxZoom ? ' is-zoomed' : ''}`}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeLightbox()
+            }}
+          >
+            <img
+              src={lightboxPhotos[lightboxIdx] || lightboxPhotos[0]}
+              alt="美食实拍大图"
+              className={`food-lightbox-img${lightboxZoom ? ' is-zoomed' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                haptic('light')
+                setLightboxZoom((z) => !z)
+              }}
+            />
+          </div>
+
+          {lightboxPhotos.length > 1 ? (
+            <div className="food-lightbox-nav" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="food-lightbox-arrow"
+                aria-label="上一张"
+                onClick={() => {
+                  haptic('light')
+                  setLightboxZoom(false)
+                  setLightboxIdx((i) => (i - 1 + lightboxPhotos.length) % lightboxPhotos.length)
+                }}
+              >
+                <Icon name="left" />
+              </button>
+              <button
+                type="button"
+                className="food-lightbox-arrow"
+                aria-label="下一张"
+                onClick={() => {
+                  haptic('light')
+                  setLightboxZoom(false)
+                  setLightboxIdx((i) => (i + 1) % lightboxPhotos.length)
+                }}
+              >
+                <Icon name="arrow" />
+              </button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

@@ -9,6 +9,7 @@
  *   eams / notices / card → 从桌面端逐行移植的解析模块
  */
 import { chaoxing, eams, notices, card, chargers } from './lib/exports'
+import { clearCachedFitness, parseFitnessHtml, readCachedFitness, writeCachedFitness } from '../lib/grades'
 import { createCapacitorChargeHttp, createChargeBackend, createDeviceStore } from './lib/charge-backend'
 import { getOrCreateVisitorId, type ChargeTrackBatchPayload } from './lib/charge-track'
 import type { Connector, SiteDetail } from './lib/charge-core'
@@ -323,7 +324,8 @@ function clearAccountCache() {
   resetClassroomCache()
   eams.clearCachedEamsMeta()
   ;(readAircon as { reset?: () => void } | undefined)?.reset?.()
-  for (const key of ['courses', 'exams', 'card', 'session', 'aircon.jwt', 'aircon.session.v1']) {
+  clearCachedFitness()
+  for (const key of ['courses', 'exams', 'grades', 'card', 'session', 'aircon.jwt', 'aircon.session.v1']) {
     try {
       localStorage.removeItem(K(key))
     } catch (_) {}
@@ -415,7 +417,8 @@ async function clearSchoolCookies(): Promise<boolean> {
     'haust.edu.cn', 'www-haust-edu-cn-s.haust.edu.cn', 'i-haust-edu-cn-s.haust.edu.cn',
     'jwc-haust-edu-cn-s.haust.edu.cn', 'jwgl-haust-edu-cn-s.haust.edu.cn',
     'cas-haust-edu-cn-s.haust.edu.cn', 'cas.haust.edu.cn', 'cl.haust.edu.cn',
-    'cwpay.haust.edu.cn', 'idle-classroom.haust.edu.cn'
+    'cwpay.haust.edu.cn', 'idle-classroom.haust.edu.cn',
+    'tzcs.haust.edu.cn', 'tzcs-haust-edu-cn-s.haust.edu.cn'
   ].join(',') })
   return !!result?.ok
 }
@@ -589,7 +592,7 @@ export const chargeBackend = createChargeBackend({
   store: deviceStore,
   platform: 'android',
   deviceModel: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 120) : 'unknown',
-  appVersion: '0.3.9',
+  appVersion: '0.4.1',
   clientSource: 'kexiaomiao-android',
   visitorId: chargeVisitorId
 })
@@ -2251,6 +2254,183 @@ export const androidApi = {
     'high'
   ),
 
+  refreshGrades: () => refreshSchoolDataFast(
+    'grades',
+    () => eams.fetchGradesFast(noticeHttp),
+    () => eams.fetchGrades(engine),
+    'high'
+  ),
+
+  syncFitness: async () => {
+    const version = noticeSessionVersion
+    checkSchoolSession(version)
+    const FITNESS_QUERY = 'https://tzcs-haust-edu-cn-s.haust.edu.cn/Home/QueryScore'
+    const FITNESS_HOME = 'https://tzcs-haust-edu-cn-s.haust.edu.cn/Home/Index'
+    const FITNESS_LAST_URL_KEY = 'haust:fitness:lastUrl'
+    let savedScoreUrl = ''
+    try { savedScoreUrl = localStorage.getItem(FITNESS_LAST_URL_KEY) || '' } catch {}
+    const FITNESS_URLS = Array.from(new Set([
+      ...(savedScoreUrl && /^https:\/\/tzcs/i.test(savedScoreUrl) ? [savedScoreUrl] : []),
+      FITNESS_QUERY,
+      FITNESS_HOME
+    ]))
+    const EXTRACT_DOM_JS = `(() => {
+      try {
+        const collectDoc = (doc, outHtml, outText) => {
+          if (!doc) return;
+          for (const t of Array.from(doc.querySelectorAll('table'))) {
+            if (t.outerHTML.length < 40000) outHtml.push(t.outerHTML);
+          }
+          if (doc.body && doc.body.innerText) outText.push(doc.body.innerText.slice(0, 15000));
+          for (const f of Array.from(doc.querySelectorAll('iframe, frame'))) {
+            try { if (f.contentDocument) collectDoc(f.contentDocument, outHtml, outText); } catch (_) {}
+          }
+        };
+        const outHtml = [], outText = [];
+        collectDoc(document, outHtml, outText);
+        return JSON.stringify({
+          url: location.href,
+          tables: outHtml.length,
+          html: outHtml.join('\\n') + '\\n<div>' + outText.join('\\n') + '</div>'
+        });
+      } catch (e) {
+        return JSON.stringify({ url: location.href, html: '', err: String(e) });
+      }
+    })()`
+    const hasTicket = await hasNoticePortalCookie().catch(() => false)
+    if (!hasTicket) {
+      await recoverNoticeSession(version, 'high').catch(() => false)
+    }
+    checkSchoolSession(version)
+    for (const url of FITNESS_URLS) {
+      try {
+        const cookie = (await noticeHttp.getCookies?.(url)) || ''
+        if (!cookie.trim()) continue
+        const res = await noticeHttp.get(url, {
+          headers: { Cookie: cookie, Referer: FITNESS_HOME },
+          timeoutMs: 9000
+        })
+        if (res.status >= 200 && res.status < 300 && typeof res.data === 'string' && !/\/Account\/Login/i.test(res.url || '')) {
+          const parsed = parseFitnessHtml(res.data, res.url || url)
+          if (parsed.records.length > 0) {
+            checkSchoolSession(version)
+            writeCachedFitness(parsed)
+            diagLog('fitness', `http sync ok records=${parsed.records.length} url=${sanitizeDiagnosticUrl(res.url || url)}`)
+            return { ok: true, needPortal: false, data: parsed }
+          }
+        }
+      } catch {
+        // try next candidate route
+      }
+    }
+    // HTTP 路线未命中时，通过隐藏 WebView 依次访问 QueryScore 与 Home/Index，并等待异步内容渲染
+    try {
+      const parsed = await withEngine(async () => {
+        for (const targetUrl of FITNESS_URLS) {
+          checkSchoolSession(version)
+          await engine.load(targetUrl)
+          for (let attempt = 0; attempt < 3; attempt++) {
+            if (attempt > 0) await sleep(700)
+            checkSchoolSession(version)
+            const raw = await engine.run(EXTRACT_DOM_JS)
+            const snap = typeof raw === 'string' ? JSON.parse(raw) : null
+            const curUrl = String(snap?.url || (await engine.url()) || targetUrl)
+            if (/\/Account\/Login/i.test(curUrl)) {
+              diagLog('fitness', `webview redirected to login url=${sanitizeDiagnosticUrl(curUrl)}`)
+              return null
+            }
+            const res = parseFitnessHtml(String(snap?.html || ''), curUrl)
+            if (res.records.length > 0) {
+              diagLog('fitness', `webview sync ok records=${res.records.length} url=${sanitizeDiagnosticUrl(curUrl)} attempt=${attempt + 1}`)
+              return res
+            }
+          }
+        }
+        return null
+      }, 'high')
+      if (parsed && parsed.records.length > 0) {
+        checkSchoolSession(version)
+        writeCachedFitness(parsed)
+        return { ok: true, needPortal: false, data: parsed }
+      }
+    } catch (e) {
+      diagLog('fitness', `webview sync fail | ${String(e)}`, 'warn')
+    }
+    const cached = readCachedFitness()
+    return { ok: false, needPortal: true, data: cached }
+  },
+
+  openFitnessPortal: async (url = 'https://tzcs-haust-edu-cn-s.haust.edu.cn/Home/Index', title = '河南科技大学体质测试系统') => {
+    const version = noticeSessionVersion
+    checkSchoolSession(version)
+    if (authOverlayActive) return { ok: false, data: readCachedFitness() }
+    authOverlayActive = true
+    let captured: import('../types').FitnessResult | null = null
+    let lastLoggedUrl = ''
+    const CAPTURE_JS = `(() => {
+      try {
+        const outTables = [];
+        const outText = [];
+        const walk = (doc) => {
+          if (!doc) return;
+          for (const t of Array.from(doc.querySelectorAll('table'))) {
+            if (t.outerHTML.length < 40000) outTables.push(t.outerHTML);
+          }
+          if (doc.body && doc.body.innerText) outText.push(doc.body.innerText.slice(0, 15000));
+          for (const f of Array.from(doc.querySelectorAll('iframe, frame'))) {
+            try { if (f.contentDocument) walk(f.contentDocument); } catch (_) {}
+          }
+        };
+        walk(document);
+        return JSON.stringify({
+          url: location.href,
+          tables: outTables.length,
+          html: outTables.join('\\n') + '\\n<div>' + outText.join('\\n') + '</div>'
+        });
+      } catch (_) {
+        return '';
+      }
+    })()`
+    try {
+      await browser.open({ url, title })
+      const deadline = Date.now() + 8 * 60 * 1000
+      while (Date.now() < deadline) {
+        await sleep(1200)
+        let open = true
+        try { open = (await browser.isOpen()).open } catch (_) {}
+        if (!open) break
+        try {
+          const raw = await overlay.run(CAPTURE_JS)
+          if (typeof raw === 'string' && raw.startsWith('{')) {
+            const snap = JSON.parse(raw) as { url?: string; tables?: number; html?: string }
+            const safeUrl = sanitizeDiagnosticUrl(snap.url || url)
+            if (safeUrl && safeUrl !== lastLoggedUrl) {
+              lastLoggedUrl = safeUrl
+              diagLog('fitness', `portal url=${safeUrl} tables=${snap.tables ?? 0}`)
+            }
+            if (snap.html && /肺活量|立定跳远|50米|总分|综合评定|坐位体前屈/.test(snap.html)) {
+              const parsed = parseFitnessHtml(snap.html, snap.url || url)
+              if (parsed.records.length > 0) {
+                captured = parsed
+                writeCachedFitness(parsed)
+                try {
+                  if (snap.url && /^https:\/\/tzcs/i.test(snap.url)) {
+                    localStorage.setItem('haust:fitness:lastUrl', snap.url)
+                  }
+                } catch {}
+                diagLog('fitness', `portal auto-captured records=${parsed.records.length} url=${safeUrl}`)
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    } finally {
+      authOverlayActive = false
+    }
+    checkSchoolSession(version)
+    return { ok: !!captured, data: captured || readCachedFitness() }
+  },
+
   refreshNotices: () => {
     const version = noticeSessionVersion
     return single('notices:' + version, async () => {
@@ -2452,6 +2632,7 @@ export const androidApi = {
     return {
       courses: read('courses'),
       exams: read('exams'),
+      grades: read('grades'),
       notices: noticeCache,
       chargers: cachedChargers ? { ...(cachedChargers as object), localCache: true } : cachedChargers,
       card: read('card'),

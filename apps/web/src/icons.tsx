@@ -54,7 +54,7 @@ const paths: Record<string, string> = {
   arrowRight: 'M5 12h14m-6-6 6 6-6 6',
   utensils: 'M4 3v7a3 3 0 0 0 6 0V3M7 3v18M18 3v18M18 3c-2.5 2-3.5 4.5-3.5 8h3.5',
   dice: 'M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01',
-  alarm: 'M12 13a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM12 9v4l2.5 1.5M5 3 2 6M22 6l-3-3M6.38 18.7 4 21M17.64 18.67 20 21',
+  alarm: 'M12 20a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM12 9v4l2.5 1.5M5 3 2 6M22 6l-3-3M6.38 18.7 4 21M17.64 18.67 20 21',
   edit: 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
   moreGrid: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z'

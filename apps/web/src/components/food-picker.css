@@ -743,3 +743,126 @@
   object-fit: cover;
   flex-shrink: 0;
 }
+
+/* 揭晓照片可点击查看大图提示角标 */
+.food-card-hero.is-clickable {
+  cursor: zoom-in;
+}
+.food-zoom-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.58);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.food-zoom-hint svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 全屏大图预览灯箱 */
+.food-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  background: rgba(6, 9, 18, 0.94);
+  display: flex;
+  flex-direction: column;
+  animation: foodLightboxIn 160ms ease both;
+}
+@keyframes foodLightboxIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.food-lightbox-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(14px + var(--safe-top, 0px)) 16px 10px;
+}
+.food-lightbox-meta {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.84);
+}
+.food-lightbox-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.food-lightbox-close svg {
+  width: 18px;
+  height: 18px;
+}
+.food-lightbox-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 14px calc(22px + var(--safe-bottom, 0px));
+  overflow: hidden;
+}
+.food-lightbox-stage.is-zoomed {
+  display: block;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.food-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+  cursor: zoom-in;
+  transition: transform 180ms ease;
+}
+.food-lightbox-img.is-zoomed {
+  max-width: none;
+  max-height: none;
+  width: 185%;
+  height: auto;
+  border-radius: 6px;
+  cursor: zoom-out;
+  display: block;
+}
+.food-lightbox-nav {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(24px + var(--safe-bottom, 0px));
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.food-lightbox-arrow {
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.food-lightbox-arrow svg {
+  width: 20px;
+  height: 20px;
+}

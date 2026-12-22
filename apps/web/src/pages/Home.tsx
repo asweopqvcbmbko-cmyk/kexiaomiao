@@ -28,7 +28,9 @@ import { KaiyuanMap, MAP_VIEW_CAMERA, type MapViewMode } from '../components/Kai
 import { FastCodeModal } from '../components/FastCodeModal'
 import { Modal } from '../components/ui'
 import { haptic } from '../haptics'
-import type { Exam, NoticeItem } from '../types'
+import { mergeFoodCatalog, readCachedRemoteFoodCatalog, readCustomFoodItems } from '../lib/food-catalog'
+import { summarizeGrades } from '../lib/grades'
+import type { Exam, FitnessResult, GradesResult, NoticeItem } from '../types'
 import type { AirconElectricityResult, AirconRoom } from '../types/aircon-electricity'
 import type { DormElectricityResult, DormRoom } from '../types/dorm-electricity'
 import type { CardKey } from '../snapshot'
@@ -56,6 +58,10 @@ type HomeProps = {
   onOpenHekehui?: () => void
   onOpenMentors?: () => void
   onOpenFood?: () => void
+  gradesData?: GradesResult | null
+  fitnessData?: FitnessResult | null
+  onOpenGrades?: () => void
+  onOpenFitness?: () => void
   refreshing: boolean
   syncMessage?: string
   initialSkeleton?: boolean
@@ -97,6 +103,83 @@ const LOW_KWH = 30
 const POWER_TAB_KEY = 'haust.ui.powerTab.v1'
 type PowerTab = 'aircon' | 'dorm'
 const MAP_CAMPUS_KEY = 'haust-map-campus'
+const POI_RAIL_OPEN_KEY = 'haust.ui.poiRailOpen.v1'
+const PINNED_CARDS_KEY = 'haust.ui.homePinnedCards.v2'
+const LEGACY_PINNED_CARDS_KEY = 'haust.ui.homePinnedCards.v1'
+type HomeModuleKey =
+  | 'focus'
+  | 'exam'
+  | 'notices'
+  | 'schedule'
+  | 'power'
+  | 'chargers'
+  | 'card'
+  | 'food'
+  | 'classrooms'
+  | 'mentors'
+  | 'hekehui'
+  | 'guide'
+  | 'grades'
+  | 'fitness'
+type HomeSheetPage = 'common' | 'tools'
+const TOP_CORE_KEYS: HomeModuleKey[] = ['focus', 'exam', 'notices', 'schedule']
+const DEFAULT_PINNED_CARDS: HomeModuleKey[] = ['focus', 'exam', 'notices', 'schedule', 'power', 'chargers', 'card']
+const ALL_MODULE_KEYS: HomeModuleKey[] = [
+  'focus',
+  'exam',
+  'notices',
+  'schedule',
+  'power',
+  'chargers',
+  'card',
+  'food',
+  'classrooms',
+  'mentors',
+  'hekehui',
+  'guide',
+  'grades',
+  'fitness'
+]
+
+// 会话级记忆抽屉展开与所在页（子页面返回时精准回到原「常用」或「工具」页，不突兀跳回地图）
+let sessionSheetOpen = false
+let sessionSheetPage: HomeSheetPage = 'common'
+
+function readSavedPinnedCards(): HomeModuleKey[] {
+  try {
+    const raw = localStorage.getItem(PINNED_CARDS_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter(
+          (k): k is HomeModuleKey => typeof k === 'string' && (ALL_MODULE_KEYS as string[]).includes(k)
+        )
+        return [...new Set(valid)]
+      }
+    }
+    const legacy = localStorage.getItem(LEGACY_PINNED_CARDS_KEY)
+    if (legacy) {
+      const parsed = JSON.parse(legacy)
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter(
+          (k): k is HomeModuleKey => typeof k === 'string' && (ALL_MODULE_KEYS as string[]).includes(k)
+        )
+        return [...new Set([...TOP_CORE_KEYS, ...valid])]
+      }
+    }
+    return DEFAULT_PINNED_CARDS
+  } catch {
+    return DEFAULT_PINNED_CARDS
+  }
+}
+
+function readSavedPoiRailOpen(): boolean {
+  try {
+    return localStorage.getItem(POI_RAIL_OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 function readSavedCampus(): MapCampusId | null {
   try {
@@ -310,12 +393,22 @@ export function Home(props: HomeProps) {
   const [fastCodeOpen, setFastCodeOpen] = useState(false)
   const [mapQuery, setMapQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+  const [poiRailOpen, setPoiRailOpen] = useState<boolean>(() => readSavedPoiRailOpen())
   const [expandedPoi, setExpandedPoi] = useState<Exclude<MapPoiFilter, 'all'> | null>(null)
   const [selectedPlace, setSelectedPlace] = useState<CampusBuilding | null>(null)
   const [focusHint, setFocusHint] = useState('')
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const poiScrollRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const poiDockRef = useRef<HTMLDivElement | null>(null)
+
+  const togglePoiRail = () => {
+    haptic('light')
+    setPoiRailOpen((prev) => {
+      const next = !prev
+      try { localStorage.setItem(POI_RAIL_OPEN_KEY, next ? '1' : '0') } catch { /* ignore */ }
+      return next
+    })
+  }
 
   useEffect(() => {
     const syncAll = () => {
@@ -330,12 +423,115 @@ export function Home(props: HomeProps) {
     }
   }, [expandedPoi, chargers?.rows?.length])
 
-  // 120fps 纯 GPU translate3d 全屏抽屉（默认收起隐藏，地图纯净全屏）
-  const [sheetOpen, setSheetOpen] = useState(false)
-  const [allToolsOpen, setAllToolsOpen] = useState(false)
+  // 120fps 纯 GPU translate3d 全屏抽屉（会话级记忆展开状态与所在页，从子页返回保持连贯）
+  const [sheetOpen, setSheetOpenState] = useState<boolean>(() => sessionSheetOpen)
+  const [sheetPage, setSheetPageState] = useState<HomeSheetPage>(() => sessionSheetPage)
+  const [pinnedCards, setPinnedCards] = useState<HomeModuleKey[]>(() => readSavedPinnedCards())
+  const [pinMenuKey, setPinMenuKey] = useState<HomeModuleKey | null>(null)
+  const [powerModalOpen, setPowerModalOpen] = useState(false)
+  const [pressingKey, setPressingKey] = useState<HomeModuleKey | null>(null)
+  const [foodCardIdx, setFoodCardIdx] = useState(() => Math.floor(Math.random() * 1000))
   const sheetRef = useRef<HTMLElement | null>(null)
   const topbarRef = useRef<HTMLDivElement | null>(null)
-  const sheetScrollRef = useRef<HTMLDivElement | null>(null)
+  const commonPaneRef = useRef<HTMLDivElement | null>(null)
+  const toolsPaneRef = useRef<HTMLDivElement | null>(null)
+  const pagerTouchRef = useRef<{ x: number; y: number } | null>(null)
+  const pressHintTimerRef = useRef<number | null>(null)
+  const longPressTimerRef = useRef<number | null>(null)
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null)
+  const longPressFiredRef = useRef(false)
+
+  const setSheetOpen = (next: boolean) => {
+    sessionSheetOpen = next
+    setSheetOpenState(next)
+  }
+
+  const switchSheetPage = (next: HomeSheetPage) => {
+    if (next === sheetPage) return
+    haptic('light')
+    sessionSheetPage = next
+    setSheetPageState(next)
+  }
+
+  const foodSpotList = useMemo(
+    () => mergeFoodCatalog(readCachedRemoteFoodCatalog(), readCustomFoodItems()),
+    []
+  )
+  const featuredFood = foodSpotList.length > 0 ? foodSpotList[foodCardIdx % foodSpotList.length] : null
+
+  const updatePinnedCards = (updater: (prev: HomeModuleKey[]) => HomeModuleKey[]) => {
+    setPinnedCards((prev) => {
+      const next = updater(prev)
+      try { localStorage.setItem(PINNED_CARDS_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+      return next
+    })
+  }
+
+  const cancelLongPress = () => {
+    if (pressHintTimerRef.current != null) {
+      window.clearTimeout(pressHintTimerRef.current)
+      pressHintTimerRef.current = null
+    }
+    if (longPressTimerRef.current != null) {
+      window.clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+    longPressOriginRef.current = null
+    setPressingKey(null)
+  }
+
+  useEffect(() => () => cancelLongPress(), [])
+
+  const makeLongPressProps = (key: HomeModuleKey) => ({
+    onTouchStart: (e: TouchEvent<HTMLElement>) => {
+      if (e.touches.length !== 1) return
+      longPressFiredRef.current = false
+      cancelLongPress()
+      const t = e.touches[0]
+      longPressOriginRef.current = { x: t.clientX, y: t.clientY }
+      pressHintTimerRef.current = window.setTimeout(() => {
+        pressHintTimerRef.current = null
+        setPressingKey(key)
+        try { window.getSelection()?.removeAllRanges() } catch { /* ignore */ }
+      }, 110)
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null
+        longPressFiredRef.current = true
+        setPressingKey(null)
+        try { window.getSelection()?.removeAllRanges() } catch { /* ignore */ }
+        haptic('medium')
+        setPinMenuKey(key)
+      }, 450)
+    },
+    onTouchMove: (e: TouchEvent<HTMLElement>) => {
+      const origin = longPressOriginRef.current
+      if (!origin || !e.touches.length) return
+      const dx = Math.abs(e.touches[0].clientX - origin.x)
+      const dy = Math.abs(e.touches[0].clientY - origin.y)
+      if (dx > 10 || dy > 10) cancelLongPress()
+    },
+    onTouchEnd: () => {
+      cancelLongPress()
+    },
+    onTouchCancel: () => {
+      cancelLongPress()
+    },
+    onContextMenu: (e: { preventDefault: () => void }) => {
+      e.preventDefault()
+      cancelLongPress()
+      try { window.getSelection()?.removeAllRanges() } catch { /* ignore */ }
+      haptic('medium')
+      setPinMenuKey(key)
+    }
+  })
+
+  const guardTap = (fn: () => void) => () => {
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false
+      return
+    }
+    fn()
+  }
 
   // 零 React 重渲染拖拽状态（全程直写 DOM transform）
   const dragRef = useRef<{
@@ -664,7 +860,8 @@ export function Home(props: HomeProps) {
           return
         }
       } else {
-        const scrollTop = sheetScrollRef.current?.scrollTop ?? 0
+        const activePane = sheetPage === 'tools' ? toolsPaneRef.current : commonPaneRef.current
+        const scrollTop = activePane?.scrollTop ?? 0
         if (dy > 0 && scrollTop <= 1) {
           d.locked = 'drag'
           d.startY = t.clientY
@@ -1158,129 +1355,100 @@ export function Home(props: HomeProps) {
         })() : null}
 
         {/* 选中建筑/地点时暂时收起右侧胶囊与上滑提示，让建筑卡片稳稳贴在底栏正上方 */}
-        {!selectedPlace ? (
+        {!selectedPlace ? (() => {
+          const poiGroups = (
+            [
+              { key: 'express' as const, label: '快递', icon: 'pin', tone: 'fp-apricot', items: expressPois },
+              { key: 'bath' as const, label: '澡堂', icon: 'sun', tone: 'fp-cyan', items: bathPois },
+              {
+                key: 'charger' as const,
+                label: '充电桩',
+                icon: 'bolt',
+                tone: 'fp-teal',
+                items: chargerPois
+              }
+            ]
+          ).filter((group) => group.items.length > 0)
+          const activePoiGroup = expandedPoi ? poiGroups.find((g) => g.key === expandedPoi) ?? null : null
+          return (
           <>
             <div
               ref={poiDockRef}
-              className={`home-poi-dock scroll-fade-x${expandedPoi ? ' has-expanded' : ''}`}
-              data-fade="none"
-              onScroll={(e) => syncScrollFade(e.currentTarget)}
+              className={`home-poi-dock${activePoiGroup ? ' has-expanded' : ''}`}
             >
-              <button
-                type="button"
-                className={`home-poi-capsule${expandedPoi ? ' is-away' : ''}`}
-                onClick={() => {
-                  haptic('light')
-                  setFastCodeOpen(true)
-                }}
-                aria-label="打开取件快码"
-              >
-                <div className="hpc-trigger">
-                  <span className="fp-icon fp-apricot" aria-hidden="true">
-                    <Icon name="qr" />
-                  </span>
-                  <span className="hpc-label">取件</span>
-                </div>
-              </button>
-
-              {(
-                [
-                  { key: 'express' as const, label: '快递', icon: 'pin', tone: 'fp-apricot', items: expressPois },
-                  { key: 'bath' as const, label: '澡堂', icon: 'sun', tone: 'fp-cyan', items: bathPois },
-                  {
-                    key: 'charger' as const,
-                    label: '充电桩',
-                    icon: 'bolt',
-                    tone: 'fp-teal',
-                    badge: campusId === 'kaiyuan' && chargers ? String(chargers.free) : undefined,
-                    items: chargerPois
-                  }
-                ]
-              ).filter((group) => group.items.length > 0).flatMap((group) => {
-                const isOpen = expandedPoi === group.key
-                const isCollapsedAway = expandedPoi !== null && !isOpen
-                const capsule = (
-                  <div
-                    key={group.key}
-                    className={`home-poi-capsule${isOpen ? ' is-open' : ''}${isCollapsedAway ? ' is-away' : ''}`}
-                    onClick={!isOpen ? () => openPoiCategory(group.key) : undefined}
-                    role={!isOpen ? 'button' : undefined}
-                    tabIndex={!isOpen ? 0 : undefined}
-                    aria-label={!isOpen ? `展开${group.label}位置选项` : undefined}
+              {/* 右下角可折叠快捷胶囊栈（默认收起为 1 枚按钮，展开/收起纯 GPU 零重排） */}
+              <div className={`home-poi-rail-wrap${activePoiGroup ? ' is-hidden' : ''}`}>
+                <div
+                  className={`home-poi-stack${poiRailOpen ? ' is-open' : ''}`}
+                  aria-hidden={!poiRailOpen}
+                >
+                  <button
+                    type="button"
+                    className="home-poi-capsule"
+                    tabIndex={poiRailOpen ? 0 : -1}
+                    onClick={() => {
+                      haptic('light')
+                      setFastCodeOpen(true)
+                    }}
+                    aria-label="打开取件快码"
                   >
                     <div className="hpc-trigger">
-                      <span className={`fp-icon ${group.tone}`} aria-hidden="true">
-                        <Icon name={group.icon} />
+                      <span className="fp-icon fp-apricot" aria-hidden="true">
+                        <Icon name="qr" />
                       </span>
-                      <span className="hpc-label">{group.label}</span>
-                      {group.badge ? <strong className="fp-badge fp-badge-teal">{group.badge}</strong> : null}
+                      <span className="hpc-label">取件</span>
                     </div>
+                  </button>
 
-                    <div className="hpc-options">
+                  {poiGroups.flatMap((group) => {
+                    const capsule = (
                       <button
+                        key={group.key}
                         type="button"
-                        className="hmd-back"
-                        aria-label={`返回分类胶囊`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          closePoiCategory()
-                        }}
+                        className="home-poi-capsule"
+                        tabIndex={poiRailOpen ? 0 : -1}
+                        onClick={() => openPoiCategory(group.key)}
+                        aria-label={`展开${group.label}位置选项`}
                       >
-                        <Icon name="left" />
+                        <div className="hpc-trigger">
+                          <span className={`fp-icon ${group.tone}`} aria-hidden="true">
+                            <Icon name={group.icon} />
+                          </span>
+                          <span className="hpc-label">{group.label}</span>
+                        </div>
                       </button>
-                      <div
-                        ref={(el) => { poiScrollRefs.current[group.key] = el }}
-                        className="hpc-scroll scroll-fade-x"
-                        data-fade="none"
-                        role="toolbar"
-                        aria-label={`${group.label}地点列表`}
-                        onScroll={(e) => syncScrollFade(e.currentTarget)}
-                      >
-                        {group.items.map((item) => {
-                          const chipDist = userLocation && !item.approximate
-                            ? haversineMeters(userLocation, item.center)
-                            : null
-                          return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            className="hpc-chip"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              haptic('light')
-                              setSelectedPlace(item)
-                              setFocusHint('')
-                            }}
-                          >
-                            <span>{item.name.replace(/快递点$|充电桩$/, '')}</span>
-                            {chipDist != null ? <small className="hpc-dist">{distanceLabel(chipDist)}</small> : null}
-                            {item.badge ? <em>{item.badge}</em> : null}
-                          </button>
-                          )
-                        })}
-                        {group.key === 'charger' ? (
-                          <button
-                            type="button"
-                            className="hpc-chip is-more"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              haptic('light')
-                              props.onOpenChargers()
-                            }}
-                          >
-                            <span>全部 ›</span>
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                )
-                if (group.key === 'charger' && props.onOpenClassrooms) {
-                  return [
+                    )
+                    if (group.key === 'charger' && props.onOpenClassrooms) {
+                      return [
+                        <button
+                          key="classrooms"
+                          type="button"
+                          className="home-poi-capsule"
+                          tabIndex={poiRailOpen ? 0 : -1}
+                          onClick={() => {
+                            haptic('light')
+                            props.onOpenClassrooms?.(undefined, campusId)
+                          }}
+                          aria-label="查询空闲教室"
+                        >
+                          <div className="hpc-trigger">
+                            <span className="fp-icon fp-cyan" aria-hidden="true">
+                              <Icon name="grid" />
+                            </span>
+                            <span className="hpc-label">空教室</span>
+                          </div>
+                        </button>,
+                        capsule
+                      ]
+                    }
+                    return [capsule]
+                  })}
+
+                  {chargerPois.length === 0 && props.onOpenClassrooms ? (
                     <button
-                      key="classrooms"
                       type="button"
-                      className={`home-poi-capsule${expandedPoi ? ' is-away' : ''}`}
+                      className="home-poi-capsule"
+                      tabIndex={poiRailOpen ? 0 : -1}
                       onClick={() => {
                         haptic('light')
                         props.onOpenClassrooms?.(undefined, campusId)
@@ -1293,30 +1461,75 @@ export function Home(props: HomeProps) {
                         </span>
                         <span className="hpc-label">空教室</span>
                       </div>
-                    </button>,
-                    capsule
-                  ]
-                }
-                return [capsule]
-              })}
+                    </button>
+                  ) : null}
+                </div>
 
-              {chargerPois.length === 0 && props.onOpenClassrooms ? (
                 <button
                   type="button"
-                  className={`home-poi-capsule${expandedPoi ? ' is-away' : ''}`}
-                  onClick={() => {
-                    haptic('light')
-                    props.onOpenClassrooms?.(undefined, campusId)
-                  }}
-                  aria-label="查询空闲教室"
+                  className={`home-poi-toggle${poiRailOpen ? ' is-open' : ''}`}
+                  aria-expanded={poiRailOpen}
+                  aria-label={poiRailOpen ? '收起地图快捷入口' : '展开地图快捷入口'}
+                  onClick={togglePoiRail}
                 >
-                  <div className="hpc-trigger">
-                    <span className="fp-icon fp-cyan" aria-hidden="true">
-                      <Icon name="grid" />
-                    </span>
-                    <span className="hpc-label">空教室</span>
-                  </div>
+                  <Icon name="chevronUp" className="home-poi-toggle-arrow" />
                 </button>
+              </div>
+
+              {/* 分类展开后的独立全宽横向地点条（纯 GPU translate3d + opacity 进场，零 Reflow） */}
+              {activePoiGroup ? (
+                <div className="home-poi-bar" role="region" aria-label={`${activePoiGroup.label}地点列表`}>
+                  <button
+                    type="button"
+                    className="hmd-back"
+                    aria-label="返回分类胶囊"
+                    onClick={closePoiCategory}
+                  >
+                    <Icon name="left" />
+                  </button>
+                  <div
+                    ref={(el) => { poiScrollRefs.current[activePoiGroup.key] = el }}
+                    className="hpc-scroll scroll-fade-x"
+                    data-fade="none"
+                    role="toolbar"
+                    aria-label={`${activePoiGroup.label}地点列表`}
+                    onScroll={(e) => syncScrollFade(e.currentTarget)}
+                  >
+                    {activePoiGroup.items.map((item) => {
+                      const chipDist = userLocation && !item.approximate
+                        ? haversineMeters(userLocation, item.center)
+                        : null
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="hpc-chip"
+                          onClick={() => {
+                            haptic('light')
+                            setSelectedPlace(item)
+                            setFocusHint('')
+                          }}
+                        >
+                          <span>{item.name.replace(/快递点$|充电桩$/, '')}</span>
+                          {chipDist != null ? <small className="hpc-dist">{distanceLabel(chipDist)}</small> : null}
+                          {item.badge ? <em>{item.badge}</em> : null}
+                        </button>
+                      )
+                    })}
+                    {activePoiGroup.key === 'charger' ? (
+                      <button
+                        type="button"
+                        className="hpc-chip is-more"
+                        onClick={() => {
+                          haptic('light')
+                          props.onOpenChargers()
+                        }}
+                      >
+                        <span>全部 ›</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
               ) : null}
             </div>
 
@@ -1330,7 +1543,8 @@ export function Home(props: HomeProps) {
               <span>上滑查看卡片</span>
             </button>
           </>
-        ) : null}
+          )
+        })() : null}
       </div>
 
       {/* 4. 120fps 纯 GPU translate3d 一体化全屏首页抽屉（地图态完全隐藏） */}
@@ -1345,40 +1559,84 @@ export function Home(props: HomeProps) {
         onTouchCancel={endDrag}
       >
         <div className="home-sheet-surface">
-          <div className="home-sheet-scroll" ref={sheetScrollRef}>
-            <button
-              type="button"
-              className="home-sheet-handle-btn"
-              onClick={closeFullSheet}
-              aria-label="收起回到地图"
-            >
-              <span className="home-sheet-handle" />
-            </button>
-
-            {/* 抽屉内一体标题行：随卡片自然一起滚动，不截断、不重复 */}
-            <header className="home-sheet-inline-head">
-              <div className="home-sheet-inline-titles">
-                <span className="subtitle top-eyebrow">{props.dateText} · 第 {props.week} 教学周</span>
-                <h1>{props.dayText}</h1>
-              </div>
-              <div className="home-sheet-inline-actions">
-                <button type="button" className="home-back-map-btn" onClick={closeFullSheet}>
-                  <Icon name="map" />
-                  <span>地图</span>
+          <div className="home-sheet-scroll">
+            {/* 顶部吸顶液态水滴双页切换器（常用 ⇄ 工具） */}
+            <div className="home-droplet-wrap">
+              <div className="home-droplet-bar" role="tablist" aria-label="切换常用与工具页">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sheetPage === 'common'}
+                  aria-label="常用卡片页"
+                  className={`home-droplet-item${sheetPage === 'common' ? ' is-active' : ''}`}
+                  onClick={() => switchSheetPage('common')}
+                >
+                  <span className="home-droplet-dot" aria-hidden="true" />
+                  <span className="home-droplet-label">常用</span>
                 </button>
                 <button
                   type="button"
-                  className={`iconbtn refresh${props.refreshing ? ' spin' : ''}`}
-                  aria-label={props.refreshing ? '正在刷新' : '刷新数据'}
-                  disabled={props.refreshing}
-                  onClick={props.onRefresh}
+                  role="tab"
+                  aria-selected={sheetPage === 'tools'}
+                  aria-label="工具页"
+                  className={`home-droplet-item${sheetPage === 'tools' ? ' is-active' : ''}`}
+                  onClick={() => switchSheetPage('tools')}
                 >
-                  <Icon name="refresh" />
+                  <span className="home-droplet-dot" aria-hidden="true" />
+                  <span className="home-droplet-label">工具</span>
                 </button>
               </div>
-            </header>
+            </div>
 
-            <div className="home">
+            <div
+              className="home-sheet-pager"
+              onTouchStart={(e) => {
+                if (e.touches.length !== 1) return
+                const target = e.target as HTMLElement | null
+                if (target?.closest('.power-stack')) {
+                  pagerTouchRef.current = null
+                  return
+                }
+                pagerTouchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+              }}
+              onTouchEnd={(e) => {
+                const start = pagerTouchRef.current
+                pagerTouchRef.current = null
+                if (!start || !e.changedTouches.length) return
+                const dx = e.changedTouches[0].clientX - start.x
+                const dy = e.changedTouches[0].clientY - start.y
+                if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.35) return
+                if (dx < 0 && sheetPage === 'common') switchSheetPage('tools')
+                else if (dx > 0 && sheetPage === 'tools') switchSheetPage('common')
+              }}
+              onTouchCancel={() => { pagerTouchRef.current = null }}
+            >
+              <div className={`home-sheet-track${sheetPage === 'tools' ? ' is-tools' : ''}`}>
+                <div className="home-sheet-pane" ref={commonPaneRef}>
+                  {/* 左页一体标题行：随左页内容自然滚动 */}
+                  <header className="home-sheet-inline-head">
+                    <div className="home-sheet-inline-titles">
+                      <span className="subtitle top-eyebrow">{props.dateText} · 第 {props.week} 教学周</span>
+                      <h1>{props.dayText}</h1>
+                    </div>
+                    <div className="home-sheet-inline-actions">
+                      <button type="button" className="home-back-map-btn" onClick={closeFullSheet}>
+                        <Icon name="map" />
+                        <span>地图</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`iconbtn refresh${props.refreshing ? ' spin' : ''}`}
+                        aria-label={props.refreshing ? '正在刷新' : '刷新数据'}
+                        disabled={props.refreshing}
+                        onClick={props.onRefresh}
+                      >
+                        <Icon name="refresh" />
+                      </button>
+                    </div>
+                  </header>
+
+                  <div className="home">
               {props.syncMessage ? (
                 <div className="sync-banner" role="status" aria-live="polite">
                   <span className="sync-banner-row">
@@ -1425,11 +1683,13 @@ export function Home(props: HomeProps) {
                 </div>
               ) : (
                 <>
-                  {/* 现在 / 下一节 */}
+                  {/* 现在 / 下一节（支持长按移至右侧工具页） */}
+                  {pinnedCards.includes('focus') ? (
                   <section
-                    className={`focus schedule-clickable ${focus ? focus.phase : 'idle'}${exam ? '' : ' solo'}${swrClass('focus')}`}
-                    aria-label="当前课程，点击查看全部课表"
-                    onClick={props.onOpenSchedule}
+                    className={`focus schedule-clickable ${focus ? focus.phase : 'idle'}${exam ? '' : ' solo'}${pressingKey === 'focus' ? ' is-pressing' : ''}${swrClass('focus')}`}
+                    aria-label="当前课程，点击查看全部课表，长按可自定义"
+                    onClick={guardTap(props.onOpenSchedule)}
+                    {...makeLongPressProps('focus')}
                   >
                     <SwrFx loading={props.swrCards?.focus} ripple={props.ripples?.focus} />
                     {focus ? (
@@ -1499,13 +1759,15 @@ export function Home(props: HomeProps) {
                       </div>
                     )}
                   </section>
+                  ) : null}
 
-                  {/* 考试倒计时 */}
-                  {exam ? (
+                  {/* 考试倒计时（支持长按移至右侧工具页） */}
+                  {pinnedCards.includes('exam') && exam ? (
                     <button
-                      className={`exam-card${exam.days != null && exam.days <= 14 ? ' urgent' : ''}${swrClass('exam')}`}
-                      onClick={props.onExam}
+                      className={`exam-card${exam.days != null && exam.days <= 14 ? ' urgent' : ''}${pressingKey === 'exam' ? ' is-pressing' : ''}${swrClass('exam')}`}
+                      onClick={guardTap(props.onExam)}
                       aria-label={`考试倒计时，${exam.ex.name}`}
+                      {...makeLongPressProps('exam')}
                     >
                       <SwrFx loading={props.swrCards?.exam} ripple={props.ripples?.exam} />
                       <span className="exam-card-copy">
@@ -1525,11 +1787,16 @@ export function Home(props: HomeProps) {
                     </button>
                   ) : null}
 
-                  {/* 未读通知 */}
-                  <section className={`home-notices card${props.noticeUnread ? ' has-unread' : ' all-read'}${swrClass('notices')}`} aria-label="未读校园通知">
+                  {/* 未读通知（支持长按移至右侧工具页） */}
+                  {pinnedCards.includes('notices') ? (
+                  <section
+                    className={`home-notices card${props.noticeUnread ? ' has-unread' : ' all-read'}${pressingKey === 'notices' ? ' is-pressing' : ''}${swrClass('notices')}`}
+                    aria-label="未读校园通知"
+                    {...makeLongPressProps('notices')}
+                  >
                     <SwrFx loading={props.swrCards?.notices} ripple={props.ripples?.notices} />
                     <div className="home-notices-head">
-                      <button className="home-notices-title" onClick={props.onOpenNotices}>
+                      <button className="home-notices-title" onClick={guardTap(props.onOpenNotices)}>
                         <span className="tile-icon hue-blue">
                           <Icon name="bell" />
                           {props.noticeUnread ? <i className="badge">{props.noticeUnread > 99 ? '99+' : props.noticeUnread}</i> : null}
@@ -1539,7 +1806,7 @@ export function Home(props: HomeProps) {
                           {props.noticeUnread ? `${props.noticeUnread} 条未读` : '已全部已读'}
                         </span>
                       </button>
-                      <button className="link" onClick={props.onOpenNotices}>
+                      <button className="link" onClick={guardTap(props.onOpenNotices)}>
                         全部 <Icon name="arrow" />
                       </button>
                     </div>
@@ -1549,7 +1816,7 @@ export function Home(props: HomeProps) {
                           <button
                             key={`${n.source}:${n.id}`}
                             className="home-notice-item"
-                            onClick={() => props.onOpenNotice(n)}
+                            onClick={guardTap(() => props.onOpenNotice(n))}
                           >
                             <i className="home-notice-dot" aria-hidden="true" />
                             <span className="home-notice-body">
@@ -1562,8 +1829,10 @@ export function Home(props: HomeProps) {
                       </div>
                     ) : null}
                   </section>
+                  ) : null}
 
-                  {/* 今日课表 */}
+                  {/* 今日课表（支持长按移至右侧工具页） */}
+                  {pinnedCards.includes('schedule') ? (
                   <section className="block" aria-label="今日课表">
                     <div className="ik-section-row">
                       <span className="ik-section-label">今日课表</span>
@@ -1572,8 +1841,8 @@ export function Home(props: HomeProps) {
                       </button>
                     </div>
                     <div
-                      className="day-list schedule-clickable"
-                      onClick={props.onOpenSchedule}
+                      className={`day-list schedule-clickable${pressingKey === 'schedule' ? ' is-pressing' : ''}`}
+                      onClick={guardTap(props.onOpenSchedule)}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => {
@@ -1582,6 +1851,7 @@ export function Home(props: HomeProps) {
                           props.onOpenSchedule()
                         }
                       }}
+                      {...makeLongPressProps('schedule')}
                     >
                       {groups.length ? groups.map((g) => (
                         <div className={`day-row ${g.phase}`} key={g.start + g.end}>
@@ -1612,111 +1882,313 @@ export function Home(props: HomeProps) {
                       )}
                     </div>
                   </section>
+                  ) : null}
 
-                  {/* 校园服务 */}
-                  <section className="block" aria-label="校园服务">
-                    <div className="ik-section-row">
-                      <span className="ik-section-label">校园服务</span>
-                    </div>
-                    {(() => {
-                      const activeTab: PowerTab = hasDormSupport ? powerTab : 'aircon'
-                      const isDorm = activeTab === 'dorm'
-                      const activeLow = isDorm ? dormLow : low
-                      const activeBound = isDorm ? Boolean(dormRoom) : Boolean(room)
-                      const activeCardKey: CardKey = isDorm ? 'dorm' : 'aircon'
-                      const onCardTap = () => {
-                        if (isDorm && props.onBindDormRoom) props.onBindDormRoom()
-                        else props.onBindRoom()
-                      }
-                      const onPowerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-                        if (!hasDormSupport || e.touches.length !== 1) {
-                          powerTouch.current = null
-                          return
-                        }
-                        powerTouch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-                      }
-                      const onPowerTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
-                        const start = powerTouch.current
+                  {/* 校园服务（支持长按大卡片移到「工具」页，或在「工具」页长按图标添回此处） */}
+                  {(() => {
+                    const activeTab: PowerTab = hasDormSupport ? powerTab : 'aircon'
+                    const isDorm = activeTab === 'dorm'
+                    const activeLow = isDorm ? dormLow : low
+                    const activeBound = isDorm ? Boolean(dormRoom) : Boolean(room)
+                    const activeCardKey: CardKey = isDorm ? 'dorm' : 'aircon'
+                    const onPowerCardTap = guardTap(() => {
+                      if (isDorm && props.onBindDormRoom) props.onBindDormRoom()
+                      else props.onBindRoom()
+                    })
+                    const onPowerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+                      powerLongPress.onTouchStart(e)
+                      if (!hasDormSupport || e.touches.length !== 1) {
                         powerTouch.current = null
-                        if (!hasDormSupport || !start || !e.changedTouches.length) return
-                        const dx = e.changedTouches[0].clientX - start.x
-                        const dy = e.changedTouches[0].clientY - start.y
-                        if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.3) return
-                        selectPowerTab(dx < 0 ? (isDorm ? 'aircon' : 'dorm') : (isDorm ? 'aircon' : 'dorm'))
+                        return
                       }
-                      return (
-                        <div className={`power-stack${hasDormSupport ? ' is-stacked' : ''}`}>
-                          <div
-                            className={`power${activeLow ? ' low' : ''}${activeBound ? '' : ' empty'}${swrClass(activeCardKey)}`}
-                            onTouchStart={onPowerTouchStart}
-                            onTouchEnd={onPowerTouchEnd}
-                            onTouchCancel={() => { powerTouch.current = null }}
+                      powerTouch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+                    }
+                    const onPowerTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+                      powerLongPress.onTouchMove(e)
+                    }
+                    const onPowerTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
+                      powerLongPress.onTouchEnd()
+                      const start = powerTouch.current
+                      powerTouch.current = null
+                      if (!hasDormSupport || !start || !e.changedTouches.length) return
+                      const dx = e.changedTouches[0].clientX - start.x
+                      const dy = e.changedTouches[0].clientY - start.y
+                      if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.3) return
+                      selectPowerTab(isDorm ? 'aircon' : 'dorm')
+                    }
+                    const powerLongPress = makeLongPressProps('power')
+
+                    const moduleList: Array<{
+                      key: HomeModuleKey
+                      icon: string
+                      hue: string
+                      title: string
+                      sub: string
+                      cta: string
+                      onOpen: () => void
+                    }> = [
+                      {
+                        key: 'power',
+                        icon: 'air',
+                        hue: 'hue-blue',
+                        title: '宿舍电费',
+                        sub: reading ? `空调余 ${fmtNum(reading.remainingKwh)} 度` : '空调电 · 照明电双表',
+                        cta: '查看电表',
+                        onOpen: () => {
+                          haptic('light')
+                          if (isDorm && props.onBindDormRoom) props.onBindDormRoom()
+                          else props.onBindRoom()
+                        }
+                      },
+                      {
+                        key: 'chargers',
+                        icon: 'bolt',
+                        hue: 'hue-teal',
+                        title: '充电桩',
+                        sub: chargers ? `开元空闲 ${chargers.free} / ${chargers.total}` : '实时空闲插口',
+                        cta: '查空闲桩',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenChargers()
+                        }
+                      },
+                      {
+                        key: 'card',
+                        icon: 'card',
+                        hue: 'hue-apricot',
+                        title: '校园卡',
+                        sub: card?.balance != null ? `当前余额 ¥${card.balance}` : '余额与消费查询',
+                        cta: '查余额',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenCard()
+                        }
+                      }
+                    ]
+                    if (props.onOpenFood) {
+                      moduleList.push({
+                        key: 'food',
+                        icon: 'utensils',
+                        hue: 'hue-amber',
+                        title: '今天吃什么',
+                        sub: '食堂窗口 · 幸运大转盘',
+                        cta: '摇一顿 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenFood?.()
+                        }
+                      })
+                    }
+                    if (props.onOpenClassrooms) {
+                      moduleList.push({
+                        key: 'classrooms',
+                        icon: 'grid',
+                        hue: 'hue-blue',
+                        title: '空闲教室',
+                        sub: '连空筛选 · 教学楼导航',
+                        cta: '找教室 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenClassrooms?.(undefined, campusId)
+                        }
+                      })
+                    }
+                    if (props.onOpenMentors) {
+                      moduleList.push({
+                        key: 'mentors',
+                        icon: 'user',
+                        hue: 'hue-indigo',
+                        title: '导师查询',
+                        sub: '21 学院 · 1181 位师资',
+                        cta: '搜导师 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenMentors?.()
+                        }
+                      })
+                    }
+                    if (props.onOpenHekehui) {
+                      moduleList.push({
+                        key: 'hekehui',
+                        icon: 'sparkles',
+                        hue: 'hue-rose',
+                        title: '河科汇',
+                        sub: '讲义真题 · 考前匹配',
+                        cta: '看资料 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenHekehui?.()
+                        }
+                      })
+                    }
+                    if (props.onOpenGuide) {
+                      moduleList.push({
+                        key: 'guide',
+                        icon: 'book',
+                        hue: 'hue-teal',
+                        title: '生存指北',
+                        sub: '校园网 · 选课 · 体测攻略',
+                        cta: '翻指南 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenGuide?.()
+                        }
+                      })
+                    }
+                    if (props.onOpenGrades) {
+                      moduleList.push({
+                        key: 'grades',
+                        icon: 'cap',
+                        hue: 'hue-indigo',
+                        title: '成绩与绩点',
+                        sub: '教务成绩 · 5.0/4.0 GPA',
+                        cta: '查绩点 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenGrades?.()
+                        }
+                      })
+                    }
+                    if (props.onOpenFitness) {
+                      moduleList.push({
+                        key: 'fitness',
+                        icon: 'heart',
+                        hue: 'hue-rose',
+                        title: '体质测试',
+                        sub: '体测总分 · 单项指标',
+                        cta: '查体测 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenFitness?.()
+                        }
+                      })
+                    }
+
+                    const moduleMap = new Map(moduleList.map((m) => [m.key, m]))
+                    const pinnedSet = new Set(pinnedCards)
+                    const pinnedTileKeys = pinnedCards.filter((k) => k !== 'power' && moduleMap.has(k))
+                    const hasPowerPinned = pinnedSet.has('power')
+
+                    return (
+                      <section className="block" aria-label="校园服务">
+                        <div className="ik-section-row">
+                          <span className="ik-section-label">常用服务</span>
+                          <button
+                            type="button"
+                            className="home-toolbox-more"
+                            onClick={() => switchSheetPage('tools')}
                           >
-                            <SwrFx loading={props.swrCards?.[activeCardKey]} ripple={props.ripples?.[activeCardKey]} />
-                            <div className="power-head">
-                              {hasDormSupport ? (
-                                <div className="power-seg" role="tablist" aria-label="切换电费类型">
-                                  <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={!isDorm}
-                                    className={!isDorm ? 'active' : ''}
-                                    onClick={() => selectPowerTab('aircon')}
-                                  >
-                                    <Icon name="air" />
-                                    空调电
-                                    {isDorm && low ? <i className="power-seg-dot" aria-label="空调电量偏低" /> : null}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={isDorm}
-                                    className={isDorm ? 'active' : ''}
-                                    onClick={() => selectPowerTab('dorm')}
-                                  >
-                                    <Icon name="bolt" />
-                                    照明电
-                                    {!isDorm && dormLow ? <i className="power-seg-dot" aria-label="照明电量偏低" /> : null}
-                                  </button>
-                                </div>
-                              ) : (
-                                <span className="power-title">
-                                  <Icon name="air" />
-                                  空调电量
-                                </span>
-                              )}
-                              <button type="button" className="power-room power-room-btn" onClick={onCardTap}>
-                                {isDorm
-                                  ? (dormRoom ? (dormRoom.displayName || `${dormRoom.areaName} ${dormRoom.buildName} ${dormRoom.roomName}`) : '未绑定宿舍')
-                                  : (room ? `${room.buildName ? room.buildName + ' ' : ''}${room.roomName}` : '未绑定宿舍')}
-                              </button>
-                            </div>
-                            <button
-                              type="button"
-                              className="power-body-btn"
-                              onClick={onCardTap}
-                              aria-label={
-                                isDorm
-                                  ? (dormRoom ? `宿舍照明电费，${dormRoom.displayName || dormRoom.roomName}，点击更换宿舍` : '绑定宿舍查看照明电费')
-                                  : (room ? `空调剩余电量，${room.roomName}，点击更换宿舍` : '绑定宿舍查看空调电量')
-                              }
+                            长按自定义 · 右滑看工具 ›
+                          </button>
+                        </div>
+
+                        {hasPowerPinned ? (
+                          <div className={`power-stack${hasDormSupport ? ' is-stacked' : ''}`}>
+                            <div
+                              className={`power${activeLow ? ' low' : ''}${activeBound ? '' : ' empty'}${pressingKey === 'power' ? ' is-pressing' : ''}${swrClass(activeCardKey)}`}
+                              onTouchStart={onPowerTouchStart}
+                              onTouchMove={onPowerTouchMove}
+                              onTouchEnd={onPowerTouchEnd}
+                              onTouchCancel={() => {
+                                powerLongPress.onTouchCancel()
+                                powerTouch.current = null
+                              }}
+                              onContextMenu={powerLongPress.onContextMenu}
                             >
-                              {isDorm ? (
-                                !dormRoom ? (
-                                  <span className="power-cta">
-                                    绑定宿舍照明/插座电表（乾园/西苑/嘉园/菁园） <Icon name="arrow" />
+                              <SwrFx loading={props.swrCards?.[activeCardKey]} ripple={props.ripples?.[activeCardKey]} />
+                              <div className="power-head">
+                                {hasDormSupport ? (
+                                  <div className="power-seg" role="tablist" aria-label="切换电费类型">
+                                    <button
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={!isDorm}
+                                      className={!isDorm ? 'active' : ''}
+                                      onClick={() => selectPowerTab('aircon')}
+                                    >
+                                      <Icon name="air" />
+                                      空调电
+                                      {isDorm && low ? <i className="power-seg-dot" aria-label="空调电量偏低" /> : null}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={isDorm}
+                                      className={isDorm ? 'active' : ''}
+                                      onClick={() => selectPowerTab('dorm')}
+                                    >
+                                      <Icon name="bolt" />
+                                      照明电
+                                      {!isDorm && dormLow ? <i className="power-seg-dot" aria-label="照明电量偏低" /> : null}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span className="power-title">
+                                    <Icon name="air" />
+                                    空调电量
                                   </span>
-                                ) : dormReading ? (
+                                )}
+                                <button type="button" className="power-room power-room-btn" onClick={onPowerCardTap}>
+                                  {isDorm
+                                    ? (dormRoom ? (dormRoom.displayName || `${dormRoom.areaName} ${dormRoom.buildName} ${dormRoom.roomName}`) : '未绑定宿舍')
+                                    : (room ? `${room.buildName ? room.buildName + ' ' : ''}${room.roomName}` : '未绑定宿舍')}
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                className="power-body-btn"
+                                onClick={onPowerCardTap}
+                                aria-label={
+                                  isDorm
+                                    ? (dormRoom ? `宿舍照明电费，${dormRoom.displayName || dormRoom.roomName}，点击更换宿舍` : '绑定宿舍查看照明电费')
+                                    : (room ? `空调剩余电量，${room.roomName}，点击更换宿舍` : '绑定宿舍查看空调电量')
+                                }
+                              >
+                                {isDorm ? (
+                                  !dormRoom ? (
+                                    <span className="power-cta">
+                                      绑定宿舍照明/插座电表（乾园/西苑/嘉园/菁园） <Icon name="arrow" />
+                                    </span>
+                                  ) : dormReading ? (
+                                    <>
+                                      <span className="power-main">
+                                        <strong>{fmtNum(dormReading.remainingKwh)}</strong>
+                                        <em>{dormReading.quantityUnit || '度'}</em>
+                                        {dormLow ? <span className="power-flag">电量偏低</span> : null}
+                                      </span>
+                                      <span className="power-foot">
+                                        <span>照明/插座电表</span>
+                                        {dormReading.usedKwh != null ? <span>已用 {fmtNum(dormReading.usedKwh)} 度</span> : null}
+                                        {dormNote ? <span>{dormNote}</span> : null}
+                                        {hasDormSupport ? (
+                                          <span className="power-dots" aria-hidden="true">
+                                            <i className={!isDorm ? 'active' : ''} />
+                                            <i className={isDorm ? 'active' : ''} />
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <span className="power-state">
+                                      <b>{dormNote || '暂无读数'}</b>
+                                      <small>照明/插座电表 · 刷新重试或点此检查绑定</small>
+                                    </span>
+                                  )
+                                ) : !room ? (
+                                  <span className="power-cta">
+                                    绑定空调专用电表（与照明电分开计费） <Icon name="arrow" />
+                                  </span>
+                                ) : reading ? (
                                   <>
                                     <span className="power-main">
-                                      <strong>{fmtNum(dormReading.remainingKwh)}</strong>
-                                      <em>{dormReading.quantityUnit || '度'}</em>
-                                      {dormLow ? <span className="power-flag">电量偏低</span> : null}
+                                      <strong>{fmtNum(reading.remainingKwh)}</strong>
+                                      <em>{reading.quantityUnit || '度'}</em>
+                                      {low ? <span className="power-flag">电量偏低</span> : null}
                                     </span>
                                     <span className="power-foot">
-                                      <span>照明/插座电表</span>
-                                      {dormReading.usedKwh != null ? <span>已用 {fmtNum(dormReading.usedKwh)} 度</span> : null}
-                                      {dormNote ? <span>{dormNote}</span> : null}
+                                      <span>空调专用电表</span>
+                                      {reading.balanceYuan != null ? <span>余额 ¥{fmtNum(reading.balanceYuan)}</span> : null}
+                                      {electricNote ? <span>{electricNote}</span> : null}
                                       {hasDormSupport ? (
                                         <span className="power-dots" aria-hidden="true">
                                           <i className={!isDorm ? 'active' : ''} />
@@ -1727,267 +2199,888 @@ export function Home(props: HomeProps) {
                                   </>
                                 ) : (
                                   <span className="power-state">
-                                    <b>{dormNote || '暂无读数'}</b>
-                                    <small>照明/插座电表 · 刷新重试或点此检查绑定</small>
+                                    <b>{electricNote || '暂无读数'}</b>
+                                    <small>刷新重试，或点此检查宿舍绑定</small>
                                   </span>
-                                )
-                              ) : !room ? (
-                                <span className="power-cta">
-                                  绑定空调专用电表（与照明电分开计费） <Icon name="arrow" />
-                                </span>
-                              ) : reading ? (
-                                <>
-                                  <span className="power-main">
-                                    <strong>{fmtNum(reading.remainingKwh)}</strong>
-                                    <em>{reading.quantityUnit || '度'}</em>
-                                    {low ? <span className="power-flag">电量偏低</span> : null}
-                                  </span>
-                                  <span className="power-foot">
-                                    <span>空调专用电表</span>
-                                    {reading.balanceYuan != null ? <span>余额 ¥{fmtNum(reading.balanceYuan)}</span> : null}
-                                    {electricNote ? <span>{electricNote}</span> : null}
-                                    {hasDormSupport ? (
-                                      <span className="power-dots" aria-hidden="true">
-                                        <i className={!isDorm ? 'active' : ''} />
-                                        <i className={isDorm ? 'active' : ''} />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {pinnedTileKeys.length > 0 ? (
+                          <div className="tiles">
+                            {pinnedTileKeys.map((key) => {
+                              const lp = makeLongPressProps(key)
+                              if (key === 'chargers') {
+                                return (
+                                  <button
+                                    key="chargers"
+                                    type="button"
+                                    className={`tile${pressingKey === 'chargers' ? ' is-pressing' : ''}${swrClass('chargers')}`}
+                                    onClick={guardTap(props.onOpenChargers)}
+                                    {...lp}
+                                  >
+                                    <SwrFx loading={props.swrCards?.chargers} ripple={props.ripples?.chargers} />
+                                    <span className="tile-icon hue-teal">
+                                      <Icon name="bolt" />
+                                    </span>
+                                    <span className="tile-label">充电桩 · 开元</span>
+                                    <span className="tile-value">
+                                      {chargers ? (
+                                        <>
+                                          <strong>{chargers.free}</strong>
+                                          <small>/ {chargers.total} 空闲</small>
+                                        </>
+                                      ) : (
+                                        <small>等待读取</small>
+                                      )}
+                                    </span>
+                                    {chargerPct !== null ? (
+                                      <span className="bar" aria-hidden="true">
+                                        <i style={{ width: `${chargerPct}%` }} />
                                       </span>
                                     ) : null}
+                                    {chargers?.localCache ? (
+                                      <small className="tile-note">本地缓存</small>
+                                    ) : chargers?.stale ? (
+                                      <small className="tile-note">服务端缓存</small>
+                                    ) : null}
+                                  </button>
+                                )
+                              }
+                              if (key === 'card') {
+                                return (
+                                  <button
+                                    key="card"
+                                    type="button"
+                                    className={`tile${pressingKey === 'card' ? ' is-pressing' : ''}${swrClass('card')}`}
+                                    onClick={guardTap(props.onOpenCard)}
+                                    {...lp}
+                                  >
+                                    <SwrFx loading={props.swrCards?.card} ripple={props.ripples?.card} />
+                                    <span className="tile-icon hue-apricot">
+                                      <Icon name="card" />
+                                    </span>
+                                    <span className="tile-label">校园卡余额</span>
+                                    <span className="tile-value">
+                                      {card?.balance != null ? <strong>¥{card.balance}</strong> : <small>待同步</small>}
+                                    </span>
+                                    <small className="tile-note">{cardSync ? `同步于 ${cardSync}` : '尚未同步'}</small>
+                                  </button>
+                                )
+                              }
+                              const mod = moduleMap.get(key)
+                              if (!mod) return null
+
+                              // 特色高信息密度大卡片：每个工具各自外露核心数据与卡片内微交互
+                              if (mod.key === 'food') {
+                                return (
+                                  <div
+                                    key="food"
+                                    role="button"
+                                    tabIndex={0}
+                                    className={`tile home-tool-card${pressingKey === 'food' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault()
+                                        mod.onOpen()
+                                      }
+                                    }}
+                                    {...lp}
+                                  >
+                                    <div className="home-fc-head">
+                                      <span className="home-tool-icon hue-amber" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                        <Icon name="utensils" />
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="home-fc-mini-btn"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          haptic('light')
+                                          setFoodCardIdx((n) => n + 1 + Math.floor(Math.random() * 7))
+                                        }}
+                                      >
+                                        换一家
+                                      </button>
+                                    </div>
+                                    <span className="tile-label" style={{ marginTop: 2 }}>今天吃什么</span>
+                                    <span className="home-fc-highlight">
+                                      {featuredFood ? featuredFood.name : '幸运转盘摇一顿'}
+                                    </span>
+                                    <small className="tile-note">
+                                      {featuredFood
+                                        ? [featuredFood.area, featuredFood.price].filter(Boolean).join(' · ') || '点击开转'
+                                        : '食堂与周边 129 家'}
+                                    </small>
+                                  </div>
+                                )
+                              }
+
+                              if (mod.key === 'classrooms') {
+                                const quickBuildings = campusId === 'xiyuan'
+                                  ? ['西苑1号楼', '西苑2号楼']
+                                  : ['公教1', '公教2', '工科1']
+                                return (
+                                  <div
+                                    key="classrooms"
+                                    role="button"
+                                    tabIndex={0}
+                                    className={`tile home-tool-card${pressingKey === 'classrooms' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault()
+                                        mod.onOpen()
+                                      }
+                                    }}
+                                    {...lp}
+                                  >
+                                    <div className="home-fc-head">
+                                      <span className="home-tool-icon hue-blue" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                        <Icon name="grid" />
+                                      </span>
+                                      <span className="home-fc-chip is-accent">{CAMPUS_SHORT_LABEL[campusId]}</span>
+                                    </div>
+                                    <span className="home-fc-title">空闲教室</span>
+                                    <div className="home-fc-chips">
+                                      {quickBuildings.map((b) => (
+                                        <button
+                                          key={b}
+                                          type="button"
+                                          className="home-fc-chip"
+                                          onClick={(e) => {
+                                            e.stopPropagation()
+                                            haptic('light')
+                                            props.onOpenClassrooms?.(b, campusId)
+                                          }}
+                                        >
+                                          {b}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <span className="home-tool-card-cta">筛选连空教室 ›</span>
+                                  </div>
+                                )
+                              }
+
+                              if (mod.key === 'mentors') {
+                                return (
+                                  <button
+                                    key="mentors"
+                                    type="button"
+                                    className={`tile home-tool-card${pressingKey === 'mentors' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    {...lp}
+                                  >
+                                    <div className="home-fc-head">
+                                      <span className="home-tool-icon hue-indigo" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                        <Icon name="user" />
+                                      </span>
+                                      <span className="home-fc-chip">21 学院</span>
+                                    </div>
+                                    <span className="tile-label" style={{ marginTop: 2 }}>导师查询</span>
+                                    <span className="home-fc-bignum">
+                                      <strong>1181</strong>
+                                      <small>位师资</small>
+                                    </span>
+                                    <span className="home-fc-searchbar">
+                                      <Icon name="search" />
+                                      <span>搜姓名 / 方向</span>
+                                    </span>
+                                  </button>
+                                )
+                              }
+
+                              if (mod.key === 'hekehui') {
+                                return (
+                                  <button
+                                    key="hekehui"
+                                    type="button"
+                                    className={`tile home-tool-card${pressingKey === 'hekehui' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    {...lp}
+                                  >
+                                    <div className="home-fc-head">
+                                      <span className="home-tool-icon hue-rose" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                        <Icon name="sparkles" />
+                                      </span>
+                                      <span className="home-fc-chip is-accent">
+                                        {exam ? '考前匹配' : '真题库'}
+                                      </span>
+                                    </div>
+                                    <span className="tile-label" style={{ marginTop: 2 }}>河科汇资料</span>
+                                    <span className="home-fc-highlight">
+                                      {exam ? exam.ex.name : '讲义 · 历年真题'}
+                                    </span>
+                                    <span className="home-tool-card-cta">去查复习资料 ›</span>
+                                  </button>
+                                )
+                              }
+
+                              if (mod.key === 'grades') {
+                                const gradeSummary = props.gradesData?.grades?.length
+                                  ? summarizeGrades(props.gradesData.grades)
+                                  : null
+                                return (
+                                  <button
+                                    key="grades"
+                                    type="button"
+                                    className={`tile home-tool-card${pressingKey === 'grades' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    {...lp}
+                                  >
+                                    <div className="home-fc-head">
+                                      <span className="home-tool-icon hue-indigo" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                        <Icon name="cap" />
+                                      </span>
+                                      <span className="home-fc-chip is-accent">必修×1.2</span>
+                                    </div>
+                                    <span className="tile-label" style={{ marginTop: 2 }}>成绩与绩点</span>
+                                    {gradeSummary ? (
+                                      <>
+                                        <span className="home-fc-bignum">
+                                          <strong>{gradeSummary.haustGpa.toFixed(2)}</strong>
+                                          <small>GPA</small>
+                                        </span>
+                                        <small className="tile-note">
+                                          已获 {gradeSummary.earnedCredits} 学分 · 均分 {gradeSummary.weightedScore.toFixed(1)}
+                                        </small>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="home-fc-highlight">同步历年成绩</span>
+                                        <span className="home-tool-card-cta">自动算 GPA ›</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )
+                              }
+
+                              if (mod.key === 'fitness') {
+                                const latestFit = props.fitnessData?.records?.[0] || null
+                                return (
+                                  <button
+                                    key="fitness"
+                                    type="button"
+                                    className={`tile home-tool-card${pressingKey === 'fitness' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    {...lp}
+                                  >
+                                    <div className="home-fc-head">
+                                      <span className="home-tool-icon hue-rose" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                        <Icon name="heart" />
+                                      </span>
+                                      {latestFit?.level ? (
+                                        <span className="home-fc-chip is-accent">{latestFit.level}</span>
+                                      ) : (
+                                        <span className="home-fc-chip">WebVPN</span>
+                                      )}
+                                    </div>
+                                    <span className="tile-label" style={{ marginTop: 2 }}>体质测试</span>
+                                    {latestFit ? (
+                                      <>
+                                        <span className="home-fc-bignum">
+                                          <strong>{latestFit.totalScore}</strong>
+                                          <small>分</small>
+                                        </span>
+                                        <small className="tile-note">{latestFit.year}</small>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="home-fc-highlight">体测成绩直达</span>
+                                        <span className="home-tool-card-cta">打开体测网 ›</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )
+                              }
+
+                              if (mod.key === 'guide') {
+                                return (
+                                  <button
+                                    key="guide"
+                                    type="button"
+                                    className={`tile home-tool-card${pressingKey === 'guide' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    {...lp}
+                                  >
+                                    <span className="home-tool-icon hue-teal" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                      <Icon name="book" />
+                                    </span>
+                                    <span className="home-fc-title">生存指北</span>
+                                    <div className="home-fc-chips">
+                                      <span className="home-fc-chip">校园网</span>
+                                      <span className="home-fc-chip">选课</span>
+                                      <span className="home-fc-chip">体测</span>
+                                    </div>
+                                    <span className="home-tool-card-cta">翻阅攻略 ›</span>
+                                  </button>
+                                )
+                              }
+
+                              return (
+                                <button
+                                  key={mod.key}
+                                  type="button"
+                                  className={`tile home-tool-card${pressingKey === mod.key ? ' is-pressing' : ''}`}
+                                  onClick={guardTap(mod.onOpen)}
+                                  {...lp}
+                                >
+                                  <span className={`home-tool-icon ${mod.hue}`} style={{ width: 40, height: 40, borderRadius: 13 }}>
+                                    <Icon name={mod.icon} />
                                   </span>
-                                </>
-                              ) : (
-                                <span className="power-state">
-                                  <b>{electricNote || '暂无读数'}</b>
-                                  <small>刷新重试，或点此检查宿舍绑定</small>
-                                </span>
-                              )}
+                                  <span className="tile-label" style={{ marginTop: 10, fontWeight: 700, color: 'var(--ik-ink)' }}>
+                                    {mod.title}
+                                  </span>
+                                  <small className="tile-note" style={{ marginTop: 4 }}>{mod.sub}</small>
+                                  <span className="home-tool-card-cta">{mod.cta}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ) : null}
+
+                        {!hasPowerPinned && pinnedTileKeys.length === 0 ? (
+                          <div className="home-tools-empty-box">
+                            <b>常用大卡片为空</b>
+                            <small>左滑到「工具」页，长按任意彩色图标即可添加到这里。</small>
+                            <button
+                              type="button"
+                              className="home-tools-reset-btn"
+                              onClick={() => switchSheetPage('tools')}
+                            >
+                              去「工具」页添加 ›
                             </button>
                           </div>
-                        </div>
-                      )
-                    })()}
+                        ) : null}
+                      </section>
+                    )
+                  })()}
+                </>
+              )}
+                  </div>
+                </div>
 
-                    <div className="tiles">
-                      <button className={`tile${swrClass('chargers')}`} onClick={props.onOpenChargers}>
-                        <SwrFx loading={props.swrCards?.chargers} ripple={props.ripples?.chargers} />
-                        <span className="tile-icon hue-teal">
-                          <Icon name="bolt" />
-                        </span>
-                        <span className="tile-label">充电桩 · 开元</span>
-                        <span className="tile-value">
-                          {chargers ? (
-                            <>
-                              <strong>{chargers.free}</strong>
-                              <small>/ {chargers.total} 空闲</small>
-                            </>
-                          ) : (
-                            <small>等待读取</small>
-                          )}
-                        </span>
-                        {chargerPct !== null ? (
-                          <span className="bar" aria-hidden="true">
-                            <i style={{ width: `${chargerPct}%` }} />
-                          </span>
-                        ) : null}
-                        {chargers?.localCache ? (
-                          <small className="tile-note">本地缓存</small>
-                        ) : chargers?.stale ? (
-                          <small className="tile-note">服务端缓存</small>
-                        ) : null}
+                {/* 右侧第 2 页：全彩「工具」宫格（独立滚动，与左侧「常用」大卡片互斥，长按可互转） */}
+                <div className="home-sheet-pane" ref={toolsPaneRef}>
+                  <header className="home-sheet-inline-head">
+                    <div className="home-sheet-inline-titles">
+                      <span className="subtitle top-eyebrow">长按图标可添加到「常用」大卡片</span>
+                      <h1>校园工具箱</h1>
+                    </div>
+                    <div className="home-sheet-inline-actions">
+                      <button type="button" className="home-back-map-btn" onClick={closeFullSheet}>
+                        <Icon name="map" />
+                        <span>地图</span>
                       </button>
-                      <button className={`tile${swrClass('card')}`} onClick={props.onOpenCard}>
-                        <SwrFx loading={props.swrCards?.card} ripple={props.ripples?.card} />
-                        <span className="tile-icon hue-apricot">
-                          <Icon name="card" />
-                        </span>
-                        <span className="tile-label">校园卡余额</span>
-                        <span className="tile-value">{card?.balance != null ? <strong>¥{card.balance}</strong> : <small>待同步</small>}</span>
-                        <small className="tile-note">{cardSync ? `同步于 ${cardSync}` : '尚未同步'}</small>
+                      <button
+                        type="button"
+                        className={`iconbtn refresh${props.refreshing ? ' spin' : ''}`}
+                        aria-label={props.refreshing ? '正在刷新' : '刷新数据'}
+                        disabled={props.refreshing}
+                        onClick={props.onRefresh}
+                      >
+                        <Icon name="refresh" />
                       </button>
                     </div>
-
-                    {/* 校园工具箱：4 列极简图标宫格，最多显示 2 行，超出自动折叠进分组「全部工具」中心 */}
+                  </header>
+                  <div className="home home-tools-page">
                     {(() => {
-                      type ToolGroup = 'life' | 'study' | 'resource'
-                      const tools: Array<{
-                        key: string
-                        group: ToolGroup
+                      const allTools: Array<{
+                        key: HomeModuleKey
                         icon: string
                         hue: string
                         title: string
                         sub: string
-                        onClick: () => void
-                      }> = []
-                      if (props.onOpenFood) {
-                        tools.push({
-                          key: 'food',
-                          group: 'life',
-                          icon: 'utensils',
+                        onOpen: () => void
+                      }> = [
+                        {
+                          key: 'focus',
+                          icon: 'clock',
+                          hue: 'hue-indigo',
+                          title: '下节课程',
+                          sub: focus ? focus.sessions[0]?.name || '当前课程' : '实时课程提醒',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenSchedule()
+                          }
+                        },
+                        {
+                          key: 'exam',
+                          icon: 'cap',
+                          hue: 'hue-rose',
+                          title: '考试倒计时',
+                          sub: exam ? exam.ex.name : '近期考试安排',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onExam()
+                          }
+                        },
+                        {
+                          key: 'notices',
+                          icon: 'bell',
+                          hue: 'hue-blue',
+                          title: '校园通知',
+                          sub: props.noticeUnread ? `${props.noticeUnread} 条未读` : '校内通知公告',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenNotices()
+                          }
+                        },
+                        {
+                          key: 'schedule',
+                          icon: 'calendar',
+                          hue: 'hue-teal',
+                          title: '今日课表',
+                          sub: groups.length ? `今日 ${groups.length} 段课` : '完整周课表',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenSchedule()
+                          }
+                        },
+                        {
+                          key: 'power',
+                          icon: 'air',
+                          hue: 'hue-blue',
+                          title: '宿舍电费',
+                          sub: reading ? `空调余 ${fmtNum(reading.remainingKwh)} 度` : '空调电 · 照明电',
+                          onOpen: () => {
+                            haptic('light')
+                            if (hasDormSupport) setPowerModalOpen(true)
+                            else props.onBindRoom()
+                          }
+                        },
+                        {
+                          key: 'chargers',
+                          icon: 'bolt',
+                          hue: 'hue-teal',
+                          title: '充电桩',
+                          sub: chargers ? `空闲 ${chargers.free} 桩` : '实时空闲插口',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenChargers()
+                          }
+                        },
+                        {
+                          key: 'card',
+                          icon: 'card',
                           hue: 'hue-apricot',
+                          title: '校园卡',
+                          sub: card?.balance != null ? `余额 ¥${card.balance}` : '校园卡余额',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenCard()
+                          }
+                        }
+                      ]
+                      if (props.onOpenFood) {
+                        allTools.push({
+                          key: 'food',
+                          icon: 'utensils',
+                          hue: 'hue-amber',
                           title: '今天吃什么',
-                          sub: '食堂窗口 · 洛阳周边抽签',
-                          onClick: () => {
+                          sub: '食堂窗口 · 幸运转盘',
+                          onOpen: () => {
                             haptic('light')
                             props.onOpenFood?.()
                           }
                         })
                       }
                       if (props.onOpenClassrooms) {
-                        tools.push({
+                        allTools.push({
                           key: 'classrooms',
-                          group: 'study',
                           icon: 'grid',
                           hue: 'hue-blue',
                           title: '空闲教室',
                           sub: '连空筛选 · 教学楼导航',
-                          onClick: () => {
+                          onOpen: () => {
                             haptic('light')
                             props.onOpenClassrooms?.(undefined, campusId)
                           }
                         })
                       }
                       if (props.onOpenMentors) {
-                        tools.push({
+                        allTools.push({
                           key: 'mentors',
-                          group: 'study',
                           icon: 'user',
                           hue: 'hue-indigo',
                           title: '导师查询',
                           sub: '21 学院 · 1181 位师资',
-                          onClick: () => {
+                          onOpen: () => {
                             haptic('light')
                             props.onOpenMentors?.()
                           }
                         })
                       }
                       if (props.onOpenHekehui) {
-                        tools.push({
+                        allTools.push({
                           key: 'hekehui',
-                          group: 'resource',
                           icon: 'sparkles',
-                          hue: 'hue-indigo',
+                          hue: 'hue-rose',
                           title: '河科汇',
-                          sub: '讲义资料 · 考前匹配',
-                          onClick: () => {
+                          sub: '讲义真题 · 考前匹配',
+                          onOpen: () => {
                             haptic('light')
                             props.onOpenHekehui?.()
                           }
                         })
                       }
                       if (props.onOpenGuide) {
-                        tools.push({
+                        allTools.push({
                           key: 'guide',
-                          group: 'resource',
                           icon: 'book',
                           hue: 'hue-teal',
                           title: '生存指北',
-                          sub: '校园网 · 选课 · 体测攻略',
-                          onClick: () => {
+                          sub: '校园网 · 选课 · 体测',
+                          onOpen: () => {
                             haptic('light')
                             props.onOpenGuide?.()
                           }
                         })
                       }
-                      if (!tools.length) return null
-                      const overflow = tools.length > 8
-                      const visibleTools = overflow ? tools.slice(0, 7) : tools
-                      const groupMeta: Array<{ id: ToolGroup; label: string }> = [
-                        { id: 'life', label: '校园生活' },
-                        { id: 'study', label: '学业教务' },
-                        { id: 'resource', label: '资料指南' }
-                      ]
+                      if (props.onOpenGrades) {
+                        allTools.push({
+                          key: 'grades',
+                          icon: 'cap',
+                          hue: 'hue-indigo',
+                          title: '成绩绩点',
+                          sub: '教务成绩 · 自动算 GPA',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenGrades?.()
+                          }
+                        })
+                      }
+                      if (props.onOpenFitness) {
+                        allTools.push({
+                          key: 'fitness',
+                          icon: 'heart',
+                          hue: 'hue-rose',
+                          title: '体质测试',
+                          sub: 'WebVPN 直连查体测',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenFitness?.()
+                          }
+                        })
+                      }
+
+                      const pinnedSet = new Set(pinnedCards)
+                      const unpinnedTools = allTools.filter((t) => !pinnedSet.has(t.key))
+                      const isDefaultLayout =
+                        pinnedCards.length === DEFAULT_PINNED_CARDS.length &&
+                        DEFAULT_PINNED_CARDS.every((k, idx) => pinnedCards[idx] === k)
+
                       return (
-                        <div className="home-toolbox">
-                          <div className="ik-section-row">
-                            <span className="ik-section-label">常用工具</span>
-                            <button
-                              type="button"
-                              className="home-toolbox-more"
-                              onClick={() => {
-                                haptic('light')
-                                setAllToolsOpen(true)
-                              }}
-                            >
-                              全部 {tools.length} 项 ›
-                            </button>
-                          </div>
-                          <div className="home-toolbox-grid">
-                            {visibleTools.map((t) => (
-                              <button
-                                key={t.key}
-                                type="button"
-                                className="home-tool-app"
-                                onClick={t.onClick}
-                              >
-                                <span className={`home-tool-icon ${t.hue}`}>
-                                  <Icon name={t.icon} />
-                                </span>
-                                <span className="home-tool-name">{t.title}</span>
-                              </button>
-                            ))}
-                            {overflow ? (
+                        <>
+                          <div className="home-tools-tip">
+                            <span>
+                              <b>校园工具箱</b> · 长按图标可添加到「常用」大卡片
+                            </span>
+                            {!isDefaultLayout ? (
                               <button
                                 type="button"
-                                className="home-tool-app"
+                                className="home-tools-reset-btn"
                                 onClick={() => {
                                   haptic('light')
-                                  setAllToolsOpen(true)
+                                  updatePinnedCards(() => [...DEFAULT_PINNED_CARDS])
+                                  props.onToast?.('已恢复默认首页卡片布局')
                                 }}
                               >
-                                <span className="home-tool-icon hue-slate">
-                                  <Icon name="moreGrid" />
-                                </span>
-                                <span className="home-tool-name">全部工具</span>
+                                恢复默认
                               </button>
                             ) : null}
                           </div>
 
-                          {allToolsOpen ? (
-                            <Modal title="校园工具中心" onClose={() => setAllToolsOpen(false)}>
-                              <div className="home-tool-center">
-                                {groupMeta.map((grp) => {
-                                  const grpItems = tools.filter((x) => x.group === grp.id)
-                                  if (!grpItems.length) return null
-                                  return (
-                                    <div key={grp.id} className="home-tool-center-group">
-                                      <div className="home-tool-center-label">{grp.label}</div>
-                                      <div className="home-tool-center-list">
-                                        {grpItems.map((t) => (
-                                          <button
-                                            key={t.key}
-                                            type="button"
-                                            className="home-tool-center-row"
-                                            onClick={() => {
-                                              setAllToolsOpen(false)
-                                              t.onClick()
-                                            }}
-                                          >
-                                            <span className={`home-tool-icon ${t.hue}`}>
-                                              <Icon name={t.icon} />
-                                            </span>
-                                            <span className="home-tool-copy">
-                                              <b>{t.title}</b>
-                                              <small>{t.sub}</small>
-                                            </span>
-                                            <span className="home-tool-chevron">›</span>
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )
-                                })}
-                              </div>
-                            </Modal>
-                          ) : null}
-                        </div>
+                          {unpinnedTools.length > 0 ? (
+                            <div className="home-toolbox-grid">
+                              {unpinnedTools.map((t) => {
+                                const lp = makeLongPressProps(t.key)
+                                return (
+                                  <button
+                                    key={t.key}
+                                    type="button"
+                                    className={`home-tool-app${pressingKey === t.key ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(t.onOpen)}
+                                    {...lp}
+                                  >
+                                    <span className={`home-tool-icon ${t.hue}`}>
+                                      <Icon name={t.icon} />
+                                    </span>
+                                    <span className="home-tool-name">{t.title}</span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          ) : (
+                            <div className="home-tools-empty-box">
+                              <b>全部工具都已加入「常用」大卡片</b>
+                              <small>右滑回到「常用」页，长按任意大卡片可随时移回这里。</small>
+                              <button
+                                type="button"
+                                className="home-tools-reset-btn"
+                                onClick={() => {
+                                  haptic('light')
+                                  updatePinnedCards(() => [...DEFAULT_PINNED_CARDS])
+                                  props.onToast?.('已恢复默认首页卡片布局')
+                                }}
+                              >
+                                恢复默认布局
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )
                     })()}
-                  </section>
-                </>
-              )}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
+
+      {/* 长按大卡片 / 工具小图标互转弹窗 */}
+      {pinMenuKey ? (() => {
+        const metaMap: Record<HomeModuleKey, { icon: string; hue: string; title: string; sub: string; onOpen: () => void }> = {
+          focus: {
+            icon: 'clock',
+            hue: 'hue-indigo',
+            title: '当前 / 下节课程',
+            sub: '实时展示正在上或下一节课程倒计时',
+            onOpen: props.onOpenSchedule
+          },
+          exam: {
+            icon: 'cap',
+            hue: 'hue-rose',
+            title: '考试倒计时',
+            sub: '最近一场考试的倒计时与考场信息',
+            onOpen: props.onExam
+          },
+          notices: {
+            icon: 'bell',
+            hue: 'hue-blue',
+            title: '校园通知',
+            sub: '未读校园公告与学院通知汇总',
+            onOpen: props.onOpenNotices
+          },
+          schedule: {
+            icon: 'calendar',
+            hue: 'hue-teal',
+            title: '今日课表',
+            sub: '当天全部排课时间轴一览',
+            onOpen: props.onOpenSchedule
+          },
+          power: {
+            icon: 'air',
+            hue: 'hue-blue',
+            title: '宿舍电费',
+            sub: '空调电与照明电双表实时余额',
+            onOpen: () => {
+              if (hasDormSupport) setPowerModalOpen(true)
+              else props.onBindRoom()
+            }
+          },
+          chargers: {
+            icon: 'bolt',
+            hue: 'hue-teal',
+            title: '充电桩',
+            sub: '全校充电桩实时空闲与导航',
+            onOpen: props.onOpenChargers
+          },
+          card: {
+            icon: 'card',
+            hue: 'hue-apricot',
+            title: '校园卡余额',
+            sub: '余额查询与最近同步时间',
+            onOpen: props.onOpenCard
+          },
+          food: {
+            icon: 'utensils',
+            hue: 'hue-amber',
+            title: '今天吃什么',
+            sub: '食堂窗口与洛阳周边美食转盘',
+            onOpen: () => props.onOpenFood?.()
+          },
+          classrooms: {
+            icon: 'grid',
+            hue: 'hue-blue',
+            title: '空闲教室',
+            sub: '按节次筛选连空教室与教学楼导航',
+            onOpen: () => props.onOpenClassrooms?.(undefined, campusId)
+          },
+          mentors: {
+            icon: 'user',
+            hue: 'hue-indigo',
+            title: '导师查询',
+            sub: '21 学院 · 1181 位师资检索',
+            onOpen: () => props.onOpenMentors?.()
+          },
+          hekehui: {
+            icon: 'sparkles',
+            hue: 'hue-rose',
+            title: '河科汇',
+            sub: '历年真题讲义与考前智能匹配',
+            onOpen: () => props.onOpenHekehui?.()
+          },
+          guide: {
+            icon: 'book',
+            hue: 'hue-teal',
+            title: '生存指北',
+            sub: '校园网、选课与体测实用攻略',
+            onOpen: () => props.onOpenGuide?.()
+          },
+          grades: {
+            icon: 'cap',
+            hue: 'hue-indigo',
+            title: '成绩与绩点',
+            sub: '纯端侧直连教务查询历年成绩并自动计算 5.0/4.0 GPA',
+            onOpen: () => props.onOpenGrades?.()
+          },
+          fitness: {
+            icon: 'heart',
+            hue: 'hue-rose',
+            title: '体质测试',
+            sub: '通过学校 WebVPN 直连查询河科大体测成绩与单项指标',
+            onOpen: () => props.onOpenFitness?.()
+          }
+        }
+        const meta = metaMap[pinMenuKey]
+        const isPinned = pinnedCards.includes(pinMenuKey)
+        return (
+          <Modal title={isPinned ? '管理常用大卡片' : '添加到常用大卡片'} onClose={() => setPinMenuKey(null)}>
+            <div className="home-pin-sheet">
+              <div className="home-pin-head">
+                <span className={`home-tool-icon ${meta.hue}`}>
+                  <Icon name={meta.icon} />
+                </span>
+                <div className="home-pin-head-copy">
+                  <b>{meta.title}</b>
+                  <small>{meta.sub}</small>
+                </div>
+              </div>
+              <div className="sheet-actions">
+                <button
+                  type="button"
+                  className="sheet-btn sheet-btn-cancel"
+                  onClick={() => {
+                    setPinMenuKey(null)
+                    meta.onOpen()
+                  }}
+                >
+                  立即打开
+                </button>
+                <button
+                  type="button"
+                  className="sheet-btn sheet-btn-primary"
+                  onClick={() => {
+                    haptic('medium')
+                    if (isPinned) {
+                      updatePinnedCards((prev) => prev.filter((k) => k !== pinMenuKey))
+                      props.onToast?.(`已将「${meta.title}」移至右侧「工具」页`)
+                    } else {
+                      updatePinnedCards((prev) => (prev.includes(pinMenuKey) ? prev : [...prev, pinMenuKey]))
+                      props.onToast?.(`已将「${meta.title}」添加到「常用」大卡片`)
+                    }
+                    setPinMenuKey(null)
+                  }}
+                >
+                  {isPinned ? '移到工具（变小图标）' : '添加到常用（变大卡片）'}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        )
+      })() : null}
+      {/* 宿舍电费双表弹窗（当宿舍电费在工具页以小图标展示时，可同时查看/切换空调电与照明电） */}
+      {powerModalOpen ? (
+        <Modal title="宿舍电费 · 空调电与照明电" onClose={() => setPowerModalOpen(false)}>
+          <div className="sheet-form">
+            <section className="sheet-section">
+              <div className="sheet-section-head">
+                <span className="sheet-section-title">空调专用电表</span>
+                <span className="sheet-section-badge">
+                  {room ? `${room.buildName ? room.buildName + ' ' : ''}${room.roomName}` : '未绑定'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--ik-ink)' }}>
+                  {reading ? `${fmtNum(reading.remainingKwh)} ${reading.quantityUnit || '度'}` : '暂无读数'}
+                </div>
+                <button
+                  type="button"
+                  className="sheet-btn sheet-btn-cancel"
+                  style={{ height: 34, padding: '0 14px', fontSize: 12.5 }}
+                  onClick={() => {
+                    setPowerModalOpen(false)
+                    selectPowerTab('aircon')
+                    props.onBindRoom()
+                  }}
+                >
+                  {room ? '更换宿舍' : '去绑定'}
+                </button>
+              </div>
+              {electricNote ? <small className="muted">{electricNote}</small> : null}
+            </section>
+
+            {hasDormSupport ? (
+              <section className="sheet-section">
+                <div className="sheet-section-head">
+                  <span className="sheet-section-title">照明 / 插座电表</span>
+                  <span className="sheet-section-badge">
+                    {dormRoom
+                      ? (dormRoom.displayName || `${dormRoom.areaName} ${dormRoom.buildName} ${dormRoom.roomName}`)
+                      : '未绑定'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+                  <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--ik-ink)' }}>
+                    {dormReading ? `${fmtNum(dormReading.remainingKwh)} ${dormReading.quantityUnit || '度'}` : '暂无读数'}
+                  </div>
+                  <button
+                    type="button"
+                    className="sheet-btn sheet-btn-cancel"
+                    style={{ height: 34, padding: '0 14px', fontSize: 12.5 }}
+                    onClick={() => {
+                      setPowerModalOpen(false)
+                      selectPowerTab('dorm')
+                      props.onBindDormRoom?.()
+                    }}
+                  >
+                    {dormRoom ? '更换宿舍' : '去绑定'}
+                  </button>
+                </div>
+                {dormNote ? <small className="muted">{dormNote}</small> : null}
+              </section>
+            ) : null}
+
+            <div className="sheet-actions">
+              <button type="button" className="sheet-btn sheet-btn-cancel" onClick={() => setPowerModalOpen(false)}>
+                关闭
+              </button>
+              {!pinnedCards.includes('power') ? (
+                <button
+                  type="button"
+                  className="sheet-btn sheet-btn-primary"
+                  onClick={() => {
+                    haptic('medium')
+                    updatePinnedCards((prev) => ['power', ...prev.filter((k) => k !== 'power')])
+                    setPowerModalOpen(false)
+                    switchSheetPage('common')
+                    props.onToast?.('已将「宿舍电费」放回常用大卡片')
+                  }}
+                >
+                  放回常用大卡片
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
       <FastCodeModal
         open={fastCodeOpen}
         onClose={() => setFastCodeOpen(false)}

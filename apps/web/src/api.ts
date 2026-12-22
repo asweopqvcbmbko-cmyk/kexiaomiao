@@ -17,7 +17,9 @@ import type {
   ClassroomQueryResult,
   CourseTable,
   Exam,
+  FitnessResult,
   GalleryResult,
+  GradesResult,
   NoticeBody,
   NoticeItem,
   SchoolLogin,
@@ -108,6 +110,17 @@ export const data = {
   login: (schoolLogin?: SchoolLogin) => guard<SessionStatus | null>(() => haust()?.login?.(schoolLogin) ?? Promise.resolve(null), null),
   courses: () => guard<CourseTable | null>(haust()?.refreshCourses, null),
   exams: () => guard<{ fetchedAt: string; exams: Exam[] } | null>(haust()?.refreshExams, null),
+  grades: () => guard<GradesResult | null>(haust()?.refreshGrades, null),
+  syncFitness: () =>
+    guard<{ ok: boolean; needPortal: boolean; data: FitnessResult | null }>(
+      () => haust()?.syncFitness?.() ?? Promise.resolve({ ok: false, needPortal: true, data: null }),
+      { ok: false, needPortal: true, data: null }
+    ),
+  openFitnessPortal: (url?: string, title?: string) =>
+    guard<{ ok: boolean; data: FitnessResult | null }>(
+      () => haust()?.openFitnessPortal?.(url, title) ?? Promise.resolve({ ok: false, data: null }),
+      { ok: false, data: null }
+    ),
   notices: () => guard<{ fetchedAt: string; items: NoticeItem[]; stale?: boolean } | null>(haust()?.refreshNotices, null),
   chargers: async (opts?: { poll?: boolean }): Promise<ChargerData | null> => haust()?.refreshChargers?.(opts) ?? null,
   tasks: async (_force = false): Promise<TaskData | null> => null,
