@@ -47,11 +47,12 @@ struct Upstream041Tests {
     @Test func offlineFoodCatalogAndCommunityMatching() throws {
         #expect(CampusFood.bundled.count >= 120)
         #expect(CampusFood.merged(remote: CampusFood.bundled).count == CampusFood.bundled.count)
-        let data = Data(#"{"resources":[{"id":"one","title":"历年期末题","course":"数学 A","aliases":["高等数学"],"sourceType":"ugc","examRelevant":true,"r2Url":"https://files.luoyangcampus.cn/uploads/ugc/example.pdf"},{"id":"bad","title":"假地址","course":"高等数学","sourceType":"ugc","r2Url":"https://example.org/uploads/ugc/a.pdf"}]}"#.utf8)
+        let data = Data(#"{"resources":[{"id":"one","title":"历年期末题","course":"数学 A","aliases":["高等数学"],"sourceType":"ugc","examRelevant":true,"contributor":"校园同学","r2Url":"https://files.luoyangcampus.cn/uploads/ugc/example.pdf"},{"id":"bad","title":"假地址","course":"高等数学","sourceType":"ugc","r2Url":"https://example.org/uploads/ugc/a.pdf"}]}"#.utf8)
         let contributions = try JSONDecoder().decode(HekehuiCatalog.CommunityCatalog.self, from: data)
         let official = HekehuiCatalog.fallbackCatalog()
         let merged = HekehuiCatalog.merging(contributions, into: official)
         #expect(merged.resources.count == official.resources.count + 1)
+        #expect(merged.resources.first?.contributor?.name == "校园同学")
         #expect(HekehuiCatalog.matchingResources("高等数学", in: Array(merged.resources.prefix(1))).map(\.id) == ["one"])
     }
 }
