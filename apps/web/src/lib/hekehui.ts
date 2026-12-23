@@ -44,7 +44,7 @@ export interface AnnouncementItem {
   sourceUrl?: string
 }
 
-export type ResourceFileType = 'pdf' | 'docx' | 'pptx' | 'zip'
+export type ResourceFileType = 'pdf' | 'docx' | 'pptx' | 'zip' | 'image'
 export type ResourceSourceType = 'official' | 'ugc' | 'curated'
 
 export const RESOURCE_MATERIAL_TYPES = [
@@ -52,6 +52,7 @@ export const RESOURCE_MATERIAL_TYPES = [
   '课程笔记',
   '重点整理',
   '历年真题',
+  '刷题码',
   '习题解答',
   '课程课件'
 ] as const
@@ -59,8 +60,18 @@ export const RESOURCE_MATERIAL_TYPES = [
 export type ResourceMaterialType = (typeof RESOURCE_MATERIAL_TYPES)[number]
 
 export const UGC_ALLOWED_EXTENSIONS = ['pdf', 'docx', 'pptx', 'zip'] as const
+export const UGC_ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'] as const
 export const UGC_MAX_FILE_BYTES = 25 * 1024 * 1024 // 25 MB
+export const UGC_MAX_IMAGE_BYTES = 10 * 1024 * 1024 // 10 MB
+export const UGC_MAX_BATCH_FILES = 10
+export const UGC_MAX_IMAGES = 9
 export const UGC_REPO_ISSUE_BASE = 'https://github.com/yanm50408-ctrl/haust-campus-hub/issues/new'
+
+export interface ResourceImageItem {
+  url: string
+  caption?: string
+  sizeBytes?: number
+}
 
 export interface ResourceItem {
   id: string
@@ -76,9 +87,11 @@ export interface ResourceItem {
   year: string
   summary: string
   r2Url: string
+  images?: ResourceImageItem[]
   contributor?: string
   sourceType?: ResourceSourceType
   publishedAt: string
+  updatedAt?: string
 }
 
 export interface UgcSubmissionPayload {
@@ -97,6 +110,7 @@ export interface UgcSubmissionPayload {
   trustCode?: string
   sampleText?: string
   pendingObjectKey?: string
+  existingImages?: ResourceImageItem[]
   fileName?: string
   fileSizeBytes?: number
   fileType?: ResourceFileType
@@ -104,19 +118,39 @@ export interface UgcSubmissionPayload {
 
 export interface LocalUgcSubmissionRecord extends UgcSubmissionPayload {
   id: string
+  editToken?: string
+  images?: ResourceImageItem[]
   channel: 'worker' | 'github-issue' | 'clipboard'
   status: 'pending' | 'published'
   reviewMode?: 'trust-code' | 'ai-auto' | 'manual-queue' | 'request'
   submittedAt: string
+  updatedAt?: string
 }
 
 export interface WorkerUgcSubmitResult {
   status: 'published' | 'pending'
   reviewMode?: 'trust-code' | 'ai-auto' | 'manual-queue' | 'request'
   submissionId: string
+  editToken?: string
   reason?: string
   pendingObjectKey?: string
   resource?: ResourceItem
+}
+
+export interface WorkerUgcEditPayload {
+  resourceId: string
+  editToken: string
+  trustCode?: string
+  course?: string
+  courseCode?: string
+  discipline?: StudyDiscipline
+  termYear?: string
+  materialType?: string
+  title?: string
+  summary?: string
+  contributor?: string
+  aliases?: string[]
+  removeImageUrls?: string[]
 }
 
 export interface ContributorStat {
@@ -182,6 +216,7 @@ const FAVORITES_KEY = 'hekehui:favorites:v1'
 const GPA_COURSES_KEY = 'hekehui:gpa:courses:v1'
 const UGC_SUBMISSIONS_KEY = 'hekehui:ugc:submissions:v1'
 const UGC_TRUST_CODE_KEY = 'hekehui:ugc:trustCode:v1'
+const UGC_CONTRIBUTOR_KEY = 'hekehui:ugc:contributor:v1'
 const CATALOG_SYNC_COOLDOWN_MS = 5 * 60 * 1000
 
 export const FALLBACK_CATALOG = fallbackCatalogRaw as unknown as CampusCatalog
@@ -647,13 +682,69 @@ export function readUgcSubmissions(): LocalUgcSubmissionRecord[] {
 
 export function appendUgcSubmission(record: LocalUgcSubmissionRecord): LocalUgcSubmissionRecord[] {
   const prev = readUgcSubmissions()
-  const next = [record, ...prev.filter((r) => r.id !== record.id)].slice(0, 30)
+  const next = [record, ...prev.filter((r) => r.id !== record.id)].slice(0, 50)
   try {
     localStorage.setItem(UGC_SUBMISSIONS_KEY, JSON.stringify(next))
   } catch {
     // ignore quota
   }
   return next
+}
+
+export function updateUgcSubmissionRecord(
+  id: string,
+  patch: Partial<LocalUgcSubmissionRecord>
+): LocalUgcSubmissionRecord[] {
+  const prev = readUgcSubmissions()
+  const next = prev.map((r) => (r.id === id ? { ...r, ...patch } : r))
+  try {
+    localStorage.setItem(UGC_SUBMISSIONS_KEY, JSON.stringify(next))
+  } catch {
+    // ignore quota
+  }
+  return next
+}
+
+export function findEditableSubmissionRecord(resourceId: string): LocalUgcSubmissionRecord | null {
+  return readUgcSubmissions().find((r) => r.id === resourceId && Boolean(r.editToken)) || null
+}
+
+export function readSavedContributor(): string {
+  try {
+    return localStorage.getItem(UGC_CONTRIBUTOR_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function writeSavedContributor(name: string): void {
+  try {
+    const clean = name.trim().slice(0, 32)
+    if (clean && clean !== '热心同学') localStorage.setItem(UGC_CONTRIBUTOR_KEY, clean)
+    else if (!clean) localStorage.removeItem(UGC_CONTRIBUTOR_KEY)
+  } catch {
+    // ignore
+  }
+}
+
+export function validateUgcImageFile(file: { name: string; size: number }): {
+  ok: true
+  ext: 'png' | 'jpg' | 'jpeg' | 'webp'
+} | {
+  ok: false
+  reason: string
+} {
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  if (!UGC_ALLOWED_IMAGE_EXTENSIONS.includes(ext as 'png' | 'jpg' | 'jpeg' | 'webp')) {
+    return { ok: false, reason: `图片仅支持 ${UGC_ALLOWED_IMAGE_EXTENSIONS.map((x) => x.toUpperCase()).join(' / ')} 格式` }
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, reason: '图片内容为空，请重新选择' }
+  }
+  if (file.size > UGC_MAX_IMAGE_BYTES) {
+    return { ok: false, reason: `单张图片不能超过 ${Math.round(UGC_MAX_IMAGE_BYTES / 1024 / 1024)} MB` }
+  }
+  return { ok: true, ext: ext as 'png' | 'jpg' | 'jpeg' | 'webp' }
 }
 
 export function validateUgcFile(file: { name: string; size: number }): {
@@ -664,7 +755,7 @@ export function validateUgcFile(file: { name: string; size: number }): {
   reason: string
 } {
   const ext = (file.name.split('.').pop() || '').toLowerCase()
-  if (!UGC_ALLOWED_EXTENSIONS.includes(ext as ResourceFileType)) {
+  if (!UGC_ALLOWED_EXTENSIONS.includes(ext as (typeof UGC_ALLOWED_EXTENSIONS)[number])) {
     return { ok: false, reason: `仅支持 ${UGC_ALLOWED_EXTENSIONS.map((x) => x.toUpperCase()).join(' / ')} 格式文件` }
   }
   if (!Number.isFinite(file.size) || file.size <= 0) {
@@ -824,9 +915,60 @@ async function fetchWithTimeout(input: string, init: RequestInit, timeoutMs: num
   }
 }
 
+async function presignAndUploadPendingFile(
+  baseUrl: string,
+  file: File,
+  trustCode?: string
+): Promise<{ objectKey: string; submitToken?: string }> {
+  const presignRes = await fetchWithTimeout(
+    `${baseUrl}/api/ugc/presign`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        contentType: file.type || 'application/octet-stream',
+        trustCode: trustCode || undefined
+      })
+    },
+    15000,
+    '申请上传凭证超时，请检查网络后重试或改用复制发群审核'
+  )
+  const presignJson = (await presignRes.json().catch(() => ({}))) as {
+    uploadUrl?: string
+    objectKey?: string
+    submitToken?: string
+    error?: string
+  }
+  if (!presignRes.ok || !presignJson.uploadUrl || !presignJson.objectKey) {
+    throw new Error(presignJson.error || `申请隔离区上传凭证失败（HTTP ${presignRes.status}）`)
+  }
+  if (!presignJson.objectKey.startsWith('pending/')) {
+    throw new Error('安全校验失败：目标路径必须位于 pending/ 隔离区')
+  }
+
+  const putRes = await fetchWithTimeout(
+    presignJson.uploadUrl,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file
+    },
+    60000,
+    '文件上传超时，请稍后重试或改填网盘分享链接'
+  )
+  if (!putRes.ok) {
+    const errBody = (await putRes.json().catch(() => ({}))) as { error?: string }
+    throw new Error(errBody.error || `文件上传至隔离区失败（HTTP ${putRes.status}）`)
+  }
+  return { objectKey: presignJson.objectKey, submitToken: presignJson.submitToken }
+}
+
 export async function submitUgcViaWorker(
   payload: UgcSubmissionPayload,
-  file?: File | null
+  file?: File | null,
+  imageFiles?: File[]
 ): Promise<WorkerUgcSubmitResult> {
   const baseUrl = getConfiguredUgcWorkerUrl()
   if (!baseUrl) {
@@ -834,6 +976,7 @@ export async function submitUgcViaWorker(
   }
 
   let pendingObjectKey: string | undefined
+  let submitToken: string | undefined
   let fileType = payload.fileType
   let fileSizeBytes = payload.fileSizeBytes
   let fileName = payload.fileName
@@ -850,48 +993,24 @@ export async function submitUgcViaWorker(
       sampleText = await extractSampleTextForAiReview(file)
     }
 
-    const presignRes = await fetchWithTimeout(
-      `${baseUrl}/api/ugc/presign`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileName: file.name,
-          fileSizeBytes: file.size,
-          contentType: file.type || 'application/octet-stream',
-          trustCode: payload.trustCode || undefined
-        })
-      },
-      15000,
-      '申请上传凭证超时，请检查网络后重试或改用复制发群审核'
-    )
-    const presignJson = (await presignRes.json().catch(() => ({}))) as {
-      uploadUrl?: string
-      objectKey?: string
-      error?: string
-    }
-    if (!presignRes.ok || !presignJson.uploadUrl || !presignJson.objectKey) {
-      throw new Error(presignJson.error || `申请隔离区上传凭证失败（HTTP ${presignRes.status}）`)
-    }
-    if (!presignJson.objectKey.startsWith('pending/')) {
-      throw new Error('安全校验失败：目标路径必须位于 pending/ 隔离区')
-    }
+    const uploaded = await presignAndUploadPendingFile(baseUrl, file, payload.trustCode)
+    pendingObjectKey = uploaded.objectKey
+    submitToken = uploaded.submitToken
+  }
 
-    const putRes = await fetchWithTimeout(
-      presignJson.uploadUrl,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type || 'application/octet-stream' },
-        body: file
-      },
-      60000,
-      '文件上传超时，请稍后重试或改填网盘分享链接'
-    )
-    if (!putRes.ok) {
-      const errBody = (await putRes.json().catch(() => ({}))) as { error?: string }
-      throw new Error(errBody.error || `文件上传至隔离区失败（HTTP ${putRes.status}）`)
+  const pendingImages: Array<{ objectKey: string; submitToken?: string }> = []
+  if (imageFiles && imageFiles.length > 0) {
+    for (const img of imageFiles.slice(0, UGC_MAX_IMAGES)) {
+      const check = validateUgcImageFile(img)
+      if (!check.ok) throw new Error(check.reason)
+      const uploadedImg = await presignAndUploadPendingFile(baseUrl, img, payload.trustCode)
+      pendingImages.push(uploadedImg)
     }
-    pendingObjectKey = presignJson.objectKey
+    if (!file) {
+      fileType = 'image'
+      fileName = imageFiles[0].name
+      fileSizeBytes = imageFiles.reduce((acc, f) => acc + f.size, 0)
+    }
   }
 
   const submitRes = await fetchWithTimeout(
@@ -902,19 +1021,22 @@ export async function submitUgcViaWorker(
       body: JSON.stringify({
         ...payload,
         pendingObjectKey,
+        submitToken,
+        pendingImages: pendingImages.length ? pendingImages : undefined,
         fileName,
         fileType,
         fileSizeBytes,
         sampleText
       })
     },
-    45000,
+    60000,
     '投稿审核请求超时，请稍后重试或改用复制发群审核'
   )
   const submitJson = (await submitRes.json().catch(() => ({}))) as {
     status?: 'published' | 'pending' | 'rejected'
     reviewMode?: WorkerUgcSubmitResult['reviewMode']
     submissionId?: string
+    editToken?: string
     reason?: string
     resource?: ResourceItem
     error?: string
@@ -926,10 +1048,54 @@ export async function submitUgcViaWorker(
     status: submitJson.status === 'published' ? 'published' : 'pending',
     reviewMode: submitJson.reviewMode,
     submissionId: submitJson.submissionId,
+    editToken: submitJson.editToken,
     reason: submitJson.reason,
     pendingObjectKey,
     resource: submitJson.resource
   }
+}
+
+export async function editUgcViaWorker(
+  payload: WorkerUgcEditPayload,
+  addImageFiles?: File[]
+): Promise<ResourceItem> {
+  const baseUrl = getConfiguredUgcWorkerUrl()
+  if (!baseUrl) {
+    throw new Error('未配置直传 Worker，暂无法在线编辑')
+  }
+
+  const addImages: Array<{ objectKey: string; submitToken?: string }> = []
+  if (addImageFiles && addImageFiles.length > 0) {
+    for (const img of addImageFiles.slice(0, UGC_MAX_IMAGES)) {
+      const check = validateUgcImageFile(img)
+      if (!check.ok) throw new Error(check.reason)
+      const uploaded = await presignAndUploadPendingFile(baseUrl, img, payload.trustCode)
+      addImages.push(uploaded)
+    }
+  }
+
+  const res = await fetchWithTimeout(
+    `${baseUrl}/api/ugc/edit`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        addImages: addImages.length ? addImages : undefined
+      })
+    },
+    45000,
+    '保存修改超时，请稍后重试'
+  )
+  const json = (await res.json().catch(() => ({}))) as {
+    ok?: boolean
+    resource?: ResourceItem
+    error?: string
+  }
+  if (!res.ok || !json.resource) {
+    throw new Error(json.error || `保存修改失败（HTTP ${res.status}）`)
+  }
+  return json.resource
 }
 
 export async function reportUgcResource(
