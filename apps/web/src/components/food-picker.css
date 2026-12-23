@@ -119,6 +119,17 @@
 
 /* ===== 幸运美食转盘舞台 ===== */
 .food-wheel-stage {
+  --food-slice-0: #fef3c7;
+  --food-slice-1: #fce7f3;
+  --food-slice-2: #e0e7ff;
+  --food-slice-3: #dcfce7;
+  --food-slice-4: #ffedd5;
+  --food-slice-5: #e0f2fe;
+  --food-slice-6: #f3e8ff;
+  --food-slice-7: #fee2e2;
+  --food-wheel-divider: rgba(255, 255, 255, 0.92);
+  --food-wheel-ink: #334155;
+  --food-wheel-bg: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -132,6 +143,17 @@
   overflow: hidden;
 }
 [data-theme='dark'] .food-wheel-stage {
+  --food-slice-0: #3b3322;
+  --food-slice-1: #3a2632;
+  --food-slice-2: #272b45;
+  --food-slice-3: #20342a;
+  --food-slice-4: #3b2d21;
+  --food-slice-5: #20313d;
+  --food-slice-6: #30263e;
+  --food-slice-7: #3b2629;
+  --food-wheel-divider: rgba(255, 255, 255, 0.14);
+  --food-wheel-ink: #e5e7eb;
+  --food-wheel-bg: #1c1b22;
   box-shadow: 0 16px 38px rgba(0, 0, 0, 0.35);
 }
 
@@ -174,7 +196,9 @@
   z-index: 6;
   width: 30px;
   height: 36px;
-  filter: drop-shadow(0 4px 8px rgba(85, 72, 217, 0.36));
+  stroke: none;
+  stroke-width: 0;
+  filter: drop-shadow(0 3px 7px rgba(85, 72, 217, 0.26));
   transition: transform 0.1s ease;
 }
 .food-wheel-pointer.is-tick {
@@ -188,14 +212,14 @@
   height: 100%;
   border-radius: 50%;
   padding: 12px;
-  background: linear-gradient(145deg, #6366f1 0%, #8b5cf6 52%, #ec4899 100%);
+  background: linear-gradient(145deg, #6b67d8 0%, #8b7ee2 55%, #c084b8 100%);
   box-shadow:
-    0 14px 30px rgba(85, 72, 217, 0.24),
-    inset 0 2px 4px rgba(255, 255, 255, 0.45);
+    0 12px 26px rgba(85, 72, 217, 0.18),
+    inset 0 2px 4px rgba(255, 255, 255, 0.4);
 }
 [data-theme='dark'] .food-wheel-rim {
-  background: linear-gradient(145deg, #4338ca 0%, #6d28d9 52%, #be185d 100%);
-  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55);
+  background: linear-gradient(145deg, #3c388c 0%, #56489c 55%, #7c4476 100%);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
 }
 
 .food-wheel-lights {
@@ -208,10 +232,10 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #fef08a;
-  box-shadow: 0 0 6px rgba(254, 240, 138, 0.9);
+  background: #fef9c3;
+  box-shadow: 0 0 5px rgba(254, 249, 195, 0.75);
   transform: translate(-50%, -50%);
-  opacity: 0.72;
+  opacity: 0.78;
 }
 .food-wheel-rim.is-spinning .food-wheel-bulb:nth-child(odd) {
   animation: foodBulbBlink 0.36s infinite alternate;
@@ -229,8 +253,8 @@
   height: 100%;
   border-radius: 50%;
   overflow: hidden;
-  background: #fff;
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.8);
+  background: var(--food-wheel-bg);
+  box-shadow: inset 0 0 0 2px var(--food-wheel-divider);
   will-change: transform;
 }
 
@@ -238,6 +262,24 @@
   width: 100%;
   height: 100%;
   display: block;
+  stroke: none;
+  stroke-width: 0;
+}
+.food-wheel-slice {
+  stroke: var(--food-wheel-divider);
+  stroke-width: 1.6;
+}
+.food-wheel-label {
+  fill: var(--food-wheel-ink);
+  stroke: none;
+  stroke-width: 0;
+  font-weight: 600;
+  font-family: inherit;
+  letter-spacing: 0.02em;
+}
+.food-wheel-emoji {
+  stroke: none;
+  stroke-width: 0;
 }
 
 /* 中心「开吃」圆形主按钮 */
@@ -250,8 +292,8 @@
   width: 74px;
   height: 74px;
   border-radius: 50%;
-  border: 4px solid #ffffff;
-  background: linear-gradient(145deg, #524fd0 0%, #6366f1 55%, #ec4899 100%);
+  border: 3.5px solid rgba(255, 255, 255, 0.92);
+  background: linear-gradient(145deg, #5b57d6 0%, #736be0 58%, #9f7be0 100%);
   color: #ffffff;
   font-size: 16px;
   font-weight: 800;
@@ -261,7 +303,7 @@
   align-items: center;
   justify-content: center;
   gap: 1px;
-  box-shadow: 0 8px 20px rgba(85, 72, 217, 0.42), inset 0 2px 4px rgba(255, 255, 255, 0.45);
+  box-shadow: 0 6px 18px rgba(85, 72, 217, 0.32), inset 0 2px 4px rgba(255, 255, 255, 0.38);
   cursor: pointer;
   transition: transform 0.16s cubic-bezier(0.22, 1.4, 0.36, 1);
 }

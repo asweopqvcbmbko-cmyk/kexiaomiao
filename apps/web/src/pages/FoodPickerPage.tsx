@@ -41,16 +41,16 @@ const CATEGORY_EMOJI: Record<FoodCategory, string> = {
 
 const CANTEEN_AREA_OPTIONS = ['开元 · 嘉园', '开元 · 菁园', '开元 · 乾园', '西苑食堂']
 
-// 高食欲协调色盘（8 扇区交替）
+// 高食欲协调色盘（8 扇区交替，随浅/深色主题自动切换）
 const WHEEL_SLICE_COLORS = [
-  '#fef3c7', // 奶酪黄
-  '#fce7f3', // 草莓粉
-  '#e0e7ff', // 芋泥紫
-  '#dcfce7', // 抹茶绿
-  '#ffedd5', // 蜜桃橙
-  '#e0f2fe', // 海盐蓝
-  '#f3e8ff', // 香芋紫
-  '#fee2e2'  // 番茄红
+  'var(--food-slice-0)',
+  'var(--food-slice-1)',
+  'var(--food-slice-2)',
+  'var(--food-slice-3)',
+  'var(--food-slice-4)',
+  'var(--food-slice-5)',
+  'var(--food-slice-6)',
+  'var(--food-slice-7)'
 ]
 
 const CONFETTI_COLORS = ['#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#fbbf24']
@@ -548,11 +548,11 @@ export function FoodPickerPage(props: {
                 >
                   <path
                     d="M15 35 L3 12 A12 12 0 1 1 27 12 Z"
-                    fill="#5548d9"
+                    fill="#5b57d6"
                     stroke="#ffffff"
-                    strokeWidth="2.5"
+                    strokeWidth="2.2"
                   />
-                  <circle cx="15" cy="12" r="4" fill="#ffffff" />
+                  <circle cx="15" cy="12" r="4" fill="#ffffff" stroke="none" />
                 </svg>
 
                 {/* 外圈走马灯 + 旋转扇区 */}
@@ -572,14 +572,23 @@ export function FoodPickerPage(props: {
                     <svg viewBox="0 0 300 300" className="food-wheel-svg">
                       {wheelSlices.length === 1 ? (
                         <>
-                          <circle cx="150" cy="150" r="148" fill={WHEEL_SLICE_COLORS[0]} />
+                          <circle
+                            className="food-wheel-slice"
+                            cx="150"
+                            cy="150"
+                            r="148"
+                            fill={WHEEL_SLICE_COLORS[0]}
+                          />
                           <text
+                            className="food-wheel-label"
                             x="150"
                             y="92"
                             textAnchor="middle"
-                            fontSize="14"
-                            fontWeight="700"
-                            fill="#1f2937"
+                            fontSize="13.5"
+                            fontWeight="600"
+                            fill="var(--food-wheel-ink)"
+                            stroke="none"
+                            strokeWidth="0"
                           >
                             {shortWheelLabel(wheelSlices[0].name)}
                           </text>
@@ -598,29 +607,33 @@ export function FoodPickerPage(props: {
                           return (
                             <g key={item.id}>
                               <path
+                                className="food-wheel-slice"
                                 d={describeArcPath(150, 150, 148, startDeg, endDeg)}
                                 fill={WHEEL_SLICE_COLORS[idx % WHEEL_SLICE_COLORS.length]}
-                                stroke="#ffffff"
-                                strokeWidth="2"
                               />
                               <text
+                                className="food-wheel-emoji"
                                 x={emojiX}
                                 y={emojiY}
                                 textAnchor="middle"
                                 dominantBaseline="central"
                                 fontSize="14"
+                                stroke="none"
                                 transform={`rotate(${midDeg}, ${emojiX}, ${emojiY})`}
                               >
                                 {CATEGORY_EMOJI[item.category]}
                               </text>
                               <text
+                                className="food-wheel-label"
                                 x={tx}
                                 y={ty}
                                 textAnchor="middle"
                                 dominantBaseline="central"
-                                fontSize="11.5"
-                                fontWeight="700"
-                                fill="#1f2937"
+                                fontSize="11"
+                                fontWeight="600"
+                                fill="var(--food-wheel-ink)"
+                                stroke="none"
+                                strokeWidth="0"
                                 transform={`rotate(${midDeg}, ${tx}, ${ty})`}
                               >
                                 {shortWheelLabel(item.name)}
