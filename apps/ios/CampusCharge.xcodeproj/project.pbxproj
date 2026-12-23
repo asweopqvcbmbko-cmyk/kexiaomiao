@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		394A100823AF4961BAC0F003 /* Widget Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 394A100823AF4961BAC0F004 /* Widget Assets.xcassets */; };
 		04C91F48EBC0FF17006022BD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C0482D7BE448A84B4C482635 /* Assets.xcassets */; };
 		2138D7D48D4867A8968BE00D /* CampusCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1CF26FE00633EE95848A2C69 /* CampusCore */; };
 		4EBEAC7A7C97E295463A4213 /* CampusHomeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 438C7F2E727456AC31AD94FA /* CampusHomeWidgets.swift */; };
@@ -44,6 +45,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		394A100823AF4961BAC0F004 /* Widget Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		438C7F2E727456AC31AD94FA /* CampusHomeWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampusHomeWidgets.swift; sourceTree = "<group>"; };
 		66D971DD8FFA43A8591A7D22 /* CampusClassActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampusClassActivityWidget.swift; sourceTree = "<group>"; };
 		459241F7CFF89BDE8E5D8849 /* CampusCharge.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CampusCharge.entitlements; sourceTree = "<group>"; };
@@ -118,6 +120,7 @@
 		BB2DCDA1699292470BF0E9B5 /* Widget */ = {
 			isa = PBXGroup;
 			children = (
+				394A100823AF4961BAC0F004 /* Widget Assets.xcassets */,
 				438C7F2E727456AC31AD94FA /* CampusHomeWidgets.swift */,
 				66D971DD8FFA43A8591A7D22 /* CampusClassActivityWidget.swift */,
 				EFB316646ED092D694553C05 /* ChargeActivityWidget.entitlements */,
@@ -135,6 +138,7 @@
 			buildPhases = (
 				6D1DC206D60F3FE52CFC94E7 /* Sources */,
 				A694B2488301E9209B25B376 /* Frameworks */,
+				394A100823AF4961BAC0F005 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -220,6 +224,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				04C91F48EBC0FF17006022BD /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		394A100823AF4961BAC0F005 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				394A100823AF4961BAC0F003 /* Widget Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

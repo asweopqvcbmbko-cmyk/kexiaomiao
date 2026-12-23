@@ -98,197 +98,231 @@ struct CommunityFeedbackView: View {
 
 struct CommunitySupportView: View {
     @Environment(\.theme) private var theme
-    @State private var selection = "kexiaomiao"
-    @State private var manifest: Manifest?
-    @State private var loading = false
-    @State private var message: String?
+    @State private var selection: Author
+    @State private var roster: [Supporter]?
+    @State private var revision = 0
+    @State private var loading = true
+    @State private var failed = false
+    @State private var showCode = false
+    private let onlyAuthor: Author?
 
-    private struct Author {
-        let id: String
-        let tab: String
-        let name: String
-        let module: String
-        let note: String
-        let asset: String
-    }
+    enum Author: String, CaseIterable {
+        case shiyun, weiming, qianze
 
-    private struct Manifest: Codable {
-        struct Entry: Codable {
-            let name: String?
-            let amount: Double?
-            let date: String?
-            let note: String?
-            let hidden: Bool?
-
-            enum CodingKeys: String, CodingKey { case name, amount, date, note, hidden }
-
-            init(from decoder: Decoder) throws {
-                let values = try decoder.container(keyedBy: CodingKeys.self)
-                name = try? values.decode(String.self, forKey: .name).trimmingCharacters(in: .whitespacesAndNewlines)
-                amount = (try? values.decode(Double.self, forKey: .amount)) ??
-                    (try? values.decode(String.self, forKey: .amount)).flatMap(Double.init)
-                date = try? values.decode(String.self, forKey: .date)
-                note = try? values.decode(String.self, forKey: .note)
-                hidden = try? values.decode(Bool.self, forKey: .hidden)
+        var name: String {
+            switch self {
+            case .shiyun: "诗云"
+            case .weiming: "未名"
+            case .qianze: "谴责"
             }
         }
 
-        let published: Bool?
-        let title: String?
-        let subtitle: String?
-        let entries: [Entry]
+        var module: String {
+            switch self {
+            case .shiyun: "科小喵主应用"
+            case .weiming: "河科汇资料库"
+            case .qianze: "校园充电桩服务"
+            }
+        }
 
-        var list: [Entry] {
-            entries.enumerated().filter {
-                $0.element.hidden != true && $0.element.name?.isEmpty == false &&
-                ($0.element.amount ?? 0) > 0 && $0.element.amount?.isFinite == true
-            }.sorted {
-                let a = $0.element.amount ?? 0
-                let b = $1.element.amount ?? 0
-                return a == b ? $0.offset < $1.offset : a > b
-            }.map(\.element)
+        var note: String {
+            switch self {
+            case .shiyun: "科小喵由诗云发起并维护。赞赏用于测试设备、日常维护与后续校园适配。"
+            case .weiming: "河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由未名整理与维护。"
+            case .qianze: "校园充电桩实时空闲查询、自建聚合后端、空口提醒与充电灵动岛由谴责独立维护并承担服务器开销。感谢支持服务器续费。"
+            }
+        }
+
+        var image: String {
+            switch self {
+            case .shiyun: "reward-qr"
+            case .weiming: "reward-qr-hekehui"
+            case .qianze: "reward-qr-charge"
+            }
+        }
+
+        var cacheKey: String { "campus.community.sponsors." + rawValue }
+    }
+
+    private struct Supporter: Decodable {
+        let displayName: String
+        let amountText: String
+        let paidAt: String?
+        let note: String?
+
+        var amount: Double? { Double(amountText).flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
+        var amountLabel: String { amount?.formatted(.currency(code: "CNY").locale(Locale(identifier: "zh_CN"))) ?? "" }
+    }
+
+    private struct Roster: Decodable {
+        let recipient: String
+        let entries: [Supporter]
+    }
+
+    init(onlyAuthor: Author? = nil) {
+        self.onlyAuthor = onlyAuthor
+        _selection = State(initialValue: onlyAuthor ?? .shiyun)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if onlyAuthor == nil {
+                CampusSegmented(options: Author.allCases.map { ($0, $0.name) }, selection: $selection,
+                                compact: false, liquid: true)
+                supportCode(for: selection)
+            }
+            supporterCard
+            if onlyAuthor != nil {
+                CampusGlassAction("查看赞赏码") { showCode = true }
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .onChange(of: selection) { _, author in
+            roster = cachedRoster(author)
+            loading = true
+            failed = false
+        }
+        .task(id: [selection.rawValue, String(revision)]) { await load(selection) }
+        .sheet(isPresented: $showCode) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) { supportCode(for: selection) }
+                    .padding(.horizontal, 16).padding(.bottom, 24)
+            }
+            .campusPinnedHeader {
+                CampusHeader(title: selection.name + "的赞赏码", onBack: { showCode = false })
+            }
+            .background(theme.ground.ignoresSafeArea())
         }
     }
 
-    private static let authors = [
-        Author(id: "kexiaomiao", tab: "科小喵", name: "科小喵开发者", module: "科小喵主应用",
-               note: "赞赏用于测试设备、应用维护和校园功能适配。支持完全自愿。", asset: "reward-qr"),
-        Author(id: "hekehui", tab: "河科汇", name: "砚渡古今", module: "河科汇资料库",
-               note: "河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由砚渡古今整理与维护。", asset: "reward-qr-hekehui"),
-        Author(id: "charge", tab: "充电桩", name: "谴责", module: "校园充电桩服务",
-               note: "校园充电桩实时空闲查询、自建聚合后端、空口提醒和充电灵动岛由谴责维护。赞赏可用于服务器续费。",
-               asset: "reward-qr-charge")
-    ]
-    private static let cacheKey = "campus.community.sponsors.v0.3.9"
-    private static let source = URL(string: "https://raw.githubusercontent.com/asweopqvcbmbko-cmyk/kexiaomiao/v0.3.9/sponsors.json")!
-    private static let bundledManifest = Bundle.module.url(forResource: "sponsors-v0.3.9", withExtension: "json", subdirectory: "SupportImages")
-        .flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Manifest.self, from: $0) }
-
-    var chargingOnly = false
-    private var author: Author { Self.authors.first { $0.id == selection } ?? Self.authors[0] }
-
-    @ViewBuilder var body: some View {
-        if chargingOnly {
-            let contributor = Self.authors[2]
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(contributor.name).font(.campus(16, .bold)).foregroundStyle(theme.ink)
-                        Text("自建充电后端、楼栋插口实时数据与灵动岛")
-                            .font(.campus(13)).foregroundStyle(theme.grey)
-                    }
-                    Spacer(minLength: 0)
-                    Link("@QianZe0628", destination: URL(string: "https://github.com/QianZe0628")!)
-                        .font(.campus(12)).foregroundStyle(theme.grey)
-                        .padding(.horizontal, 9).padding(.vertical, 5).background(theme.card, in: Capsule())
-                }
-                .padding(13)
-                .background(theme.ground, in: RoundedRectangle(cornerRadius: 16))
-                Text(contributor.note).font(.campus(14)).foregroundStyle(theme.grey).lineSpacing(5)
-                CommunityQRCode(asset: contributor.asset, name: "谴责的微信赞赏码", saveTitle: "保存赞赏码到相册",
-                                fullWidth: true, insetButton: false)
-                Text("保存后可用微信「扫一扫」从相册识别。赞赏完全自愿。")
-                    .font(.campus(12)).foregroundStyle(theme.grey)
-                    .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            CampusSegmented(options: Self.authors.map { ($0.id, $0.tab) }, selection: $selection, compact: false, liquid: true)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("选择支持的作者")
-            CommunityCard(title: selection == "kexiaomiao" ? "感谢支持" : author.module + " · " + author.name) {
-                Text(author.note).font(.campus(14)).foregroundStyle(theme.grey).lineSpacing(5)
-            }
-            CommunityQRCode(asset: author.asset, name: author.name + "的微信赞赏码", saveTitle: "保存赞赏码到相册",
-                            fullWidth: true, insetButton: true)
-                .background(theme.card, in: RoundedRectangle(cornerRadius: Radius.card))
-                .clipShape(RoundedRectangle(cornerRadius: Radius.card))
-                .shadowSpec(Shadows.card(theme))
-                .id(author.id)
-            CommunityCard(title: "使用方式") {
-                Text("保存微信赞赏码后，打开微信「扫一扫」从相册识别。")
-                    .font(.campus(13)).foregroundStyle(theme.grey)
-            }
-            if selection == "kexiaomiao", (manifest ?? Self.bundledManifest)?.published == true {
-                supporterCard
-            }
+    @ViewBuilder private func supportCode(for author: Author) -> some View {
+        CommunityCard(title: author.module + " · " + author.name) {
+            Text(author.note).font(.campus(14)).foregroundStyle(theme.grey).lineSpacing(5)
+        }
+        CommunityQRCode(asset: author.image, name: author.name + "的微信赞赏码", saveTitle: "保存赞赏码到相册",
+                        fullWidth: true, insetButton: true)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: Radius.card))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.card))
+            .shadowSpec(Shadows.card(theme))
+            .id(author)
+        CommunityCard(title: "使用方式") {
+            Text("保存赞赏码到相册后，打开微信「扫一扫」并从相册选取。")
+                .font(.campus(14)).foregroundStyle(theme.grey).lineSpacing(4)
         }
     }
 
     private var supporterCard: some View {
-        let displayed = manifest ?? Self.bundledManifest
-        let list = displayed?.list ?? []
-        return CommunityCard(title: displayed?.title ?? "支持者名单") {
-            HStack {
-                Text(displayed?.subtitle ?? "感谢对科小喵的支持。")
-                    .font(.campus(13)).foregroundStyle(theme.grey)
-                Spacer()
-                HeaderIconButton(icon: .refresh, label: "刷新支持者名单", spinning: loading) {
-                    Task { await load() }
-                }
-                .disabled(loading)
-            }
-            if let message { Text(message).font(.campus(12)).foregroundStyle(theme.grey) }
-            if list.count >= 3 {
-                HStack(alignment: .bottom, spacing: 7) {
-                    ForEach([1, 0, 2], id: \.self) { rank in
-                        let entry = list[rank]
-                        VStack(spacing: 5) {
-                            Text(["🥇", "🥈", "🥉"][rank]).accessibilityLabel("第 \(rank + 1) 名")
-                            Text(entry.name ?? "").font(.campus(13, .bold)).lineLimit(1)
-                            Text(entry.amount ?? 0, format: .currency(code: "CNY"))
-                                .font(.campus(12, .semibold)).foregroundStyle(theme.iris)
-                        }
-                        .padding(.vertical, rank == 0 ? 16 : 10)
-                        .frame(maxWidth: .infinity)
-                        .background(theme.irisTint, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                }
-            }
-            HStack {
-                Text("昵称")
-                Spacer()
-                Text("赞赏金额")
-            }
-            .font(.campus(12, .semibold)).foregroundStyle(theme.grey)
-            ForEach(Array(list.dropFirst(list.count >= 3 ? 3 : 0).enumerated()), id: \.offset) { _, entry in
-                Divider()
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.name ?? "").font(.campus(14, .semibold)).foregroundStyle(theme.ink)
-                        let detail = [entry.note, entry.date].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                        if !detail.isEmpty { Text(detail).font(.campus(12)).foregroundStyle(theme.grey) }
+        let list = roster ?? []
+        return SurfaceCard(padding: 18) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("感谢你的投喂喵～").font(.campus(20, .bold)).foregroundStyle(theme.ink)
+                        Text("未来也会持续更新优化！").font(.campus(14)).foregroundStyle(theme.grey)
                     }
                     Spacer()
-                    if let amount = entry.amount {
-                        Text(amount, format: .currency(code: "CNY")).font(.campus(13, .semibold)).foregroundStyle(theme.iris)
+                    HeaderIconButton(icon: .refresh, label: "刷新赞赏名单", spinning: loading) { revision += 1 }
+                        .disabled(loading)
+                }
+                if failed {
+                    Text(roster == nil ? "暂时无法读取赞赏名单，请重试。" : "刷新失败，显示上次同步的名单。")
+                        .font(.campus(12)).foregroundStyle(theme.grey)
+                }
+                if list.count >= 3 {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        ForEach([1, 0, 2], id: \.self) { podium(list[$0], index: $0) }
                     }
+                    .padding(.vertical, 8)
+                }
+                let rows = list.dropFirst(list.count >= 3 ? 3 : 0)
+                if !rows.isEmpty {
+                    HStack {
+                        Text("昵称")
+                        Spacer()
+                        Text("赞赏金额")
+                    }
+                    .font(.campus(13)).foregroundStyle(theme.grey)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, entry in
+                        Divider()
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(entry.displayName).font(.campus(15, .semibold)).foregroundStyle(theme.ink)
+                                if let note = entry.note, !note.isEmpty {
+                                    Text("“" + note + "”").font(.campus(13)).foregroundStyle(theme.slate)
+                                }
+                                if let date = entry.paidAt, !date.isEmpty {
+                                    Text(date).font(.campus(12)).foregroundStyle(theme.grey)
+                                }
+                            }
+                            Spacer()
+                            Text(entry.amountLabel).font(.campus(15, .bold)).foregroundStyle(theme.iris)
+                        }
+                    }
+                } else if list.isEmpty && (!failed || roster != nil) {
+                    Text(loading ? "正在读取赞赏名单…" : "暂无已公示的赞赏记录")
+                        .font(.campus(13)).foregroundStyle(theme.grey)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func load() async {
-        guard !loading else { return }
-        loading = true
-        defer { loading = false }
-        if manifest == nil, let cached = UserDefaults.standard.data(forKey: Self.cacheKey) {
-            manifest = try? JSONDecoder().decode(Manifest.self, from: cached)
+    private func podium(_ entry: Supporter, index: Int) -> some View {
+        let colors: [Color] = [Color(red: 0.64, green: 0.45, blue: 0.13),
+                               Color(red: 0.35, green: 0.43, blue: 0.55),
+                               Color(red: 0.56, green: 0.31, blue: 0.18)]
+        let tint = colors[index]
+        return VStack(spacing: 6) {
+            Text(["🥇", "🥈", "🥉"][index]).font(.system(size: 28)).accessibilityHidden(true)
+            Text(entry.displayName).font(.campus(14, .bold)).foregroundStyle(theme.ink).lineLimit(2)
+            Text(entry.amountLabel).font(.campus(13)).foregroundStyle(theme.grey)
+            if let note = entry.note, !note.isEmpty {
+                Text("“" + note + "”").font(.campus(11)).foregroundStyle(theme.grey).lineLimit(2)
+            }
+            Text(String(index + 1)).font(.campus(20, .bold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: [88, 66, 53][index])
+                .background(LinearGradient(colors: [tint, tint.opacity(0.72)],
+                                           startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 12))
+                .accessibilityLabel("第 \(index + 1) 名")
         }
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func decode(_ data: Data, for author: Author) throws -> [Supporter] {
+        let response = try JSONDecoder().decode(Roster.self, from: data)
+        guard response.recipient == author.rawValue,
+              response.entries.allSatisfy({ !$0.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                  $0.amountText.range(of: #"^\d+\.\d{2}$"#, options: .regularExpression) != nil && $0.amount != nil })
+        else { throw URLError(.cannotParseResponse) }
+        return response.entries
+    }
+
+    private func cachedRoster(_ author: Author) -> [Supporter]? {
+        guard let data = UserDefaults.standard.data(forKey: author.cacheKey) else { return nil }
+        return try? decode(data, for: author)
+    }
+
+    private func load(_ author: Author) async {
+        loading = true
+        failed = false
+        roster = cachedRoster(author)
+        defer { if !Task.isCancelled && selection == author { loading = false } }
         do {
-            let source = Self.source.appending(queryItems: [
-                URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970)))
-            ])
-            let request = URLRequest(url: source, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+            let url = URL(string: "https://charge.qianze.top/api/public/sponsors")!
+                .appending(queryItems: [URLQueryItem(name: "recipient", value: author.rawValue)])
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            let decoded = try JSONDecoder().decode(Manifest.self, from: data)
+            let list = try decode(data, for: author)
             try Task.checkCancellation()
-            manifest = decoded
-            message = nil
-            UserDefaults.standard.set(data, forKey: Self.cacheKey)
+            guard selection == author else { return }
+            UserDefaults.standard.set(data, forKey: author.cacheKey)
+            roster = list
         } catch {
-            if !Task.isCancelled { message = "同步失败，显示已保存的稳定版名单。" }
+            if !Task.isCancelled && selection == author { failed = true }
         }
     }
 }

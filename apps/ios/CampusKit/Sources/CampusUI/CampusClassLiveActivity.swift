@@ -43,12 +43,14 @@ public final class CampusClassLiveActivity: ObservableObject {
         }
     }
 
-    func clearSchedule() async {
+    func clearSchedule(keepingPreview: Bool = false) async {
         sessions = []
         defaults.removeObject(forKey: Self.planKey)
         defaults.removeObject(forKey: Self.stoppedKey)
         defaults.removeObject(forKey: Self.startedKey)
-        for activity in Self.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        for activity in Self.activities where !keepingPreview || activity.attributes.session.courseID != Self.previewID {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
         updateRunning()
     }
 
@@ -193,7 +195,7 @@ public final class CampusClassLiveActivity: ObservableObject {
         let activity = try Activity.request(attributes: CampusClassActivityAttributes(session: session, startsAt: now),
                                             content: content(session, now: now), pushType: nil)
         Task {
-            try? await Task.sleep(for: .seconds(120))
+            try? await Task.sleep(for: .seconds(max(0, session.end.timeIntervalSinceNow)))
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }

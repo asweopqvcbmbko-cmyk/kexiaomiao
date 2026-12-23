@@ -10,6 +10,9 @@ public struct StudyHomeView: View {
     @State private var section: StudyController.Section = .todo
     @State private var browser: CampusPortalDestination?
     @State private var settingsOpen = false
+    @State private var savedLoginOpen = false
+    @State private var savedLoginFromSettings = false
+    @State private var hasSavedLogin = false
     @State private var loginCompleted = false
     @State private var courseQuery = ""
     @State private var showCompleted = false
@@ -99,6 +102,13 @@ public struct StudyHomeView: View {
         }
         .sheet(item: $document) { StudyDownloadPreview(download: $0) }
         .sheet(isPresented: $settingsOpen) { settings }
+        .sheet(isPresented: $savedLoginOpen) {
+            CampusSavedLoginSettings(portal: .study) { _ in
+                hasSavedLogin = CampusSavedLogin.shared.hasCredential(.study)
+                Task { await refreshSection() }
+            }
+        }
+        .onAppear { hasSavedLogin = CampusSavedLogin.shared.hasCredential(.study) }
         .onChange(of: taskFilter) { _, filter in
             if filter == .activity { Task { await controller.loadActivitiesIfNeeded() } }
         }
@@ -147,6 +157,12 @@ public struct StudyHomeView: View {
                             .background(theme.iris, in: RoundedRectangle(cornerRadius: 13))
                     }
                     .buttonStyle(PressScaleButtonStyle())
+                    if hasSavedLogin {
+                        Button("使用已保存的学习通账号") { Task { await refreshSection() } }
+                            .disabled(controller.loading || controller.renewalPaused())
+                    } else {
+                        Button("设置学习通自动续登") { savedLoginOpen = true }
+                    }
                     Button(action: openStudyApp) {
                         Text("打开学习通 App")
                             .font(.campus(14, .semibold)).foregroundStyle(theme.ink)
@@ -542,9 +558,16 @@ public struct StudyHomeView: View {
                         .accessibilityLabel((ignored ? "取消忽略" : "忽略") + " " + course)
                     }
                 }
+                Button("设置学习通自动续登") { savedLoginFromSettings = true }
+                    .disabled(controller.examMode)
+                    .sheet(isPresented: $savedLoginFromSettings) {
+                        CampusSavedLoginSettings(portal: .study) { _ in
+                            hasSavedLogin = CampusSavedLogin.shared.hasCredential(.study)
+                        }
+                    }
                 if controller.canSync {
                     Button("退出学习通账号", role: .destructive) {
-                        Task { await controller.signOut(); settingsOpen = false }
+                        Task { await controller.signOut(); hasSavedLogin = false; settingsOpen = false }
                     }
                 }
             }

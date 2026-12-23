@@ -459,6 +459,13 @@ struct CampusNoticeRow: View {
     let unread: Bool
     var preview = false
 
+    private var previewDate: String {
+        let fields = notice.date.split(separator: "-")
+        guard fields.count == 3, let month = Int(fields[1]), let day = Int(fields[2]),
+              (1...12).contains(month), (1...31).contains(day) else { return notice.date }
+        return "\(month)月\(day)日"
+    }
+
     var body: some View {
         HStack(spacing: 9) {
             Circle()
@@ -468,7 +475,7 @@ struct CampusNoticeRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(notice.title).font(.campus(preview ? 14.5 : 13.5, .semibold)).foregroundStyle(theme.ink)
                     .lineLimit(preview ? 1 : 2)
-                let detail = preview ? [notice.sourceTitle, notice.date] : [notice.sourceTitle, notice.department ?? "", notice.date]
+                let detail = preview ? [notice.sourceTitle, previewDate] : [notice.sourceTitle, notice.department ?? "", notice.date]
                 Text(detail.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.campus(preview ? 12.5 : 11.5)).foregroundStyle(theme.grey)
             }

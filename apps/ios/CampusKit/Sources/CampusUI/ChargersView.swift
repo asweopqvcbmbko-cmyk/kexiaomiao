@@ -508,25 +508,11 @@ public struct ChargersView: View {
         }
         .task { await controller.loadIfNeeded() }
         .task { await controller.refreshContent() }
-        .sheet(isPresented: $supportOpen) {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("支持 · 校园充电桩服务")
-                        .font(.campus(21, .bold)).foregroundStyle(theme.ink)
-                    Spacer(minLength: 8)
-                    HeaderIconButton(icon: .close, label: "关闭支持窗口") { supportOpen = false }
-                }
-                .padding(.horizontal, 20).padding(.vertical, 14)
-                ScrollView {
-                    CommunitySupportView(chargingOnly: true)
-                        .padding(.horizontal, 20).padding(.bottom, 22)
-                }
-            }
-            .background(theme.card)
-            #if os(iOS)
-            .presentationDragIndicator(.hidden)
-            #endif
-        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $supportOpen) { supportPage }
+        #else
+        .sheet(isPresented: $supportOpen) { supportPage }
+        #endif
         .onChange(of: location.fix) { _, fix in
             if let coordinate = fix?.coordinate { measuredFrom = (coordinate.longitude, coordinate.latitude) }
         }
@@ -611,6 +597,17 @@ public struct ChargersView: View {
             }
             .buttonStyle(PressScaleButtonStyle()))
         }
+    }
+
+    private var supportPage: some View {
+        ScrollView {
+            CommunitySupportView(onlyAuthor: .qianze)
+                .padding(.horizontal, 16).padding(.bottom, 24)
+        }
+        .campusPinnedHeader {
+            CampusHeader(title: "捐赠支持", onBack: { supportOpen = false })
+        }
+        .background(theme.ground.ignoresSafeArea())
     }
 
     private func refreshList() async {

@@ -9,7 +9,7 @@ import CampusDesign
 @MainActor
 public final class CampusAcademicReminders {
     static let shared = CampusAcademicReminders()
-    nonisolated public static let coursePrefix = "campus.academic.course."
+    nonisolated public static let coursePrefix = CampusClassActivityAttributes.notificationPrefix
     nonisolated public static let examPrefix = "campus.academic.exam."
     nonisolated public static let morningPrefix = "campus.academic.morning."
     nonisolated public static let eveningPrefix = "campus.academic.evening."
@@ -230,6 +230,7 @@ public final class CampusAcademicReminders {
         let lead = min(60, max(0, defaults.object(forKey: Self.courseLeadKey) as? Int ?? 15))
         let morningMinutes = min(1439, max(0, defaults.object(forKey: Self.morningMinutesKey) as? Int ?? 450))
         let morningClock = String(format: "%02d:%02d", morningMinutes / 60, morningMinutes % 60)
+        let stopped = CampusClassActivityAttributes.stoppedSessions
         return (0..<7).flatMap { offset -> [Reminder] in
             guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { return [] }
             let weekNumber = week.map { $0 + (weekday - 1 + offset) / 7 }
@@ -237,13 +238,18 @@ public final class CampusAcademicReminders {
             let dayID = String(Int(day.timeIntervalSince1970))
             var result: [Reminder] = []
             if coursesEnabled {
+                let cancelled = weekNumber.flatMap { number in
+                    stopped.isEmpty ? nil : courses.map { CampusClassSession.sessions(courses: $0, week: number, day: day) }
+                }?.filter { stopped.contains($0.id) } ?? []
                 result += lessons.compactMap { entry in
                     let time = TimetableEntry.times(period: entry.first, date: day).0
                     guard let start = CampusTeachingClock.date(on: day, clock: time) else { return nil }
                     let trigger = start.addingTimeInterval(-Double(lead * 60))
-                    guard !CampusClassLiveActivity.shared.covers(entry, on: day, trigger: trigger) else { return nil }
+                    guard !cancelled.contains(where: { $0.courseID == entry.course.id && $0.room == entry.slot.room &&
+                        $0.segments.contains { $0.start == start } }),
+                        !CampusClassLiveActivity.shared.covers(entry, on: day, trigger: trigger) else { return nil }
                     let text = [time + " 开课", entry.periods, entry.slot.room].filter { !$0.isEmpty }.joined(separator: " · ")
-                    return Reminder(id: Self.coursePrefix + "\(dayID):\(entry.first):\(entry.course.name)",
+                    return Reminder(id: CampusClassActivityAttributes.notificationID(day: day, period: entry.first, name: entry.course.name),
                                     date: trigger, title: "即将上课 · \(entry.course.name)", body: text)
                 }
             }
@@ -337,7 +343,7 @@ struct CampusAcademicReminderSettings: View {
             }
             group("课程实况活动") {
                 Toggle(isOn: $actions) {
-                    CampusSettingLabel(title: "实况活动按钮", detail: "锁屏和展开的灵动岛上显示结束按钮。")
+                    CampusSettingLabel(title: "实况活动按钮", detail: "在锁屏与展开的灵动岛显示取消本次提醒和勿扰设置。")
                 }
                 Divider()
                 Toggle(isOn: $progress) {

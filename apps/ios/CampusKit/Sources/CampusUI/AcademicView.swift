@@ -148,7 +148,7 @@ struct AcademicView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let message = controller.message { NoticeBanner(message) }
-                    if controller.sessionNeedsLogin, section != .account,
+                    if controller.sessionNeedsLogin, section == .schedule || section == .exams,
                        section == .schedule ? controller.courses != nil : controller.exams != nil {
                         action("重新验证教务账号", icon: .user, handler: openLogin)
                     }
@@ -170,12 +170,21 @@ struct AcademicView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
             }
-            .refreshable { if controller.canSync { await controller.refresh() } }
+            .refreshable {
+                if controller.canSync {
+                    if section == .grades { await controller.loadGrades() }
+                    else { await controller.refresh() }
+                }
+            }
             .campusPinnedHeader(bottom: 14) {
-                CampusHeader(title: section.title, sub: controller.term.isEmpty ? nil : controller.term,
-                             onBack: { dismiss() }, onRefresh: section == .grades ? nil : {
-                                 if controller.canSync { Task { await controller.refresh() } } else { openLogin() }
-                             }, refreshing: controller.loading)
+                let gradeDate = controller.gradesFetchedAt?.formatted(.dateTime.month().day().hour().minute())
+                let subtitle = section == .grades ? gradeDate.map { "更新于 " + $0 } :
+                    (controller.term.isEmpty ? nil : controller.term)
+                CampusHeader(title: section.title, sub: subtitle, onBack: { dismiss() }, onRefresh: {
+                    if !controller.canSync || (section == .grades && controller.sessionNeedsLogin) { openLogin() }
+                    else if section == .grades { Task { await controller.loadGrades() } }
+                    else { Task { await controller.refresh() } }
+                }, refreshing: section == .grades ? controller.gradesLoading : controller.loading)
             }
         }
         .task { await controller.restoreIfNeeded() }

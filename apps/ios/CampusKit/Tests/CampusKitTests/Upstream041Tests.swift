@@ -31,6 +31,33 @@ struct Upstream041Tests {
         #expect(CampusFitness.enduranceSeconds("3分45秒") == 225)
     }
 
+    @Test func partialFitnessRefreshPreservesScoresAndOtherYears() throws {
+        typealias Record = CampusFitness.ScoreRecord
+        let decoder = JSONDecoder()
+        let previous = try decoder.decode([Record].self, from: Data(#"""
+        [
+          {"year":"2025年度","total":"82.30","level":"良好","metrics":[
+            {"name":"身高","value":"172 CM"},{"name":"肺活量","value":"4200 ML","score":"84"}
+          ]},
+          {"year":"2024年度","total":"78.60","metrics":[]}
+        ]
+        """#.utf8))
+        let partial = try decoder.decode([Record].self, from: Data(#"""
+        [
+          {"year":"2025","metrics":[{"name":"肺活量","value":"4200 ML"},{"name":"50米跑","value":"7.5 秒"}]},
+          {"year":"体测成绩","metrics":[{"name":"身高","value":"180 CM"}]}
+        ]
+        """#.utf8))
+        let merged = Record.merging(partial, into: previous)
+        #expect(merged.count == 2)
+        #expect(merged[0].total == "82.30")
+        #expect(merged[0].level == "良好")
+        #expect(merged[0].metrics.map(\.name) == ["身高", "肺活量", "50米跑"])
+        #expect(merged[0].metrics[1].score == "84")
+        #expect(merged[1] == previous[1])
+        #expect(Record.merging([], into: previous) == previous)
+    }
+
     @Test func singleWeekEditPreservesOtherWeeksAndDisjointPeriods() throws {
         let original = AcademicSlot(weeks: "1–16", weekday: 1, periods: [1, 2, 5, 6], room: "原教室")
         let course = AcademicCourse(code: "A", index: "01", name: "复习课", teacher: "教师", slots: [original])
