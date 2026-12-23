@@ -6,6 +6,9 @@ import Foundation
 /// (HTTP 200, 322 resources / 16 AI news / 2 announcements / 0 jobs, no auth required).
 public enum HekehuiCatalog {
     public static let endpoint = URL(string: "https://files.luoyangcampus.cn/catalog.json")!
+    public static let communityEndpoint = URL(string: "https://files.luoyangcampus.cn/ugc-catalog.json")!
+    public static let communityPortal = URL(string: "https://ugc.luoyangcampus.cn/upload")!
+    public static let reportEndpoint = URL(string: "https://ugc.luoyangcampus.cn/api/ugc/report")!
     public static let allowedFileHost = "files.luoyangcampus.cn"
 
     public static let disciplines: [String] = [
@@ -65,6 +68,20 @@ public enum HekehuiCatalog {
         public var summary: String?
         public var r2Url: String?
         public var publishedAt: String?
+        public var sourceType: String?
+        public var contributor: Contributor?
+        public var aliases: [String]?
+        public var examRelevant: Bool?
+
+        public var isCommunity: Bool {
+            sourceType == "ugc" && r2Url.flatMap(URL.init(string:)).map {
+                HekehuiCatalog.isAllowedDocumentURL($0) && $0.path.hasPrefix("/uploads/ugc/")
+            } == true
+        }
+    }
+
+    public struct Contributor: Codable, Equatable, Sendable {
+        public var name: String?
     }
 
     public struct JobItem: Codable, Equatable, Sendable, Identifiable {
@@ -105,6 +122,40 @@ public enum HekehuiCatalog {
             throw ChargeAPIError("资料库数据格式异常", status: 502, code: "INVALID_RESPONSE")
         }
         return try JSONDecoder().decode(Catalog.self, from: data)
+    }
+
+    public struct CommunityCatalog: Codable, Sendable {
+        public let resources: [ResourceItem]
+        public let updatedAt: String?
+    }
+
+    public static func merging(_ community: CommunityCatalog?, into official: Catalog) -> Catalog {
+        guard let community else { return official }
+        var merged = official
+        var seen = Set(official.resources.map(\.id))
+        merged.resources = community.resources.filter {
+            $0.isCommunity && !$0.id.isEmpty && !$0.title.isEmpty && seen.insert($0.id).inserted
+        } + official.resources
+        if let updated = community.updatedAt, updated > (official.updatedAt ?? "") { merged.updatedAt = updated }
+        return merged
+    }
+
+    public static func matchingResources(_ course: String, in resources: [ResourceItem]) -> [ResourceItem] {
+        func key(_ name: String) -> String {
+            var normalized = name.precomposedStringWithCompatibilityMapping.lowercased()
+            normalized = normalized.replacingOccurrences(of: #"[（(](上|下|一|二|[0-9]+)[）)]$"#,
+                                                         with: "", options: .regularExpression)
+            return String(normalized.filter { $0.isLetter || $0.isNumber })
+        }
+        let courseKey = key(course)
+        guard courseKey.count >= 2 else { return [] }
+        return resources.compactMap { item -> (ResourceItem, Int)? in
+            guard item.examRelevant != false else { return nil }
+            let aliases = ([item.course].compactMap { $0 } + (item.aliases ?? [])).map(key)
+            if aliases.contains(courseKey) { return (item, 3) }
+            guard courseKey.count >= 4, key(item.title).contains(courseKey) else { return nil }
+            return (item, item.examRelevant == true ? 2 : 1)
+        }.sorted { ($0.1, $0.0.publishedAt ?? "") > ($1.1, $1.0.publishedAt ?? "") }.map(\.0)
     }
 
     public static func fallbackCatalog() -> Catalog {

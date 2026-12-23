@@ -144,14 +144,31 @@ public struct CampusSelfSignRelease: Sendable {
         let releases = CampusReleaseManifest.releasesURL
         let installedTag = "v\(installed.version)"
         let latestURL = releases.appendingPathComponent("latest")
+        var checkedTag: String?
         if let (_, response) = try? await URLSession.shared.data(for: pageRequest(latestURL)),
            let http = response as? HTTPURLResponse, http.statusCode == 200, let target = http.url,
            isStableTag(target.lastPathComponent),
            target == releases.appendingPathComponent("tag").appendingPathComponent(target.lastPathComponent),
-           target.lastPathComponent.compare(installedTag, options: .numeric) == .orderedDescending,
-           let latest = try? await attachmentFromReleasePage(tag: target.lastPathComponent) { return latest }
+           target.lastPathComponent.compare(installedTag, options: .numeric) == .orderedDescending {
+            checkedTag = target.lastPathComponent
+            if let available = try? await attachmentFromReleasePage(tag: target.lastPathComponent) { return available }
+        }
+        try Task.checkCancellation()
+        if let (manifest, _) = try? await CampusReleaseManifest.fetch() {
+            for tag in fallbackTags(in: manifest, after: installedTag, excluding: checkedTag) {
+                try Task.checkCancellation()
+                if let available = try? await attachmentFromReleasePage(tag: tag) { return available }
+            }
+        }
         try Task.checkCancellation()
         return try await attachmentFromReleasePage(tag: installedTag)
+    }
+
+    static func fallbackTags(in manifest: CampusReleaseManifest, after installedTag: String, excluding: String?) -> [String] {
+        let tags = Set(manifest.history.filter { $0.channel == "stable" }.map(\.tag))
+        return Array(tags.filter {
+            isStableTag($0) && $0 != excluding && $0.compare(installedTag, options: .numeric) == .orderedDescending
+        }.sorted { $0.compare($1, options: .numeric) == .orderedDescending }.prefix(6))
     }
 
     private static func attachmentFromReleasePage(tag: String) async throws -> Self? {

@@ -22,6 +22,9 @@ public final class CatalogController: ObservableObject {
     }
 
     private let defaults: UserDefaults
+    private var official = HekehuiCatalog.fallbackCatalog()
+    private var community: HekehuiCatalog.CommunityCatalog?
+    private var restored = false
     private var etag: String?
     private var hasLoadedRemote = false
     private var refreshRevision = UUID()
@@ -44,35 +47,70 @@ public final class CatalogController: ObservableObject {
         loading = true
         defer { if revision == refreshRevision { loading = false } }
         error = nil
-        var req = URLRequest(url: HekehuiCatalog.endpoint)
+
+        if !restored {
+            let cached = await CacheStore.shared.load("resource-catalog", as: HekehuiCatalog.Catalog.self)
+            let cachedCommunity = await CacheStore.shared.load("resource-ugc", as: HekehuiCatalog.CommunityCatalog.self)
+            guard revision == refreshRevision, !Task.isCancelled else { return }
+            if let cached { official = cached }
+            community = cachedCommunity
+            if cached != nil || cachedCommunity != nil {
+                catalog = HekehuiCatalog.merging(community, into: official)
+                source = "上次同步"
+            }
+            restored = true
+        }
+
+        async let contributions = Self.fetchCommunity()
+        var req = URLRequest(url: HekehuiCatalog.endpoint, timeoutInterval: 12)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let etag { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        req.timeoutInterval = 12
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard revision == refreshRevision, !Task.isCancelled else { return }
-            guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-            if http.statusCode == 304, hasLoadedRemote { return }
-            guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
-            let decoded = try HekehuiCatalog.decode(data)
-            catalog = decoded
+        let response = try? await URLSession.shared.data(for: req)
+        let incoming = await contributions
+        guard revision == refreshRevision, !Task.isCancelled else { return }
+        if let response, let http = response.1 as? HTTPURLResponse, http.statusCode == 200,
+           let updated = try? HekehuiCatalog.decode(response.0) {
+            official = updated
             etag = http.value(forHTTPHeaderField: "ETag")
             hasLoadedRemote = true
-            source = "远程目录 · 更新于 \(CatalogTime.short(decoded.updatedAt))"
-        } catch {
-            guard revision == refreshRevision, !Task.isCancelled else { return }
-            self.error = hasLoadedRemote ? "暂时无法更新，当前显示上次同步的目录"
-                                         : "远程资料目录暂不可用，当前显示内置备用数据"
+            source = "远程目录 · 更新于 \(CatalogTime.short(updated.updatedAt))"
+            await CacheStore.shared.save("resource-catalog", value: updated)
+        } else if (response?.1 as? HTTPURLResponse)?.statusCode != 304 {
+            error = "远程资料目录暂不可用，当前显示可用的本地目录。"
         }
+        guard revision == refreshRevision, !Task.isCancelled else { return }
+        if let incoming {
+            community = incoming
+            await CacheStore.shared.save("resource-ugc", value: incoming)
+        } else if error == nil {
+            error = "投稿目录暂不可用，当前保留上次同步的投稿。"
+        }
+        guard revision == refreshRevision, !Task.isCancelled else { return }
+        catalog = HekehuiCatalog.merging(community, into: official)
+        #if os(iOS)
+        CampusAcademicReminders.shared.updateResourceCatalog(catalog.resources)
+        #endif
+    }
+
+    private static func fetchCommunity() async -> HekehuiCatalog.CommunityCatalog? {
+        var request = URLRequest(url: HekehuiCatalog.communityEndpoint, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(HekehuiCatalog.CommunityCatalog.self, from: data)
     }
 
     func clearCachedData() {
         refreshRevision = UUID()
         hasLoadedRemote = false
+        restored = false
         etag = nil
         loading = false
         error = nil
-        catalog = HekehuiCatalog.fallbackCatalog()
+        official = HekehuiCatalog.fallbackCatalog()
+        community = nil
+        catalog = official
         source = "内置备用数据"
     }
 
@@ -83,13 +121,18 @@ public final class CatalogController: ObservableObject {
 
 public struct ResourcesView: View {
     @Environment(\.theme) private var theme
+
     @ObservedObject public var controller: ChargeController
     @StateObject private var catalog: CatalogController
+    @ObservedObject private var academic: AcademicController
+    @ObservedObject private var study: StudyController
     @State private var tab: HubTab = .resources
     @State private var discipline: String = "全部"
     @State private var query: String = ""
     @State private var favoritesOnly = false
     @State private var selectedResource: HekehuiCatalog.ResourceItem?
+    @State private var reporting: HekehuiCatalog.ResourceItem?
+    @State private var reportMessage: String?
     @State private var selectedArticle: HekehuiCatalog.AiNewsItem?
     @State private var articleCategory = "全部"
     @State private var articleQuery = ""
@@ -111,10 +154,14 @@ public struct ResourcesView: View {
 
     public init(controller: ChargeController) {
         self.controller = controller
+        academic = AcademicController()
+        study = StudyController()
         _catalog = StateObject(wrappedValue: CatalogController())
     }
 
-    init(controller: ChargeController, catalog: CatalogController) {
+    init(controller: ChargeController, catalog: CatalogController, study: StudyController, academic: AcademicController) {
+        self.study = study
+        self.academic = academic
         self.controller = controller
         _catalog = StateObject(wrappedValue: catalog)
     }
@@ -204,6 +251,14 @@ public struct ResourcesView: View {
         let items = filteredResources
         let shown = Array(items.prefix(visibleCount))
         return VStack(alignment: .leading, spacing: 10) {
+            Link(destination: HekehuiCatalog.communityPortal) {
+                Label("投稿 / 缺课求资料", systemImage: "square.and.pencil")
+                    .font(.campus(14, .semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(theme.irisTint, in: RoundedRectangle(cornerRadius: 14))
+            }
+            examRecommendations
             SurfaceCard(radius: 20, padding: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
@@ -248,9 +303,92 @@ public struct ResourcesView: View {
                 }
             }
         }
+        .confirmationDialog("举报社区资料", isPresented: Binding(
+            get: { reporting != nil }, set: { if !$0 { reporting = nil } }
+        ), titleVisibility: .visible, presenting: reporting) { resource in
+            ForEach(["版权问题", "文件内容不符", "包含个人信息", "不当内容"], id: \.self) { reason in
+                Button(reason, role: .destructive) { Task { await report(resource, reason: reason) } }
+            }
+        }
+        .alert("河科汇举报", isPresented: Binding(
+            get: { reportMessage != nil }, set: { if !$0 { reportMessage = nil } }
+        )) { Button("知道了", role: .cancel) {} } message: { Text(reportMessage ?? "") }
         .onChange(of: discipline) { visibleCount = pageSize }
         .onChange(of: query) { visibleCount = pageSize }
         .onChange(of: favoritesOnly) { visibleCount = pageSize }
+    }
+
+    @ViewBuilder private var examRecommendations: some View {
+        let recommendations = matchedExamResources
+        if !recommendations.isEmpty {
+            SurfaceCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("近期考试复习资料").font(.campus(16, .bold))
+                    ForEach(recommendations) { recommendation in
+                        Text("\(recommendation.name) · \(recommendation.days == 0 ? "今天" : "还有 \(recommendation.days) 天")")
+                            .font(.campus(13)).foregroundStyle(theme.grey)
+                        ForEach(recommendation.resources) { resource in
+                            Button { selectedResource = resource } label: {
+                                Label(resource.title, systemImage: "doc.text").font(.campus(13, .medium))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var matchedExamResources: [ExamRecommendation] {
+        let calendar = CampusTeachingClock.calendar
+        let today = calendar.startOfDay(for: .now)
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let schoolExams: [(id: String, name: String, course: String, date: Date)] = (academic.exams ?? []).compactMap {
+            guard let date = formatter.date(from: $0.date) else { return nil }
+            return ("school:" + $0.id, $0.name, $0.name, date)
+        }
+        let studyExams = study.upcomingStudyExams.map {
+            (id: "study:" + $0.task.id, name: $0.task.title,
+             course: $0.task.course.isEmpty ? $0.task.title : $0.task.course, date: $0.date)
+        }
+        var seen = Set<String>()
+        return Array((schoolExams + studyExams).sorted { $0.date < $1.date }.compactMap { item -> ExamRecommendation? in
+            let examDay = calendar.startOfDay(for: item.date)
+            guard let days = calendar.dateComponents([.day], from: today, to: examDay).day,
+                  (0...30).contains(days), seen.insert("\(item.course):\(days)").inserted else { return nil }
+            let resources = Array(HekehuiCatalog.matchingResources(item.course, in: catalog.catalog.resources).prefix(3))
+            return resources.isEmpty ? nil : ExamRecommendation(id: item.id, name: item.name, days: days, resources: resources)
+        }.prefix(8))
+    }
+
+    private struct ExamRecommendation: Identifiable {
+        let id: String
+        let name: String
+        let days: Int
+        let resources: [HekehuiCatalog.ResourceItem]
+    }
+
+    private func report(_ resource: HekehuiCatalog.ResourceItem, reason: String) async {
+        guard resource.isCommunity else { return }
+        do {
+            var request = URLRequest(url: HekehuiCatalog.reportEndpoint, timeoutInterval: 12)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(["resourceId": resource.id, "reason": reason])
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let code = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else {
+                throw URLError(.badServerResponse)
+            }
+            reportMessage = "已收到举报。"
+            await catalog.refresh()
+        } catch {
+            reportMessage = "举报未确认，请稍后重试。"
+        }
     }
 
     private func chip(_ label: String, active: Bool, action: @escaping () -> Void) -> some View {
@@ -282,6 +420,13 @@ public struct ResourcesView: View {
                             .padding(.horizontal, 8).padding(.vertical, 2).background(theme.chip, in: Capsule())
                     }
                     Spacer()
+                    if r.isCommunity {
+                        Button { reporting = r } label: {
+                            Image(systemName: "flag").frame(width: 36, height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("举报资料")
+                    }
                     Button { catalog.toggleFavorite(r.id) } label: {
                         let favored = catalog.favorites.contains(r.id)
                         Image(systemName: favored ? "star.fill" : "star")
@@ -306,7 +451,7 @@ public struct ResourcesView: View {
                 .buttonStyle(.plain)
                 Divider()
                 HStack(spacing: 8) {
-                    Text([r.course, r.materialType, r.year].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([r.course, r.materialType, r.year, r.contributor?.name].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.campus(11.5)).foregroundStyle(theme.grey)
                     Spacer()
                     Text(HekehuiCatalog.formatBytes(r.fileSizeBytes))

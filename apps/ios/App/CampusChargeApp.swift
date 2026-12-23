@@ -156,6 +156,8 @@ final class ChargeNotificationRuntime: NSObject, UNUserNotificationCenterDelegat
         await MainActor.run {
             if id == CampusNoticeDigest.notificationID || id == CampusNoticeDigest.notificationID + ".test" {
                 UserDefaults.standard.set(UUID().uuidString, forKey: CampusNoticeDigest.openRequestKey)
+            } else if id.hasPrefix(CampusAcademicReminders.reviewPrefix) {
+                UserDefaults.standard.set("resources", forKey: CampusAcademicReminders.openRequestKey)
             } else if id.hasPrefix(CampusAcademicReminders.examPrefix) {
                 UserDefaults.standard.set("exams", forKey: CampusAcademicReminders.openRequestKey)
             } else if id.hasPrefix(CampusAcademicReminders.coursePrefix) || id.hasPrefix(CampusAcademicReminders.morningPrefix) ||

@@ -13,10 +13,12 @@ public final class CampusAcademicReminders {
     nonisolated public static let examPrefix = "campus.academic.exam."
     nonisolated public static let morningPrefix = "campus.academic.morning."
     nonisolated public static let eveningPrefix = "campus.academic.evening."
+    nonisolated public static let reviewPrefix = "campus.academic.review."
     nonisolated public static let studyPrefix = "campus.academic.study."
     public static let openRequestKey = "campus.academic.reminderRoute"
     static let courseKey = "campus.reminder.course"
     static let examKey = "campus.reminder.exam"
+    static let reviewKey = "campus.reminder.examReview"
     static let morningKey = "campus.reminder.morning"
     static let studyKey = "campus.reminder.study"
     static let courseLeadKey = "campus.reminder.courseLead"
@@ -39,6 +41,7 @@ public final class CampusAcademicReminders {
     private var syncTask: Task<Void, Never>?
     private var courses: [AcademicCourse]?
     private var exams: [AcademicExam]?
+    private var reviewResources: [HekehuiCatalog.ResourceItem]?
     private var week: Int?
     private var studyDeadlines: [(task: StudyTask, date: Date)]?
 
@@ -58,6 +61,12 @@ public final class CampusAcademicReminders {
 
     func reschedule() { scheduleSync() }
 
+    func updateResourceCatalog(_ items: [HekehuiCatalog.ResourceItem]) {
+        guard items != reviewResources else { return }
+        reviewResources = items
+        scheduleSync()
+    }
+
     private func scheduleSync() {
         let previous = syncTask
         previous?.cancel()
@@ -73,6 +82,8 @@ public final class CampusAcademicReminders {
         let defaults = UserDefaults.standard
         let schedulingCourses = Self.localEnabled && defaults.bool(forKey: Self.courseKey)
         let schedulingExams = Self.localEnabled && defaults.bool(forKey: Self.examKey)
+        let schedulingReview = Self.localEnabled && defaults.bool(forKey: Self.reviewKey)
+        let replaceReview = !schedulingReview || reviewResources != nil
         let schedulingMorning = Self.localEnabled && defaults.bool(forKey: Self.morningKey)
         let schedulingEvening = Self.localEnabled && defaults.bool(forKey: Self.eveningKey)
         let schedulingStudy = Self.localEnabled && defaults.bool(forKey: Self.studyKey)
@@ -81,6 +92,8 @@ public final class CampusAcademicReminders {
         let replace = [
             (Self.coursePrefix, !schedulingCourses || scheduleAvailable),
             (Self.examPrefix, !schedulingExams || exams != nil),
+            (Self.reviewPrefix + "school:", !schedulingReview || (replaceReview && exams != nil)),
+            (Self.reviewPrefix + "study:", !schedulingReview || (replaceReview && studyDeadlines != nil)),
             (Self.morningPrefix, !schedulingMorning || scheduleAvailable || exams != nil),
             (Self.eveningPrefix, !schedulingEvening || scheduleAvailable),
             (Self.studyPrefix + "work:", studyDeadlines != nil || !schedulingStudy),
@@ -101,6 +114,9 @@ public final class CampusAcademicReminders {
         let upcomingExams = scheduledExams(exams ?? [], after: now)
         var reminders: [Reminder] = []
         if schedulingExams { reminders += examReminders(upcomingExams) }
+        if schedulingReview, let reviewResources {
+            reminders += reviewReminders(school: upcomingExams, resources: reviewResources, now: now)
+        }
         reminders += studyReminders(after: now, workEnabled: schedulingStudy, examEnabled: schedulingExams)
         if schedulingCourses || schedulingMorning {
             reminders += courseReminders(courses: courses, week: week, upcomingExams: upcomingExams, now: now,
@@ -141,6 +157,26 @@ public final class CampusAcademicReminders {
             let start = TimetableEntry.times(period: first.first, date: tomorrow).0
             return Reminder(id: Self.eveningPrefix + String(Int(day.timeIntervalSince1970)), date: trigger,
                             title: "明日课程 · 检查闹钟", body: "\(start) \(first.course.name) \(first.slot.room)")
+        }
+    }
+
+    private func reviewReminders(school: [(exam: AcademicExam, date: Date)],
+                                 resources: [HekehuiCatalog.ResourceItem], now: Date) -> [Reminder] {
+        let exams = school.map { (id: "school:" + $0.exam.id, course: $0.exam.name, date: $0.date) }
+        let online = (studyDeadlines ?? []).filter { $0.task.kind == .exam }.map {
+            (id: "study:" + $0.task.id, course: $0.task.course.isEmpty ? $0.task.title : $0.task.course, date: $0.date)
+        }
+        var seen = Set<String>()
+        return (exams + online).flatMap { exam -> [Reminder] in
+            guard exam.date > now, exam.date.timeIntervalSince(now) <= 30 * 86400,
+                  seen.insert(exam.course + String(Int(exam.date.timeIntervalSince1970 / 86400))).inserted,
+                  let resource = HekehuiCatalog.matchingResources(exam.course, in: resources).first else { return [] }
+            return [7, 3].compactMap { days in
+                guard let date = CampusTeachingClock.calendar.date(byAdding: .day, value: -days, to: exam.date),
+                      date > now else { return nil }
+                return Reminder(id: Self.reviewPrefix + "\(exam.id):\(days)", date: date,
+                                title: "考前复习 · \(exam.course)", body: "河科汇资料 · \(resource.title)")
+            }
         }
     }
 
@@ -243,6 +279,7 @@ struct CampusAcademicReminderSettings: View {
     @AppStorage(CampusClassLiveActivity.breakKey) private var breakCountdown = true
     @AppStorage(CampusClassLiveActivity.actionsKey) private var actions = true
     @AppStorage(CampusAcademicReminders.examKey) private var exam = false
+    @AppStorage(CampusAcademicReminders.reviewKey) private var review = false
     @AppStorage(CampusAcademicReminders.morningKey) private var morning = false
     @AppStorage(CampusAcademicReminders.eveningKey) private var evening = false
     @AppStorage(CampusAcademicReminders.studyKey) private var study = false
@@ -335,6 +372,10 @@ struct CampusAcademicReminderSettings: View {
             group("校园通知与待办") {
                 Toggle("考试倒计时提醒", isOn: permissionBinding($exam))
                 Divider()
+                Toggle(isOn: permissionBinding($review)) {
+                    CampusSettingLabel(title: "河科汇考前复习提醒", detail: "匹配到复习资料时，在考试前 7 天和 3 天提醒。")
+                }
+                Divider()
                 Toggle("学习通作业截止提醒", isOn: permissionBinding($study))
                 Divider()
                 Toggle(isOn: permissionBinding($power)) {
@@ -388,7 +429,7 @@ struct CampusAcademicReminderSettings: View {
     }
 
     private var reminderPreferences: [Int] {
-        [enabled, course, exam, morning, evening, study, liveClass].map { $0 ? 1 : 0 } + [lead, morningMinutes, eveningMinutes]
+        [enabled, course, exam, review, morning, evening, study, liveClass].map { $0 ? 1 : 0 } + [lead, morningMinutes, eveningMinutes]
     }
 
     private func group<Content: View>(_ title: String? = nil, @ViewBuilder content: () -> Content) -> some View {
