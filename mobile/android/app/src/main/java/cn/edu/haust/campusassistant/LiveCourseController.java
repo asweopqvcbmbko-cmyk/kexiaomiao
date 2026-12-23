@@ -80,7 +80,7 @@ public final class LiveCourseController {
         public final boolean preview;
         public final List<Segment> segments;
 
-        private Session(String name, String room, String timeText, long remindAt, long startAt, long endAt,
+        Session(String name, String room, String timeText, long remindAt, long startAt, long endAt,
                         String muteKey, boolean preview, List<Segment> segments) {
             this.name = name;
             this.room = room == null ? "" : room;
@@ -601,9 +601,33 @@ public final class LiveCourseController {
     }
 
     public static Notification buildLiveNotification(Context ctx, Session s, long now) {
-        NativePushReceiver.ensureChannels(ctx);
+        return buildLiveNotification(ctx, s, now, liveDisplay(ctx, s, now));
+    }
+
+    static final class LiveDisplay {
+        final String statusLine, shortChip;
+        final int progressPercent;
+
+        LiveDisplay(String statusLine, String shortChip, int progressPercent) {
+            this.statusLine = statusLine;
+            this.shortChip = shortChip;
+            this.progressPercent = progressPercent;
+        }
+
+        // 同一分钟内换课、改教室或切换勿扰也必须刷新。
+        List<Object> notificationKey(Context ctx, Session s) {
+            return java.util.Arrays.asList(statusLine, shortChip, progressPercent, s.muteKey,
+                    s.startAt, s.endAt, s.name, s.room, s.timeText, prefs(ctx).getBoolean(KEY_SHOW_ACTIONS, true),
+                    isDndAccessGranted(ctx), isDndCurrentlyOn(ctx));
+        }
+    }
+
+    static LiveDisplay liveDisplay(Context ctx, Session s, long now) {
+        return liveDisplay(s, now, prefs(ctx).getString(KEY_LIVE_CHIP_MODE, "countdown"));
+    }
+
+    static LiveDisplay liveDisplay(Session s, long now, String chipMode) {
         Phase phase = phaseAt(s, now);
-        String chipMode = prefs(ctx).getString(KEY_LIVE_CHIP_MODE, "countdown");
 
         int minutesLeft;
         String statusLine;
@@ -634,6 +658,14 @@ public final class LiveCourseController {
             shortChip = minutesLeft + "分钟";
         }
 
+        return new LiveDisplay(statusLine, shortChip, progressPercent);
+    }
+
+    static Notification buildLiveNotification(Context ctx, Session s, long now, LiveDisplay display) {
+        NativePushReceiver.ensureChannels(ctx);
+        String statusLine = display.statusLine;
+        String shortChip = display.shortChip;
+        int progressPercent = display.progressPercent;
         String subtitle = statusLine + (s.timeText.isEmpty() ? "" : " · " + s.timeText);
         String expanded = s.room.isEmpty() ? subtitle : (subtitle + "\n教室：" + s.room);
 
@@ -655,6 +687,9 @@ public final class LiveCourseController {
                 ? new Notification.Builder(ctx, NativePushReceiver.CHANNEL_COURSE_LIVE)
                 : new Notification.Builder(ctx);
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder.setTimeoutAfter(Math.max(1_000L, s.endAt - now));
+        }
         builder.setSmallIcon(R.drawable.ic_stat_kexiaomiao)
                 .setLargeIcon(Icon.createWithResource(ctx, R.mipmap.ic_launcher))
                 .setColor(0xFF5560F5)

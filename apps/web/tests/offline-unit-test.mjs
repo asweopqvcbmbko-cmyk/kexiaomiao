@@ -292,7 +292,10 @@ async function testRefreshAdapters() {
   globalThis.__haustRefreshFixture = {
     plugins,
     http: {
-      get: async ({ headers }) => {
+      get: async ({ url, headers }) => {
+        if (url?.endsWith('/Home/QueryScore')) {
+          return { status: 200, data: '<div>立定跳远：2.22m</div><div>身高：1.75</div><div>体重：65</div>' }
+        }
         nativeReads += 1
         if (blockClassrooms) {
           oldSlotsStarted.resolve()
@@ -354,6 +357,11 @@ async function testRefreshAdapters() {
   })
   try {
     const { androidApi } = await import('../src/android/api.ts')
+    plugins.SchoolBrowser.cookies = async () => ({ cookies: 'offline-fixture' })
+    const fitness = await androidApi.syncFitness()
+    delete plugins.SchoolBrowser.cookies
+    assert.equal(fitness.ok, true)
+    assert.deepEqual(fitness.data.records[0].metrics.map(m => m.rawValue), ['222 cm', '175 cm', '65 kg'])
     const exams = await androidApi.refreshExams()
     assert.deepEqual(exams.exams, [])
     assert.equal(loads.length, 1)

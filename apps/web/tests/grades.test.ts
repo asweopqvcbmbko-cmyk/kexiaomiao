@@ -9,6 +9,7 @@ import {
   calcGraduationFitnessScore,
   parseEamsGradesHtml,
   parseFitnessHtml,
+  normalizeFitnessRawValue,
   summarizeGrades
 } from '../src/lib/grades.ts'
 
@@ -47,16 +48,36 @@ test('parseEamsGradesHtml parses EAMS history table and summarizeGrades computes
   const summary = summarizeGrades(parsed.grades)
   assert.equal(summary.earnedCredits, 7.5)
   assert.equal(summary.totalCredits, 10.5)
-  // 必修: 5.5*3.6*1.2 = 23.76; 公选: 2.0*4.0*1.0 = 8.0; 挂科: 0 -> 总学分绩点 31.76 / 10.5 = 3.025
+  // 必修: 5.5*3.6*1.2 = 23.76; 公选: 2.0*4.0*1.0 = 8.0; 挂科: 0 -> 总学分绩点 31.76，第一学期 4.23，第二学期 0
   assert.equal(summary.totalCreditPoints, 31.76)
-  assert.equal(summary.haustGpa, 3.025)
+  assert.equal(summary.haustGpa, 3.02)
 
-  // 期末推算：新增一门 4 学分必修预计 90 分（4.0*4*1.2=19.2）-> (31.76+19.2)/14.5 = 3.514
+  // 期末推算：新增一门 4 学分必修预计 90 分（4.0*4*1.2=19.2）-> (4.23*7.5+19.2)/14.5 ≈ 3.51
   const forecast = summarizeGrades(parsed.grades, {
     projectedCourses: [{ id: 'p1', name: '工程力学', credits: 4, score: 90, factor: 1.2 }]
   })
   assert.equal(forecast.totalCredits, 14.5)
-  assert.equal(forecast.haustGpa, 3.514)
+  assert.equal(forecast.haustGpa, 3.51)
+})
+
+test('round semester GPAs before weighting by credits, including 限选 and overrides', () => {
+  const course = { code: '', name: '课程', scoreNum: 80, scoreText: '80', passed: true, credits: 1 }
+  const grades = [
+    { ...course, id: '1', term: 'A', category: '限选', gpa: 3.02 },
+    { ...course, id: '2', term: 'A', category: '公选', gpa: 3.03 },
+    { ...course, id: '3', term: 'B', category: '选修', credits: 2, gpa: 4 }
+  ]
+  const all = summarizeGrades(grades)
+  assert.deepEqual(all.termSummaries, [
+    { term: 'A', totalCredits: 2, haustGpa: 3.03 },
+    { term: 'B', totalCredits: 2, haustGpa: 4 }
+  ])
+  assert.equal(all.haustGpa, 3.52) // 直接逐课加权为 3.51
+  assert.equal(all.gpa5, 3.51)
+  assert.equal(all.gpa4, 3)
+  assert.equal(summarizeGrades(grades, { term: 'all' }).haustGpa, 3.52)
+  assert.equal(summarizeGrades(grades, { term: 'A' }).haustGpa, 3.03)
+  assert.equal(summarizeGrades(grades, { excludedIds: new Set(['2']), factorOverrides: { '1': 1.2 } }).haustGpa, 3.87)
 })
 
 test('calcCampusRunBonus and calcGraduationFitnessScore follow HAUST rules', () => {
@@ -132,6 +153,46 @@ test('parseFitnessHtml extracts yearly score and detailed metrics', () => {
   assert.equal(divRes.records[0].totalScore, '84.2')
   assert.equal(divRes.records[0].level, '良好')
   assert.equal(divRes.records[0].metrics.length, 4)
+})
+
+test('fitness card distances keep decimal prefixes, annotations and trailing scores', () => {
+  for (const [input, expected] of [['2.22', '222 cm'], ['2.22m', '222 cm'], ['220', '220 cm'], ['220cm', '220 cm']]) {
+    const [record] = parseFitnessHtml(
+      '<div>立定跳远：' + input + ' 85分 良好</div><div>身高</div><div>1.75</div><div>体重：65</div>'
+    ).records
+    assert.deepEqual(record.metrics.map(m => m.rawValue), [expected, '175 cm', '65 kg'])
+    assert.equal(record.metrics[0].score, '85')
+  }
+  const [record] = parseFitnessHtml('<p>总分：80</p><p>立定跳远(cm) 225</p><p>肺活量：4.567</p>').records
+  assert.equal(record.metrics.length, 1)
+  assert.equal(record.metrics[0].headerUnit, 'cm')
+  assert.equal(record.metrics[0].rawValue, '225 cm')
+})
+
+test('fitness tables retain source units and fill in bare measurements, including cached values', () => {
+  const table = (rows: string[][]) => parseFitnessHtml('<table>' + rows.map(row =>
+    '<tr><td>' + row.join('</td><td>') + '</td></tr>').join('') + '</table>').records[0].metrics
+  const a = table([['项目', '成绩（m）', '得分', '等级'], ['立定跳远', '2.22', '85', '良好']])
+  assert.equal(a[0].headerUnit, 'm')
+  assert.equal(a[0].rawValue, '222 cm')
+  const b = table([
+    ['学年', '身高', '体重', 'BMI', '肺活量', '50米跑', '坐位体前屈', '立定跳远(cm)', '引体向上', '仰卧起坐', '800米跑', '1000米跑'],
+    ['2026', '175', '65', '21.2', '4200', '7.5', '-2.5', '225', '12', '30', '210', '3.48']
+  ])
+  assert.equal(b[6].headerUnit, 'cm')
+  assert.deepEqual(b.map(m => m.rawValue), ['175 cm', '65 kg', '21.2 kg/m²', '4200 ml', '7.5 秒',
+    '-2.5 cm', '225 cm', '12 个', '30 个', '210 秒', '3:48'])
+  const c = table([['立定跳远(m)', '2.22', '身高（cm）', '175'], ['体重', '65']])
+  assert.equal(c[0].headerUnit, 'm')
+  const compact = table([['立定跳远(cm)', '225', '身高(m)', '1.75']])
+  assert.deepEqual(compact.map(m => m.rawValue), ['225 cm', '175 cm'])
+  for (const m of [...a, ...b, ...c]) {
+    assert.equal(normalizeFitnessRawValue(m.name, m.rawValue, m.headerUnit), m.rawValue)
+  }
+  assert.equal(normalizeFitnessRawValue('立定跳远', '2.22'), '222 cm')
+  assert.equal(normalizeFitnessRawValue('立定跳远(cm)', '2.22'), '2.22 cm')
+  assert.equal(normalizeFitnessRawValue('身高', '1.75m'), '175 cm')
+  assert.equal(normalizeFitnessRawValue('立定跳远', '22'), '22 cm')
 })
 
 test('calcFitnessStandardScore computes 2014 national standard for male/female junior/senior with bonuses', () => {
