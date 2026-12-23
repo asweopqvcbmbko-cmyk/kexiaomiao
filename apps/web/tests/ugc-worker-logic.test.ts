@@ -7,6 +7,7 @@ import worker, {
   parseAiModerationJson,
   validateMagicBytes
 } from '../../../workers/hekehui-ugc-worker/src/index.ts'
+import { createR2PresignedPutUrl } from '../../../workers/hekehui-ugc-worker/src/r2-presign.ts'
 
 const PNG_SAMPLE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
 const JPG_SAMPLE = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])
@@ -73,38 +74,71 @@ function createMockEnv(opts?: {
     store.set('ugc-catalog.json', { data: raw, etag: `e-${seq++}` })
   }
   const bucket = {
-    async get(key: string) {
+    async get(key: string, getOpts?: { range?: { offset?: number; length?: number } }) {
       const hit = store.get(key)
       if (!hit) return null
+      const offset = getOpts?.range?.offset ?? 0
+      const end =
+        typeof getOpts?.range?.length === 'number'
+          ? Math.min(hit.data.byteLength, offset + getOpts.range.length)
+          : hit.data.byteLength
+      const slice = hit.data.subarray(offset, end)
       return {
         etag: hit.etag,
+        size: hit.data.byteLength,
         httpMetadata: {},
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(slice))
+            controller.close()
+          }
+        }),
         async json() {
-          return JSON.parse(new TextDecoder().decode(hit.data))
+          return JSON.parse(new TextDecoder().decode(slice))
         },
         async arrayBuffer() {
-          return hit.data.buffer.slice(hit.data.byteOffset, hit.data.byteOffset + hit.data.byteLength)
+          return slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength)
         }
       }
     },
     async head(key: string) {
       const hit = store.get(key)
-      return hit ? { etag: hit.etag } : null
+      return hit ? { etag: hit.etag, size: hit.data.byteLength } : null
     },
     async put(
       key: string,
-      value: string | ArrayBuffer | Uint8Array,
+      value: string | ArrayBuffer | Uint8Array | ReadableStream<Uint8Array>,
       putOpts?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }
     ) {
       const current = store.get(key)
       if (putOpts?.onlyIf?.etagMatches && current?.etag !== putOpts.onlyIf.etagMatches) return null
       if (putOpts?.onlyIf?.etagDoesNotMatch === '*' && current) return null
-      const bytes =
-        typeof value === 'string'
-          ? new TextEncoder().encode(value)
-          : value instanceof Uint8Array
-            ? value
-            : new Uint8Array(value)
+      let bytes: Uint8Array
+      if (typeof value === 'string') {
+        bytes = new TextEncoder().encode(value)
+      } else if (value instanceof Uint8Array) {
+        bytes = value
+      } else if (value instanceof ReadableStream) {
+        const reader = value.getReader()
+        const chunks: Uint8Array[] = []
+        let total = 0
+        for (;;) {
+          const { done, value: chunk } = await reader.read()
+          if (done) break
+          if (chunk) {
+            chunks.push(chunk)
+            total += chunk.byteLength
+          }
+        }
+        bytes = new Uint8Array(total)
+        let pos = 0
+        for (const c of chunks) {
+          bytes.set(c, pos)
+          pos += c.byteLength
+        }
+      } else {
+        bytes = new Uint8Array(value)
+      }
       const next = { data: bytes, etag: `e-${seq++}` }
       store.set(key, next)
       return { etag: next.etag }
@@ -570,4 +604,134 @@ test('Worker 防武器化举报：2 个 IP 不能秒删普通 UGC，免审口令
   const catalogDoc = JSON.parse(new TextDecoder().decode(catalogRaw.data)) as { resources: Array<{ id: string }> }
   assert.equal(catalogDoc.resources.some((r) => r.id === 'ugc-20261221-norm01'), false)
   assert.equal(catalogDoc.resources.some((r) => r.id === 'ugc-20261221-trst01'), true)
+})
+
+test('createR2PresignedPutUrl 生成标准 AWS4-HMAC-SHA256 R2 直传预签名 URL', async () => {
+  const fixedNow = new Date('2026-12-22T15:00:00.000Z')
+  const urlStr = await createR2PresignedPutUrl({
+    accountId: '71fef378596b02e47818d895a4864ebf',
+    bucket: 'haust',
+    objectKey: 'pending/files/2026-12-22/abc12345.pdf',
+    accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
+    secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+    expiresSeconds: 600,
+    now: fixedNow
+  })
+  const u = new URL(urlStr)
+  assert.equal(u.hostname, '71fef378596b02e47818d895a4864ebf.r2.cloudflarestorage.com')
+  assert.equal(u.pathname, '/haust/pending/files/2026-12-22/abc12345.pdf')
+  assert.equal(u.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256')
+  assert.equal(u.searchParams.get('X-Amz-Date'), '20261222T150000Z')
+  assert.equal(u.searchParams.get('X-Amz-Expires'), '600')
+  assert.equal(u.searchParams.get('X-Amz-SignedHeaders'), 'host')
+  assert.equal(u.searchParams.get('X-Amz-Credential'), 'AKIAIOSFODNN7EXAMPLE/20261222/auto/s3/aws4_request')
+  assert.match(u.searchParams.get('X-Amz-Signature') || '', /^[0-9a-f]{64}$/)
+})
+
+test('/api/ugc/presign 在配置 R2 S3 凭证时返回 r2-direct 直传模式与 submitToken', async () => {
+  const req = new Request('https://ugc.luoyangcampus.cn/api/ugc/presign', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+    body: JSON.stringify({ fileName: 'notes.pdf', fileSizeBytes: 1024 * 1024 })
+  })
+  const res = await worker.fetch(req, {
+    UGC_SIGNING_SECRET: 'test-signing-secret',
+    R2_ACCOUNT_ID: '71fef378596b02e47818d895a4864ebf',
+    R2_BUCKET_NAME: 'haust',
+    R2_ACCESS_KEY_ID: 'AKIAIOSFODNN7EXAMPLE',
+    R2_SECRET_ACCESS_KEY: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
+  } as any)
+  assert.equal(res.status, 200)
+  const data = (await res.json()) as {
+    uploadMode: string
+    uploadUrl: string
+    objectKey: string
+    submitToken: string
+  }
+  assert.equal(data.uploadMode, 'r2-direct')
+  assert.ok(data.submitToken && data.submitToken.length > 10)
+  assert.match(data.uploadUrl, /^https:\/\/71fef378596b02e47818d895a4864ebf\.r2\.cloudflarestorage\.com\/haust\/pending\/files\//)
+  assert.match(data.objectKey, /^pending\/files\/.*\.pdf$/)
+})
+
+test('R2 直传路径在 /api/ugc/submit 拦截伪装魔数文件并清理，合法文件流式上架', async () => {
+  const base = 'https://ugc.luoyangcampus.cn'
+  const { env, store } = createMockEnv()
+  const directEnv = {
+    ...(env as Record<string, unknown>),
+    R2_ACCOUNT_ID: '71fef378596b02e47818d895a4864ebf',
+    R2_BUCKET_NAME: 'haust',
+    R2_ACCESS_KEY_ID: 'AKIAIOSFODNN7EXAMPLE',
+    R2_SECRET_ACCESS_KEY: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
+  } as unknown as Parameters<typeof worker.fetch>[1]
+
+  const presignRes = await worker.fetch(
+    new Request(`${base}/api/ugc/presign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.20.0.1' },
+      body: JSON.stringify({ fileName: 'fake.pdf', fileSizeBytes: 64, trustCode: 'HAUST-VIP' })
+    }),
+    directEnv
+  )
+  assert.equal(presignRes.status, 200)
+  const fakePresign = (await presignRes.json()) as { uploadMode: string; objectKey: string; submitToken: string }
+  assert.equal(fakePresign.uploadMode, 'r2-direct')
+
+  // 模拟绕过 /api/ugc/upload 直接 PUT 伪装成 PDF 的 HTML 到 R2
+  store.set(fakePresign.objectKey, {
+    data: new TextEncoder().encode('<html>not-a-pdf</html>'),
+    etag: 'direct-fake-1'
+  })
+  const badRes = await worker.fetch(
+    new Request(`${base}/api/ugc/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.20.0.1' },
+      body: JSON.stringify({
+        course: '高等数学',
+        discipline: '高等数学与理化',
+        title: '伪装 PDF 测试',
+        trustCode: 'HAUST-VIP',
+        pendingObjectKey: fakePresign.objectKey,
+        submitToken: fakePresign.submitToken
+      })
+    }),
+    directEnv
+  )
+  assert.equal(badRes.status, 400)
+  assert.equal(store.has(fakePresign.objectKey), false)
+
+  // 合法 PDF 直传后应流式上架成功
+  const okPresignRes = await worker.fetch(
+    new Request(`${base}/api/ugc/presign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.20.0.1' },
+      body: JSON.stringify({ fileName: 'real.pdf', fileSizeBytes: PDF_SAMPLE.byteLength, trustCode: 'HAUST-VIP' })
+    }),
+    directEnv
+  )
+  const okPresign = (await okPresignRes.json()) as { objectKey: string; submitToken: string }
+  store.set(okPresign.objectKey, { data: PDF_SAMPLE, etag: 'direct-real-1' })
+
+  const okRes = await worker.fetch(
+    new Request(`${base}/api/ugc/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '10.20.0.1' },
+      body: JSON.stringify({
+        course: '高等数学',
+        discipline: '高等数学与理化',
+        title: '高数直传流式上架测试',
+        trustCode: 'HAUST-VIP',
+        pendingObjectKey: okPresign.objectKey,
+        submitToken: okPresign.submitToken
+      })
+    }),
+    directEnv
+  )
+  assert.equal(okRes.status, 200)
+  const okData = (await okRes.json()) as { status: string; resource: { fileSizeBytes: number; r2Url: string } }
+  assert.equal(okData.status, 'published')
+  assert.equal(okData.resource.fileSizeBytes, PDF_SAMPLE.byteLength)
+  assert.equal(store.has(okPresign.objectKey), false)
+  const finalKey = okData.resource.r2Url.replace('https://files.luoyangcampus.cn/', '')
+  assert.equal(store.has(finalKey), true)
 })
