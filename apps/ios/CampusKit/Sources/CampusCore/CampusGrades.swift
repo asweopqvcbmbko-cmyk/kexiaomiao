@@ -22,6 +22,8 @@ public enum CampusGrades {
         public var points = 0.0
         public var gpa: Double? { credits > 0 ? points / credits : nil }
 
+        public init() {}
+
         public mutating func add(credits: Double, gradePoint: Double, factor: Double) {
             guard credits.isFinite, credits > 0, gradePoint.isFinite, gradePoint >= 0 else { return }
             self.credits += credits
@@ -45,10 +47,10 @@ public enum CampusGrades {
         return ["优": 95, "良": 85, "中": 75][value]
     }
 
-    public static func summarize(_ records: [Record]) -> Summary {
+    public static func summarize(_ records: [Record], factorOverrides: [Record.ID: Double] = [:]) -> Summary {
         records.reduce(into: Summary()) { summary, record in
             if let grade = record.officialGPA ?? record.score.map(GpaRules.scoreToGpa5) {
-                summary.add(credits: record.credits, gradePoint: grade, factor: record.factor)
+                summary.add(credits: record.credits, gradePoint: grade, factor: factorOverrides[record.id] ?? record.factor)
             }
         }
     }

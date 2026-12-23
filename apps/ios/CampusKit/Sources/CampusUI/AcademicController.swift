@@ -8,6 +8,10 @@ final class AcademicController: ObservableObject {
     @Published private(set) var exams: [AcademicExam]?
     @Published private(set) var scheduleEdits: [CampusScheduleEdit] = []
     @Published private(set) var grades: [CampusGrades.Record]?
+    @Published private(set) var fitnessReport: CampusFitness.ScoreReport?
+    @Published private(set) var gradesFetchedAt: Date?
+    @Published private(set) var gradesError: CampusPortalError?
+    @Published private(set) var gradesLoading = false
     @Published private(set) var term = ""
     @Published private(set) var currentWeek: Int?
     @Published private(set) var studentName: String?
@@ -29,7 +33,7 @@ final class AcademicController: ObservableObject {
     private let cache = CacheStore.shared
     private var attemptedRestore = false
     private var clearing = false
-    private var accountRevision = UUID()
+    private(set) var accountRevision = UUID()
     private var weekAnchorDate: Date?
     private var scheduleFetchedAt: Date?
     private var examsFetchedAt: Date?
@@ -450,6 +454,10 @@ final class AcademicController: ObservableObject {
         gradesReader?.cancel()
         gradesReader = nil
         grades = nil
+        fitnessReport = nil
+        gradesFetchedAt = nil
+        gradesError = nil
+        gradesLoading = false
         scheduleEdits = []
         courses = nil
         arrangements = []
@@ -479,7 +487,32 @@ final class AcademicController: ObservableObject {
         let tables: [[[String]]]
     }
 
-    func refreshGrades() async throws {
+    func updateFitnessScores(_ records: [CampusFitness.ScoreRecord], revision: UUID, refreshed: Bool = false) {
+        guard !clearing, revision == accountRevision, !records.isEmpty else { return }
+        let merged = CampusFitness.ScoreRecord.merging(records, into: fitnessReport?.records ?? [])
+        guard refreshed || merged != fitnessReport?.records else { return }
+        fitnessReport = CampusFitness.ScoreReport(records: merged, fetchedAt: .now)
+    }
+
+    func loadGrades() async {
+        guard !clearing, !gradesLoading else { return }
+        let revision = accountRevision
+        gradesLoading = true
+        gradesError = nil
+        defer { if revision == accountRevision { gradesLoading = false } }
+        do {
+            if !connected, canSync { await refresh() }
+            try Task.checkCancellation()
+            guard revision == accountRevision else { return }
+            try await refreshGrades()
+        } catch {
+            if !Task.isCancelled, revision == accountRevision, !(error is CancellationError) {
+                gradesError = error as? CampusPortalError ?? .unexpected
+            }
+        }
+    }
+
+    private func refreshGrades() async throws {
         guard !clearing, gradesReader == nil else { return }
         let revision = accountRevision
         let reader = CampusPortalReader(portal: .education)
@@ -511,6 +544,7 @@ final class AcademicController: ObservableObject {
             if page.login { throw CampusPortalError.signIn }
             if !page.busy, let parsed = CampusGrades.parse(tables: page.tables, empty: page.empty) {
                 grades = parsed
+                gradesFetchedAt = .now
                 return
             }
             if attempt < 4 {

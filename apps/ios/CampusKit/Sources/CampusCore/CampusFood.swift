@@ -27,12 +27,32 @@ public enum CampusFood {
         public let area: String?
         public let campus: String?
         public let price: String?
+        public let spicy: String?
         public let recommend: String?
         public let address: String?
         public let photos: [String]?
         public let menu: [String]?
         public let reviews: [String]?
         public let contributor: Contributor?
+        public let localPhoto: Data?
+
+        public init(name: String, category: Category, area: String, price: String, spicy: String,
+                    recommend: String, address: String, menu: [String], localPhoto: Data?) {
+            id = "private-" + UUID().uuidString
+            self.name = name
+            self.category = category
+            self.area = area
+            self.price = price
+            self.spicy = spicy
+            self.recommend = recommend
+            self.address = address
+            self.menu = menu
+            self.localPhoto = localPhoto
+            campus = nil
+            photos = nil
+            reviews = nil
+            contributor = nil
+        }
 
         public var photoURLs: [URL] {
             (photos ?? []).compactMap {
@@ -45,6 +65,7 @@ public enum CampusFood {
 
     public struct Contributor: Codable, Sendable {
         public let name: String?
+        public let avatar: String?
     }
 
     public struct Catalog: Codable, Sendable {

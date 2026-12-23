@@ -141,8 +141,9 @@ struct HomeAcademicCards: View {
             SurfaceCard(padding: 17) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(idleTitle(hasClasses: !groups.isEmpty)).font(.campus(19, .bold)).foregroundStyle(theme.ink)
-                    Text(controller.courses != nil ? "打开课表查看本周安排。" :
-                            "课表、考试都会在登录后同步到这里。")
+                    Text(controller.courses == nil ? "课表、考试都会在登录后同步到这里。" :
+                         controller.teachingWeek() == nil ? "打开课表查看本周安排。" :
+                         "好好休息，或者去自习室坐一会儿。")
                         .font(.campus(13)).foregroundStyle(theme.grey)
                     if controller.courses == nil && !controller.canSync && !controller.loading {
                         Button("登录教务") { open(.account) }.buttonStyle(.borderedProminent)

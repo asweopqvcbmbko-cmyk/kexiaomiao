@@ -37,13 +37,29 @@ public struct CampusMapCanvas: View {
     let onTapEmpty: () -> Void
 
     @State private var focusedCoordinate: CampusCoordinate?
-    @State private var zoom: CGFloat = 1
-    @State private var pan: CGSize = .zero
+    @State private var zoom: CGFloat
+    @State private var pan: CGSize
     @GestureState private var pinch: MagnifyGesture.Value?
     @GestureState private var drag: CGSize = .zero
     #if os(iOS)
     @StateObject private var modelStore = CampusMapModelStore()
     #endif
+
+    init(data: CampusMapData, places: [CampusPlace], selected: CampusPlace?, mode: CampusMapMode,
+         userLocation: CampusCoordinate?, locationAccuracy: Double?, locateRequest: Int,
+         onSelect: @escaping (CampusPlace) -> Void, onTapEmpty: @escaping () -> Void) {
+        self.data = data
+        self.places = places
+        self.selected = selected
+        self.mode = mode
+        self.userLocation = userLocation
+        self.locationAccuracy = locationAccuracy
+        self.locateRequest = locateRequest
+        self.onSelect = onSelect
+        self.onTapEmpty = onTapEmpty
+        _zoom = State(initialValue: data.id == "kaiyuan" ? 1.60 : 1)
+        _pan = State(initialValue: data.id == "kaiyuan" ? CGSize(width: 0, height: -79) : .zero)
+    }
 
     private static let landmarks: Set<String> = [
         "图书馆", "公教1教学楼", "公教3教学楼", "公教5教学楼", "博园", "工科2号楼", "工科1号楼", "工科6号楼",
@@ -52,8 +68,8 @@ public struct CampusMapCanvas: View {
         "3号楼", "2号楼", "1号楼", "10号楼", "9号楼", "4号楼", "5号楼", "南苑餐厅", "北苑餐厅",
         "科大游泳馆", "南九音乐厅", "中国轴承陈列馆"
     ]
-    private static let overview = ["开元校区北门", "图书馆", "文科1号楼", "公教1教学楼", "博园",
-                                   "致远楼", "农医教学楼", "新体育馆", "龙门实验室", "菁园15号楼"]
+    private static let overview = ["图书馆", "文科1号楼", "嘉园餐厅", "嘉园17号楼", "公教1教学楼", "博园",
+                                   "致远楼", "农医教学楼", "新体育馆", "龙门实验室", "菁园15号楼", "开元校区北门"]
 
     public var body: some View {
         GeometryReader { geometry in
@@ -217,7 +233,10 @@ public struct CampusMapCanvas: View {
         let visibleArea = CGRect(origin: .zero, size: projection.size).insetBy(dx: 3, dy: 3)
         let named = places.filter { $0.isCampusPoi || Self.landmarks.contains($0.name) }
         let featured = Self.overview.compactMap { name in named.first { $0.name == name } }
-        let remaining = named + places.filter { ["teaching", "sports", "library", "dining", "lab"].contains($0.category) || projection.zoom >= 1.35 }
+        let detailZoom: CGFloat = data.id == "kaiyuan" ? 1.95 : 1.35
+        let remaining = named + places.filter {
+            ["teaching", "sports", "library", "dining", "lab"].contains($0.category) || projection.zoom >= detailZoom
+        }
         let candidates = (selected.map { [$0] } ?? []) + featured + remaining
         var occupied: [CGRect] = []
         var seen: Set<String> = []

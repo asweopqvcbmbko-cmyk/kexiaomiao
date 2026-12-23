@@ -25,7 +25,8 @@ public struct HomeView: View {
     @State private var mapShortcutsOpen = false
     @SceneStorage("campus.home.cardsWasOpen") private var cardsWasOpen = false
     @SceneStorage("campus.home.toolsPage") private var cardPage = CardPage.common
-    @AppStorage("campus.home.pinnedModules") private var savedPins = "focus,exam,notices,schedule,power,chargers,card"
+    @AppStorage("campus.home.pinnedModules") private var savedPins = Self.defaultPins
+    private static let defaultPins = "focus,exam,notices,schedule,power,chargers,card"
     @ObservedObject public var controller: ChargeController
     public var onOpenChargers: () -> Void
     public var onOpenResources: () -> Void
@@ -57,9 +58,14 @@ public struct HomeView: View {
     @State private var mapQuery = ""
     @FocusState private var mapSearchFocused: Bool
 
-    private enum CardPage: String { case common, tools }
+    private enum CardPage: String, CaseIterable {
+        case common, tools
+        var label: String { self == .common ? "常用" : "工具" }
+        var accessibilityLabel: String { self == .common ? "常用卡片页" : "工具页" }
+    }
 
     private enum CardModule: String, CaseIterable, Identifiable {
+        static let academicCards: [Self] = [.focus, .exam, .notices, .schedule]
         case focus, exam, notices, schedule, power, chargers, card
         case food, classrooms, mentors, hekehui, guide, grades, fitness
 
@@ -95,9 +101,22 @@ public struct HomeView: View {
             case .food: return .sparkles
             case .classrooms: return .grid
             case .mentors: return .user
-            case .hekehui: return .folder
+            case .hekehui: return .sparkles
             case .guide: return .book
             case .fitness: return .heart
+            }
+        }
+
+        var toolLabel: String { self == .grades ? "成绩绩点" : title }
+
+        var palette: (light: String, deep: String, ink: String, night: String) {
+            switch self {
+            case .food: return ("#fef3c7", "#fde68a", "#b66209", "#fbbf24")
+            case .classrooms, .schedule: return ("#e0f2fe", "#bae6fd", "#0677ac", "#38bdf8")
+            case .hekehui, .fitness, .exam, .notices: return ("#ffe4e6", "#fecdd3", "#c72149", "#fb7185")
+            case .guide, .chargers: return ("#ccfbf1", "#99f6e4", "#0a8176", "#2dd4bf")
+            case .power, .card: return ("#ffedd5", "#fed7aa", "#bb5216", "#fb923c")
+            case .focus, .grades, .mentors: return ("#e0e7ff", "#c7d2fe", "#5244d0", "#a5b4fc")
             }
         }
 
@@ -289,9 +308,15 @@ public struct HomeView: View {
             if phase == .active { now = .now }
         }
         .sheet(isPresented: $pickupOpen) { PickupCodeView() }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $mentorsOpen) { CampusMentorsView() }
+        .fullScreenCover(isPresented: $foodOpen) { CampusFoodView() }
+        .fullScreenCover(isPresented: $fitnessOpen) { CampusFitnessView(academic: academic ?? AcademicController()) }
+        #else
         .sheet(isPresented: $mentorsOpen) { CampusMentorsView() }
         .sheet(isPresented: $foodOpen) { CampusFoodView() }
-        .sheet(isPresented: $fitnessOpen) { CampusFitnessView() }
+        .sheet(isPresented: $fitnessOpen) { CampusFitnessView(academic: academic ?? AcademicController()) }
+        #endif
         .sheet(isPresented: $powerOpen) {
             NavigationStack {
                 ScrollView {
@@ -658,11 +683,7 @@ public struct HomeView: View {
                             poiCapsule(.charger, icon: .bolt, tone: theme.hueTeal,
                                        badge: controller.state.value.map { _ in "\(campusRows.reduce(0) { $0 + $1.freePorts })" })
                         }
-                        dockAction(mapShortcutsOpen ? "收起快捷工具" : "快捷工具",
-                                   accessibilityLabel: mapShortcutsOpen ? "收起快捷工具" : "展开快捷工具",
-                                   icon: "square.grid.2x2", tint: theme.iris) {
-                            withAnimation(reduceMotion ? nil : Motion.spring) { mapShortcutsOpen.toggle() }
-                        }
+                        mapShortcutToggle
                     }
                 }
                 Button {
@@ -681,6 +702,22 @@ public struct HomeView: View {
             }
         }
         .animation(reduceMotion ? nil : Motion.spring, value: expandedPoi)
+    }
+
+    private var mapShortcutToggle: some View {
+        Button {
+            Haptics.light()
+            withAnimation(reduceMotion ? nil : Motion.spring) { mapShortcutsOpen.toggle() }
+        } label: {
+            CampusIcon(.chevronUp, size: 19, color: theme.ink, lineWidth: 2.3)
+                .rotationEffect(.degrees(mapShortcutsOpen ? 180 : 0))
+                .frame(width: 44, height: 44)
+                .background(theme.card, in: Circle())
+                .overlay(Circle().strokeBorder(theme.hairline, lineWidth: 1))
+                .shadowSpec(Shadows.control(theme))
+        }
+        .buttonStyle(PressScaleButtonStyle(scale: 0.95))
+        .accessibilityLabel(mapShortcutsOpen ? "收起地图快捷入口" : "展开地图快捷入口")
     }
 
     private func dockAction(_ title: String, accessibilityLabel: String, icon: String, tint: Color,
@@ -882,79 +919,125 @@ public struct HomeView: View {
     }
 
     private var cardsScroll: some View {
-        AdaptiveScroll {
-            LazyVStack(alignment: .leading, spacing: Space.gap, pinnedViews: [.sectionHeaders]) {
-                // handle + inline header
-                VStack(spacing: 4) {
-                    Button(action: returnToMap) {
-                        Capsule().fill(theme.outline).frame(width: 38, height: 4)
-                            .frame(maxWidth: .infinity).frame(height: 20)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("收起回到地图")
-
-
-                    HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(teachingWeek.map { "\(dateText) · 第 \($0) 教学周" } ?? dateText)
-                                .font(.campus(13.5, .semibold)).foregroundStyle(theme.grey)
-                            Text(weekdayText).font(.campus(Typescale.screenTitle, .bold))
-                                .foregroundStyle(theme.ink).tracking(-0.5)
-                        }
-                        Spacer()
-                        HStack(spacing: 8) {
-                            Button(action: returnToMap) {
-                                HStack(spacing: 5) {
-                                    CampusIcon(.map, size: 15, color: theme.iris)
-                                    Text("地图").font(.campus(13, .semibold)).foregroundStyle(theme.ink)
-                                }
-                                .padding(.horizontal, 13).frame(height: 38)
-                                .background(theme.card, in: Capsule()).shadowSpec(Shadows.control(theme))
+        ScrollViewReader { proxy in
+            AdaptiveScroll {
+                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
+                    Section {
+                        cardsHeader
+                            .id("home-cards-top")
+                            .simultaneousGesture(cardsPageSwipe)
+                        if controller.demoFixtures {
+                            NoticeBanner("演示数据 · 2026-12-18 充电桩样本")
+                            if !ProcessInfo.processInfo.arguments.contains("-demoFixtures") {
+                                Button("退出演示") { Task { await controller.exitDemo() } }
+                                    .font(.campus(13, .semibold)).foregroundStyle(theme.iris)
                             }
-                            .buttonStyle(PressScaleButtonStyle())
-                            headerRefreshCircle
                         }
-                    }
-                    .padding(.horizontal, 2)
-                    .padding(.bottom, 10)
-                }
-
-                Section {
-                    if controller.demoFixtures {
-                        NoticeBanner("演示数据 · 2026-12-18 充电桩样本")
-                        if !ProcessInfo.processInfo.arguments.contains("-demoFixtures") {
-                            Button("退出演示") { Task { await controller.exitDemo() } }
-                                .font(.campus(13, .semibold)).foregroundStyle(theme.iris)
+                        if cardPage == .common {
+                            commonCards
+                        } else {
+                            toolsGrid.simultaneousGesture(cardsPageSwipe)
                         }
+                        Color.clear.frame(height: 100)
+                    } header: {
+                        cardPagePicker
                     }
-                    if cardPage == .common {
-                        commonCards
-                    } else {
-                        toolsGrid
-                    }
-                    Color.clear.frame(height: 100)
-                } header: {
-                    CampusSegmented(options: [(CardPage.common, "常用"), (.tools, "工具")], selection: $cardPage,
-                                    liquid: true)
-                        .accessibilityLabel("首页卡片分类")
-                        .padding(.vertical, 4)
-                        .background(theme.ground)
                 }
+                .padding(.horizontal, 16)
+                #if os(iOS)
+                .background(alignment: .topLeading) {
+                    HomeCardsPullObserver(onPull: returnToMap).frame(width: 0, height: 0)
+                }
+                #else
+                .onGeometryChange(for: Bool.self) { geometry in
+                    geometry.frame(in: .named(cardsScrollSpace)).minY >= 46
+                } action: { pulledPastTop in
+                    if pulledPastTop { returnToMap() }
+                }
+                #endif
             }
-            .padding(.horizontal, 16)
-            #if os(iOS)
-            .background(alignment: .topLeading) {
-                HomeCardsPullObserver(onPull: returnToMap).frame(width: 0, height: 0)
-            }
-            #else
-            .onGeometryChange(for: Bool.self) { proxy in
-                proxy.frame(in: .named(cardsScrollSpace)).minY >= 46
-            } action: { pulledPastTop in
-                if pulledPastTop { returnToMap() }
-            }
-            #endif
+            .onChange(of: cardPage) { _, _ in proxy.scrollTo("home-cards-top") }
         }
+    }
+
+    private var cardsHeader: some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(cardPage == .common ? (teachingWeek.map { "\(dateText) · 第 \($0) 教学周" } ?? dateText)
+                     : "长按图标可添加到「常用」大卡片")
+                    .font(.campus(14, .semibold))
+                    .foregroundStyle(theme.grey)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(cardPage == .common ? weekdayText : "校园工具箱")
+                    .font(.campus(33, .bold))
+                    .foregroundStyle(theme.ink)
+                    .tracking(-0.5)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: returnToMap) {
+                HStack(spacing: 6) {
+                    CampusIcon(.map, size: 16, color: theme.iris)
+                    Text("地图").font(.campus(13.5, .semibold)).foregroundStyle(theme.ink)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .background(theme.card, in: Capsule())
+                .shadowSpec(Shadows.control(theme))
+            }
+            .buttonStyle(PressScaleButtonStyle())
+            headerRefreshCircle
+        }
+        .padding(.horizontal, 2)
+        .padding(.bottom, 3)
+    }
+
+    private var cardPagePicker: some View {
+        HStack(spacing: 3) {
+            ForEach(CardPage.allCases, id: \.self) { page in
+                let selected = page == cardPage
+                Button { selectCardsPage(page) } label: {
+                    ZStack {
+                        if selected {
+                            Capsule()
+                                .fill(theme.irisGradient)
+                                .shadow(color: theme.iris.opacity(0.35), radius: 5, x: 0, y: 3)
+                            Text(page.label).font(.campus(14, .bold)).foregroundStyle(.white)
+                        } else {
+                            Circle().fill(theme.grey.opacity(0.44)).frame(width: 9, height: 9)
+                        }
+                    }
+                    .frame(width: selected ? 57 : 34, height: 29)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleButtonStyle(scale: 0.94))
+                .accessibilityLabel(page.accessibilityLabel)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .background(theme.card, in: Capsule())
+        .overlay(Capsule().strokeBorder(theme.hairline, lineWidth: 1))
+        .shadowSpec(Shadows.control(theme))
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .background(theme.ground)
+    }
+
+    private var cardsPageSwipe: some Gesture {
+        DragGesture(minimumDistance: 36).onEnded { gesture in
+            let movement = gesture.translation
+            guard abs(movement.width) >= 48, abs(movement.width) > abs(movement.height) * 1.35 else { return }
+            selectCardsPage(movement.width < 0 ? .tools : .common)
+        }
+    }
+
+    private func selectCardsPage(_ page: CardPage) {
+        guard cardPage != page else { return }
+        Haptics.light()
+        withAnimation(reduceMotion ? nil : Motion.spring) { cardPage = page }
     }
 
     private func returnToMap() {
@@ -968,47 +1051,123 @@ public struct HomeView: View {
 
     private var commonCards: some View {
         let pinned = pinnedModules
+        let core = CardModule.academicCards
+        let serviceTiles: [CardModule] = [.chargers, .card]
+        let otherServices = CardModule.allCases.filter { !core.contains($0) && !serviceTiles.contains($0) && $0 != .power }
         return VStack(alignment: .leading, spacing: 12) {
-            ForEach(CardModule.allCases.filter(pinned.contains)) { module in
-                moduleCard(module)
-                    .contextMenu {
-                        Button("移到工具", systemImage: "square.grid.2x2") { togglePin(module) }
-                    }
+            ForEach(core.filter(pinned.contains)) { module in
+                pinnedCard(module).simultaneousGesture(cardsPageSwipe)
             }
             if pinned.isEmpty {
                 EmptyCard(title: "还没有常用卡片", sub: "切到工具，长按图标即可加入常用。", icon: .grid)
             }
+            HStack {
+                SectionRow("常用服务")
+                Spacer(minLength: 8)
+                Button { selectCardsPage(.tools) } label: {
+                    HStack(spacing: 4) {
+                        Text("长按自定义 · 滑动切换工具").font(.campus(11.5, .semibold))
+                        CampusIcon(.arrow, size: 10, color: theme.grey)
+                    }
+                    .foregroundStyle(theme.grey)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 4)
+            .simultaneousGesture(cardsPageSwipe)
+            if pinned.contains(.power) { pinnedCard(.power) }
+            if serviceTiles.contains(where: pinned.contains) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(serviceTiles.filter(pinned.contains)) { pinnedCard($0) }
+                }
+                .simultaneousGesture(cardsPageSwipe)
+            }
+            ForEach(otherServices.filter(pinned.contains)) { module in
+                pinnedCard(module).simultaneousGesture(cardsPageSwipe)
+            }
         }
+    }
+
+    private func pinnedCard(_ module: CardModule) -> some View {
+        moduleCard(module)
+            .contextMenu {
+                Button("立即打开", systemImage: "arrow.up.right") { openModule(module) }
+                Button("移到工具（变小图标）", systemImage: "square.grid.2x2") { togglePin(module) }
+            }
     }
 
     private var toolsGrid: some View {
         let tools = CardModule.allCases.filter { !pinnedModules.contains($0) }
         return VStack(alignment: .leading, spacing: 14) {
-            SectionRow("校园工具")
+            HStack(spacing: 8) {
+                (Text("校园工具箱").fontWeight(.bold).foregroundColor(theme.ink)
+                 + Text(" · 长按图标可添加到「常用」大卡片").foregroundColor(theme.slate))
+                    .font(.campus(12.5))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if savedPins != Self.defaultPins {
+                    Button("恢复默认") {
+                        savedPins = Self.defaultPins
+                        Haptics.light()
+                    }
+                    .font(.campus(11, .semibold)).foregroundStyle(theme.iris)
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.hairline, lineWidth: 1))
             if tools.isEmpty {
                 EmptyCard(title: "所有工具都在常用页", sub: "长按常用卡片可以移回这里。", icon: .grid)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 4), spacing: 16) {
-                    ForEach(tools) { module in
-                        Button { openModule(module) } label: {
-                            VStack(spacing: 6) {
-                                CampusIcon(module.icon, size: 22, color: theme.iris)
-                                    .frame(width: 48, height: 48)
-                                    .background(theme.irisTint, in: RoundedRectangle(cornerRadius: 14))
-                                Text(module.title).font(.campus(11, .semibold))
-                                    .foregroundStyle(theme.ink).lineLimit(2).multilineTextAlignment(.center)
-                                    .frame(minHeight: 30)
+                SurfaceCard(padding: 11) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 5), count: 4),
+                              spacing: 14) {
+                        ForEach(tools) { module in
+                            Button { openModule(module) } label: {
+                                VStack(spacing: 7) {
+                                    toolIcon(module)
+                                    Text(module.toolLabel).font(.campus(12, .semibold))
+                                        .foregroundStyle(theme.ink).lineLimit(2).multilineTextAlignment(.center)
+                                        .frame(minHeight: 22)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(PressScaleButtonStyle())
-                        .contextMenu {
-                            Button("加到常用", systemImage: "pin") { togglePin(module) }
+                            .buttonStyle(PressScaleButtonStyle())
+                            .contextMenu {
+                                Button("立即打开", systemImage: "arrow.up.right") { openModule(module) }
+                                Button("添加到常用（变大卡片）", systemImage: "pin") { togglePin(module) }
+                            }
                         }
                     }
+                    .padding(.vertical, 8)
                 }
             }
         }
+    }
+
+    private func toolIcon(_ module: CardModule) -> some View {
+        let palette = module.palette
+        let ink = Color(hex: theme.isDark ? palette.night : palette.ink)
+        let colors = theme.isDark ? [ink.opacity(0.27), ink.opacity(0.17)] :
+            [Color(hex: palette.light), Color(hex: palette.deep)]
+        return Group {
+            if module == .food {
+                Image(systemName: "fork.knife")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(ink)
+                    .accessibilityHidden(true)
+            } else {
+                CampusIcon(module.icon, size: 22, color: ink)
+            }
+        }
+            .frame(width: 49, height: 49)
+            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(theme.isDark ? 0.09 : 0.5), lineWidth: 1))
+            .shadow(color: .black.opacity(theme.isDark ? 0.2 : 0.06), radius: 5, x: 0, y: 3)
     }
 
     private func togglePin(_ module: CardModule) {
@@ -1126,9 +1285,11 @@ public struct HomeView: View {
         let totals = controller.totals
         return Button { openModule(.chargers) } label: {
             SurfaceCard(padding: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("充电桩 · 全校", systemImage: "bolt")
-                        .font(.campus(13.5, .semibold)).foregroundStyle(theme.hueTeal)
+                VStack(alignment: .leading, spacing: 4) {
+                    CampusIcon(.bolt, size: 18, color: theme.hueTeal)
+                        .frame(width: 36, height: 36)
+                        .background(theme.hueTeal.opacity(0.15), in: RoundedRectangle(cornerRadius: Radius.thumb))
+                    Text("充电桩 · 全校").font(.campus(12.5)).foregroundStyle(theme.grey).padding(.top, 6)
                     if controller.state.value != nil {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text("\(totals.free)").font(.campus(26, .bold)).foregroundStyle(theme.ink).monospacedDigit()
@@ -1147,7 +1308,7 @@ public struct HomeView: View {
                             .font(.campus(12.5)).foregroundStyle(theme.grey)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
             }
         }
         .buttonStyle(PressScaleButtonStyle())

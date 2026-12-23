@@ -153,9 +153,10 @@ public struct CampusClassSession: Codable, Hashable, Identifiable, Sendable {
 #if os(iOS)
 import ActivityKit
 import AppIntents
+import UserNotifications
 
 public struct EndCampusClassActivityIntent: LiveActivityIntent {
-    public static let title: LocalizedStringResource = "结束课程实况"
+    public static let title: LocalizedStringResource = "取消本次提醒"
     @Parameter(title: "课程实况") public var sessionID: String
 
     public init() {}
@@ -164,6 +165,13 @@ public struct EndCampusClassActivityIntent: LiveActivityIntent {
     public func perform() async throws -> some IntentResult {
         CampusClassActivityAttributes.markStopped(sessionID)
         for activity in Activity<CampusClassActivityAttributes>.activities where activity.attributes.session.id == sessionID {
+            let session = activity.attributes.session
+            let identifiers = session.segments.map {
+                CampusClassActivityAttributes.notificationID(day: session.day, period: $0.period, name: session.name)
+            }
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: identifiers)
+            center.removeDeliveredNotifications(withIdentifiers: identifiers)
             await activity.end(nil, dismissalPolicy: .immediate)
         }
         return .result()
@@ -194,6 +202,13 @@ public struct CampusClassActivityAttributes: ActivityAttributes {
     public let session: CampusClassSession
     public let startsAt: Date
     private static let stoppedKey = "campus.classActivity.stopped"
+    public static let notificationPrefix = "campus.academic.course."
+    public static let focusHelpURL = URL(string: "kexiaomiao://academic/focus-help")!
+
+    public static func notificationID(day: Date, period: Int, name: String) -> String {
+        let start = CampusTeachingClock.calendar.startOfDay(for: day)
+        return notificationPrefix + "\(Int(start.timeIntervalSince1970)):\(period):\(name)"
+    }
 
     public init(session: CampusClassSession, startsAt: Date) {
         self.session = session
@@ -213,8 +228,9 @@ public struct CampusClassActivityAttributes: ActivityAttributes {
 
 public extension CampusClassSession {
     static func preview(at date: Date) -> Self {
-        Self(courseID: "activity-preview", name: "课程实况测试", room: "教室示例",
-             segments: [Segment(period: 1, start: date.addingTimeInterval(90), end: date.addingTimeInterval(120))])
+        Self(courseID: "activity-preview", name: "高等数学（实况预览）", room: "教室示例",
+             segments: [Segment(period: 1, start: date.addingTimeInterval(60), end: date.addingTimeInterval(120)),
+                        Segment(period: 2, start: date.addingTimeInterval(135), end: date.addingTimeInterval(195))])
     }
 }
 #endif

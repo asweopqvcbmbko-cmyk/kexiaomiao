@@ -37,6 +37,63 @@ public enum CampusFitness {
         public var total: Double { standard + Double(extra + campus) }
     }
 
+    public struct ScoreReport: Sendable {
+        public let records: [ScoreRecord]
+        public let fetchedAt: Date
+
+        public init(records: [ScoreRecord], fetchedAt: Date) {
+            self.records = records
+            self.fetchedAt = fetchedAt
+        }
+    }
+
+    public struct ScoreRecord: Decodable, Equatable, Sendable {
+        public let year: String
+        public let total: String?
+        public let level: String?
+        public let metrics: [ScoreMetric]
+
+        private var yearKey: String {
+            year.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"(?:学年|年度|年)$"#, with: "", options: .regularExpression)
+        }
+
+        public static func merging(_ incoming: [ScoreRecord], into previous: [ScoreRecord]) -> [ScoreRecord] {
+            var merged = previous
+            for record in incoming {
+                let generic = ["体测成绩", "最新体测"].contains(record.yearKey)
+                let index = merged.firstIndex { $0.yearKey == record.yearKey }
+                if let index {
+                    let old = merged[index]
+                    var metrics = old.metrics
+                    for metric in record.metrics {
+                        if let i = metrics.firstIndex(where: { $0.name == metric.name }) {
+                            let prior = metrics[i]
+                            metrics[i] = metric.value == prior.value
+                                ? ScoreMetric(name: metric.name, value: metric.value,
+                                              score: metric.score ?? prior.score, level: metric.level ?? prior.level)
+                                : metric
+                        } else {
+                            metrics.append(metric)
+                        }
+                    }
+                    merged[index] = ScoreRecord(year: old.year, total: record.total ?? old.total,
+                                                level: record.level ?? old.level, metrics: metrics)
+                } else if !generic || merged.isEmpty {
+                    merged.append(record)
+                }
+            }
+            return merged
+        }
+    }
+
+    public struct ScoreMetric: Decodable, Equatable, Sendable {
+        public let name: String
+        public let value: String
+        public let score: String?
+        public let level: String?
+    }
+
     private static let thresholds: [String: [[Double]]] = {
         guard let url = Bundle.module.url(forResource: "fitness-thresholds", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return [:] }
@@ -55,8 +112,11 @@ public enum CampusFitness {
     }
 
     public static func runBonus(count: Int, freshman: Bool) -> Int {
-        let tiers = freshman ? [50, 61, 71, 81, 91] : [100, 121, 141, 161, 181]
-        return tiers.filter { count >= $0 }.count
+        runThresholds(freshman: freshman).filter { count >= $0 }.count
+    }
+
+    public static func runThresholds(freshman: Bool) -> [Int] {
+        freshman ? [50, 61, 71, 81, 91] : [100, 121, 141, 161, 181]
     }
 
     public static func estimate(_ values: [Metric: Double], group: Group, runs: Int, freshman: Bool) -> Result {

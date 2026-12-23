@@ -113,6 +113,7 @@ public struct CampusRootView: View {
     #endif
     @State private var classroomFocus: CampusRoomFocus?
     @State private var academicRoute: AcademicCourseRoute?
+    @State private var showClassFocusHelp = false
     @State private var profileSubpage = false
     public var configuration: TabConfiguration
 
@@ -203,6 +204,12 @@ public struct CampusRootView: View {
                 .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .onOpenURL { url in
+            #if os(iOS)
+            if url == CampusClassActivityAttributes.focusHelpURL {
+                showClassFocusHelp = true
+                return
+            }
+            #endif
             if let route = ChargePortRoute(url: url) {
                 switchTab(.chargers)
                 requestedPort = route
@@ -263,6 +270,11 @@ public struct CampusRootView: View {
         } message: { notice in
             Text(notice.message)
         }
+        .alert("上课勿扰", isPresented: $showClassFocusHelp) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("从屏幕右上角下滑打开控制中心，点「专注模式 → 勿扰模式」。点「勿扰模式」旁的更多选项可设置开启时长。")
+        }
         .sheet(isPresented: $showReleaseNotes) {
             NavigationStack {
                 ScrollView { CampusUpdatesView(updates: updates).padding(16) }
@@ -286,7 +298,7 @@ public struct CampusRootView: View {
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             } else {
-                await CampusClassLiveActivity.shared.clearSchedule()
+                await CampusClassLiveActivity.shared.clearSchedule(keepingPreview: true)
                 CampusAcademicReminders.shared.reschedule()
             }
         }

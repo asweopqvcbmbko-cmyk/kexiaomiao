@@ -97,6 +97,7 @@ targets:
           CampusMapLocation: 在你点击定位时，临时使用精确位置来显示校园地图上的当前位置或计算到充电站的距离。
         NSCalendarsFullAccessUsageDescription: 用于将你选择的一周课程写入科小喵专用日历，并更新之前同步的课程。
         NSAlarmKitUsageDescription: 用于为你选中的课程设置上课闹钟。
+        NSCameraUsageDescription: 用于你主动拍摄美食菜品、菜单或食堂窗口的照片。
         NSPhotoLibraryAddUsageDescription: 用于将你选择的二维码与资料图片保存到相册。
         LSRequiresIPhoneOS: true
         UISupportedDevices:
