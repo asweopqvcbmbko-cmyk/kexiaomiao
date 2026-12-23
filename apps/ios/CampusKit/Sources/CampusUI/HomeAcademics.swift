@@ -76,7 +76,7 @@ struct HomeAcademicCards: View {
     }
 
     private func groups(on date: Date) -> [Group] {
-        let lessons = TimetableEntry.today(controller.courses, week: controller.teachingWeek(at: date), at: date)
+        let lessons = TimetableEntry.today(controller.effectiveCourses, week: controller.teachingWeek(at: date), at: date)
         let byTime = Dictionary(grouping: lessons) { lesson in
             ClassTime(start: TimetableEntry.times(period: lesson.first, date: date).0,
                       end: TimetableEntry.times(period: lesson.last, date: date).1)

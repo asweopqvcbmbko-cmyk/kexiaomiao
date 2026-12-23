@@ -106,6 +106,7 @@ public struct CampusRootView: View {
     @State private var openNoticesRequest: UUID?
     #if os(iOS)
     @AppStorage(CampusNoticeDigest.openRequestKey) private var pendingNoticeRequest = ""
+    @AppStorage(CampusAcademicReminders.reviewKey) private var examReviewReminders = false
     @AppStorage(CampusAcademicReminders.openRequestKey) private var pendingAcademicRequest = ""
     @AppStorage(CampusClassLiveActivity.key) private var liveClasses = false
     @AppStorage(CampusAcademicReminders.courseLeadKey) private var classLeadMinutes = 15
@@ -168,7 +169,7 @@ public struct CampusRootView: View {
                 case .study:
                     StudyHomeView(controller: study, academic: academic)
                 case .resources:
-                    ResourcesView(controller: controller, catalog: catalog)
+                    ResourcesView(controller: controller, catalog: catalog, study: study, academic: academic)
                 case .chargers:
                     ChargersView(controller: controller, openKey: $chargerOpenKey, requestedPort: requestedPort, onRefresh: {})
                 case .profile:
@@ -234,6 +235,9 @@ public struct CampusRootView: View {
             if request == "study" {
                 academicDestination = nil
                 switchTab(.study)
+            } else if request == "resources" {
+                academicDestination = nil
+                switchTab(.resources)
             } else if request == "power" {
                 academicDestination = nil
                 switchTab(.home)
@@ -292,6 +296,11 @@ public struct CampusRootView: View {
         }
         #endif
         .task { if !controller.demoFixtures { await academic.restoreIfNeeded() } }
+        #if os(iOS)
+        .task(id: examReviewReminders) {
+            if examReviewReminders && !controller.demoFixtures { await catalog.loadIfNeeded() }
+        }
+        #endif
         .onChange(of: academic.connected) { _, connected in
             if !connected { notices.invalidatePortal() }
         }

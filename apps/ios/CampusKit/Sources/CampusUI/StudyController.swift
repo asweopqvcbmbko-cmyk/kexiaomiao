@@ -442,6 +442,13 @@ final class StudyController: ObservableObject {
         defaults.removeObject(forKey: Self.completedKey)
     }
 
+    var upcomingStudyExams: [(task: StudyTask, date: Date)] {
+        todo.compactMap { task in
+            guard task.kind == .exam, let date = taskDeadlines[task.id] else { return nil }
+            return (task, date)
+        }
+    }
+
     private func syncWidget() {
         #if os(iOS)
         if connected, tasks != nil {

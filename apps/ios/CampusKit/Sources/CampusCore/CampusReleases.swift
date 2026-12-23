@@ -19,7 +19,7 @@ public struct CampusReleaseManifest: Decodable, Sendable {
     public static let repositoryURL = URL(string: "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao")!
     public static let releasesURL = repositoryURL.appendingPathComponent("releases")
     public static let manifestURL = URL(string: "https://raw.githubusercontent.com/asweopqvcbmbko-cmyk/kexiaomiao/main/update-manifest.json")!
-    public static let portBaseline = "0.4.0"
+    public static let portBaseline = "0.4.1"
 
     public let schemaVersion: Int
     public let stable: Release
