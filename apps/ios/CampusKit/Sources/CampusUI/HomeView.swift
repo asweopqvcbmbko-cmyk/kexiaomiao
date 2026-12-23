@@ -500,10 +500,6 @@ public struct HomeView: View {
         let unread = notices.unreadCount
         return HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 8) {
-                CampusSegmented(options: [(CardPage.common, "常用"), (.tools, "工具")], selection: $cardPage,
-                                liquid: true)
-                    .accessibilityLabel("首页卡片分类")
-
                 if controller.demoFixtures {
                     mapPill(icon: .bolt, tone: theme.hueTeal, label: "演示样本")
                 }
@@ -887,7 +883,7 @@ public struct HomeView: View {
 
     private var cardsScroll: some View {
         AdaptiveScroll {
-            VStack(alignment: .leading, spacing: Space.gap) {
+            LazyVStack(alignment: .leading, spacing: Space.gap, pinnedViews: [.sectionHeaders]) {
                 // handle + inline header
                 VStack(spacing: 4) {
                     Button(action: returnToMap) {
@@ -924,19 +920,27 @@ public struct HomeView: View {
                     .padding(.bottom, 10)
                 }
 
-                if controller.demoFixtures {
-                    NoticeBanner("演示数据 · 2026-12-18 充电桩样本")
-                    if !ProcessInfo.processInfo.arguments.contains("-demoFixtures") {
-                        Button("退出演示") { Task { await controller.exitDemo() } }
-                            .font(.campus(13, .semibold)).foregroundStyle(theme.iris)
+                Section {
+                    if controller.demoFixtures {
+                        NoticeBanner("演示数据 · 2026-12-18 充电桩样本")
+                        if !ProcessInfo.processInfo.arguments.contains("-demoFixtures") {
+                            Button("退出演示") { Task { await controller.exitDemo() } }
+                                .font(.campus(13, .semibold)).foregroundStyle(theme.iris)
+                        }
                     }
+                    if cardPage == .common {
+                        commonCards
+                    } else {
+                        toolsGrid
+                    }
+                    Color.clear.frame(height: 100)
+                } header: {
+                    CampusSegmented(options: [(CardPage.common, "常用"), (.tools, "工具")], selection: $cardPage,
+                                    liquid: true)
+                        .accessibilityLabel("首页卡片分类")
+                        .padding(.vertical, 4)
+                        .background(theme.ground)
                 }
-                if cardPage == .common {
-                    commonCards
-                } else {
-                    toolsGrid
-                }
-                Color.clear.frame(height: 100)
             }
             .padding(.horizontal, 16)
             #if os(iOS)
