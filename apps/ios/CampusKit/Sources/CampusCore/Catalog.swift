@@ -82,6 +82,17 @@ public enum HekehuiCatalog {
 
     public struct Contributor: Codable, Equatable, Sendable {
         public var name: String?
+        private enum CodingKeys: String, CodingKey { case name }
+
+        public init(from decoder: Decoder) throws {
+            let single = try decoder.singleValueContainer()
+            if let displayName = try? single.decode(String.self) {
+                name = displayName
+            } else {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                name = try fields.decodeIfPresent(String.self, forKey: .name)
+            }
+        }
     }
 
     public struct JobItem: Codable, Equatable, Sendable, Identifiable {
