@@ -1,0 +1,16 @@
+name: Verify CampusKit
+on:
+  push:
+    branches: [fix/live-grades-fitness]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swift test
+        working-directory: apps/ios/CampusKit

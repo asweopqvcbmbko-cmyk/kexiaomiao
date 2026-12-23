@@ -183,7 +183,7 @@ public final class CampusClassLiveActivity: ObservableObject {
                            showProgress: defaults.object(forKey: Self.progressKey) as? Bool ?? true,
                            showBreakCountdown: defaults.object(forKey: Self.breakKey) as? Bool ?? true,
                            showActions: defaults.object(forKey: Self.actionsKey) as? Bool ?? true),
-              staleDate: session.end)
+              staleDate: session.boundaries(after: now).first ?? session.end)
     }
 
     func startPreview() async throws {

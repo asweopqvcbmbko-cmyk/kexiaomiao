@@ -3,6 +3,27 @@ import Foundation
 import Testing
 
 struct Upstream041Tests {
+    @Test func semesterRoundingPrecedesCreditWeighting() throws {
+        let rows = [
+            ["学年学期", "课程名称", "性质", "学分", "总评成绩", "绩点"],
+            ["A", "甲", "限选", "1", "80", "3.02"],
+            ["A", "乙", "公选", "1", "80", "3.03"],
+            ["B", "丙", "选修", "2", "90", "4"]
+        ]
+        let records = try #require(CampusGrades.parse(tables: [rows], empty: false))
+        let summary = CampusGrades.summarize(records)
+        #expect(summary.termSummaries.map(\.gpa) == [3.03, 4])
+        #expect(summary.gpa == 3.52)
+    }
+
+    @Test func fitnessDistancesKeepWholeValues() {
+        for raw in ["2.22", "2.22m", "222", "222 cm"] {
+            #expect(CampusFitness.displayValue(name: "立定跳远", value: raw) == "222 cm")
+        }
+        #expect(CampusFitness.displayValue(name: "身高", value: "1.75米") == "175 cm")
+        #expect(CampusFitness.displayValue(name: "体重", value: "65") == "65 kg")
+    }
+
     @Test func gradeParsingAndWeightsUseOfficialResults() throws {
         let rows = [
             ["学年学期", "课程名称", "课程代码", "性质", "学分", "总评成绩", "最终成绩", "绩点"],

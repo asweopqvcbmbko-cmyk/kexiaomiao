@@ -175,7 +175,7 @@ struct CampusClassActivityWidget: Widget {
         let start = Date()
         let session = context.attributes.session
         return TimelineView(.explicit([start] + session.boundaries(after: start))) { timeline in
-            let stage = session.phase(at: max(timeline.date, start))
+            let stage = session.phase(at: max(timeline.date, Date()))
             content(stage.kind, stage.kind == .upcoming ? context.state.interval : stage.interval)
         }
     }
