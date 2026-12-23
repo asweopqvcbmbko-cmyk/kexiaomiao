@@ -37,7 +37,7 @@ final class CampusReleaseController: ObservableObject {
     }
 
     var updateAvailable: Bool {
-        selfSignUpdate != nil || storeUpdate != nil || manifest?.hasNewUpstreamRelease == true
+        selfSignUpdate != nil || storeUpdate != nil || (selfSignBuild == nil && manifest?.hasNewUpstreamRelease == true)
     }
 
     var storeUpdate: CampusAppStoreRelease? {
@@ -80,7 +80,7 @@ final class CampusReleaseController: ObservableObject {
         if let update = storeUpdate, defaults.string(forKey: Self.storeReminderKey) != update.version {
             return Notice(id: update.version, title: "iOS 有新版本", message: "科小喵 iOS v\(update.version) 已在 App Store 发布。", channel: .appStore(update.url))
         }
-        guard let manifest, manifest.hasNewUpstreamRelease,
+        guard selfSignBuild == nil, let manifest, manifest.hasNewUpstreamRelease,
               defaults.string(forKey: Self.reminderKey) != manifest.stable.tag else { return nil }
         return Notice(id: manifest.stable.tag, title: "上游有新版本", message: "科小喵 \(manifest.stable.tag) 已发布，更新说明可在软件更新页查看。", channel: .upstream)
     }

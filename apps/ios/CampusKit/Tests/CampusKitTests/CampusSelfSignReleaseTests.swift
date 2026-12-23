@@ -120,3 +120,16 @@ struct CampusSelfSignReleaseTests {
         return asset
     }
 }
+
+@Test("The HTML fallback scans the most recent stable tags when the newest release has no IPA")
+func recentStableFallbackTags() throws {
+    let data = Data(#"""
+        {"schemaVersion":1,"stable":{"channel":"stable","versionCode":50,"versionName":"0.4.4","notes":""},
+         "changelog":[{"channel":"stable","versionCode":49,"versionName":"0.4.3","notes":""},
+                      {"channel":"beta","versionCode":48,"versionName":"0.5.0","notes":""},
+                      {"channel":"stable","versionCode":47,"versionName":"0.4.1","notes":""},
+                      {"channel":"stable","versionCode":46,"versionName":"0.4.0","notes":""}]}
+        """#.utf8)
+    let manifest = try CampusReleaseManifest.parse(data)
+    #expect(CampusSelfSignRelease.fallbackTags(in: manifest, after: "v0.4.0", excluding: "v0.4.4") == ["v0.4.3", "v0.4.1"])
+}

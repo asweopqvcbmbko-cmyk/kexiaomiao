@@ -13,7 +13,7 @@ const ALLOWED_DISCIPLINES = new Set([
   '考研与学科竞赛',
 ]);
 
-const ALLOWED_FILE_TYPES = new Set(['pdf', 'docx', 'pptx', 'zip']);
+const ALLOWED_FILE_TYPES = new Set(['pdf', 'docx', 'pptx', 'zip', 'image']);
 const ALLOWED_SOURCE_TYPES = new Set(['official', 'ugc', 'curated']);
 const R2_PREFIX = 'https://files.luoyangcampus.cn/uploads/';
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -83,7 +83,7 @@ if (errors.length === 0) {
       errors.push(`resources[${item.id}]: invalid discipline "${item.discipline}"`);
     }
     if (!ALLOWED_FILE_TYPES.has(item.fileType)) {
-      errors.push(`resources[${item.id}]: fileType must be one of pdf, docx, pptx, zip`);
+      errors.push(`resources[${item.id}]: fileType must be one of pdf, docx, pptx, zip, image`);
     }
     if (typeof item.fileSizeBytes !== 'number' || item.fileSizeBytes <= 0) {
       errors.push(`resources[${item.id}]: fileSizeBytes must be > 0`);
@@ -110,6 +110,14 @@ if (errors.length === 0) {
     }
     if (item.sourceType !== undefined && !ALLOWED_SOURCE_TYPES.has(item.sourceType)) {
       errors.push(`resources[${item.id}]: sourceType must be one of official, ugc, curated`);
+    }
+    if (item.images !== undefined) {
+      if (
+        !Array.isArray(item.images) ||
+        item.images.some((img) => !img || typeof img.url !== 'string' || !img.url.startsWith(R2_PREFIX))
+      ) {
+        errors.push(`resources[${item.id}]: images must be an array of objects with r2 url starting with ${R2_PREFIX}`);
+      }
     }
   }
 

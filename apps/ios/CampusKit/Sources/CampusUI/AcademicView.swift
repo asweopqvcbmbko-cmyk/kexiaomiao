@@ -3,7 +3,7 @@ import CampusDesign
 import CampusCore
 
 enum AcademicSection: String, Identifiable {
-    case account, schedule, exams
+    case account, schedule, exams, grades
 
     var id: String { rawValue }
     var title: String {
@@ -11,6 +11,7 @@ enum AcademicSection: String, Identifiable {
         case .account: return "教务账号"
         case .schedule: return "课表"
         case .exams: return "考试"
+        case .grades: return "成绩与绩点"
         }
     }
 }
@@ -113,6 +114,9 @@ struct AcademicView: View {
     @AppStorage("campus.schedule.mode") private var mode: ScheduleMode = .day
     @State private var selected: TimetableEntry?
     @State private var showConflicts = false
+    @State private var editingSchedule: CampusScheduleDraft?
+    @State private var queuedScheduleEdit: CampusScheduleDraft?
+    @State private var calendarOpen = false
     @State private var pendingCourse: TimetableEntry?
     @State private var arrangementsExpanded: Bool?
     @State private var showAllArrangements = false
@@ -127,7 +131,7 @@ struct AcademicView: View {
     private var selectedWeek: Int? { week ?? controller.teachingWeek() }
     private var activeWeek: Int { selectedWeek ?? 1 }
     private var entries: [TimetableEntry] {
-        selectedWeek.map { TimetableEntry.entries(controller.courses ?? [], week: $0) } ?? []
+        selectedWeek.map { TimetableEntry.entries(controller.effectiveCourses ?? [], week: $0) } ?? []
     }
 
     init(controller: AcademicController, section: AcademicSection, route: Binding<AcademicCourseRoute?> = .constant(nil),
@@ -144,7 +148,7 @@ struct AcademicView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let message = controller.message { NoticeBanner(message) }
-                    if controller.sessionNeedsLogin, section != .account,
+                    if controller.sessionNeedsLogin, section == .schedule || section == .exams,
                        section == .schedule ? controller.courses != nil : controller.exams != nil {
                         action("重新验证教务账号", icon: .user, handler: openLogin)
                     }
@@ -157,6 +161,8 @@ struct AcademicView: View {
                         accountCard
                     case .schedule:
                         if controller.courses != nil { timetable } else { unavailable(.schedule) }
+                    case .grades:
+                        CampusGradesContent(controller: controller, onLogin: openLogin, onWebsite: { openWebsite(.grades) })
                     case .exams:
                         if let exams = controller.exams { examList(exams) } else { unavailable(.exams) }
                     }
@@ -164,12 +170,21 @@ struct AcademicView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
             }
-            .refreshable { if controller.canSync { await controller.refresh() } }
+            .refreshable {
+                if controller.canSync {
+                    if section == .grades { await controller.loadGrades() }
+                    else { await controller.refresh() }
+                }
+            }
             .campusPinnedHeader(bottom: 14) {
-                CampusHeader(title: section.title, sub: controller.term.isEmpty ? nil : controller.term,
-                             onBack: { dismiss() }, onRefresh: {
-                                 if controller.canSync { Task { await controller.refresh() } } else { openLogin() }
-                             }, refreshing: controller.loading)
+                let gradeDate = controller.gradesFetchedAt?.formatted(.dateTime.month().day().hour().minute())
+                let subtitle = section == .grades ? gradeDate.map { "更新于 " + $0 } :
+                    (controller.term.isEmpty ? nil : controller.term)
+                CampusHeader(title: section.title, sub: subtitle, onBack: { dismiss() }, onRefresh: {
+                    if !controller.canSync || (section == .grades && controller.sessionNeedsLogin) { openLogin() }
+                    else if section == .grades { Task { await controller.loadGrades() } }
+                    else { Task { await controller.refresh() } }
+                }, refreshing: section == .grades ? controller.gradesLoading : controller.loading)
             }
         }
         .task { await controller.restoreIfNeeded() }
@@ -187,13 +202,22 @@ struct AcademicView: View {
         #else
         .sheet(isPresented: $loginOpen) { AcademicLoginView(controller: controller).frame(minWidth: 360, minHeight: 620) }
         #endif
-        .sheet(item: $selected) { item in
+        .sheet(item: $selected, onDismiss: {
+            editingSchedule = queuedScheduleEdit
+            queuedScheduleEdit = nil
+        }) { item in
             let conflicts = conflictingEntries(item, in: entries)
             NavigationStack {
                 VStack(alignment: .leading, spacing: 8) {
                     lesson(item, compact: false)
                     #if os(iOS)
-                    if let date = date(for: item.slot.weekday) { CampusClassLiveControl(entry: item, day: date) }
+                    if let date = date(for: item.slot.weekday) {
+                        CampusClassLiveControl(entry: item, day: date)
+                        if #available(iOS 26.0, *),
+                           let starts = CampusTeachingClock.date(on: date, clock: TimetableEntry.times(period: item.first, date: date).0) {
+                            CampusCourseAlarm(entry: item, starts: starts)
+                        }
+                    }
                     #endif
                     if !item.slot.weeks.isEmpty {
                         Text("周次 \(item.slot.weeks)").font(.campus(13)).foregroundStyle(theme.grey)
@@ -205,6 +229,18 @@ struct AcademicView: View {
                             }
                         }
                         .font(.campus(13, .semibold)).tint(theme.iris)
+                    }
+                    action("编辑本周安排", icon: .calendar) {
+                        if let existing = controller.scheduleEdits.first(where: { "personal-\($0.id.uuidString)" == item.course.index }) {
+                            queuedScheduleEdit = CampusScheduleDraft(edit: existing)
+                        } else if let official = controller.courses?.first(where: { $0.id == item.course.id }),
+                                  let source = official.slots.first(where: {
+                                      $0.weekday == item.slot.weekday && $0.room == item.slot.room &&
+                                          Set(item.span).isSubset(of: Set($0.periods)) && $0.includes(week: activeWeek)
+                                  }) {
+                            queuedScheduleEdit = CampusScheduleDraft(entry: item, officialSlot: source, week: activeWeek)
+                        }
+                        selected = nil
                     }
                     if !item.slot.room.isEmpty {
                         action("定位教室", icon: .pin, primary: true) {
@@ -221,7 +257,17 @@ struct AcademicView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("关闭") { selected = nil } }
                 }
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $editingSchedule) { draft in
+            CampusScheduleEditView(draft: draft, onSave: {
+                await controller.saveScheduleEdit($0)
+            }, onRemove: {
+                await controller.removeScheduleEdit($0)
+            })
+        }
+        .sheet(isPresented: $calendarOpen) {
+            CampusScheduleCalendarView(week: activeWeek, entries: entries, dateForDay: date(for:))
         }
         .sheet(isPresented: $showConflicts, onDismiss: {
             selected = pendingCourse
@@ -240,6 +286,7 @@ struct AcademicView: View {
                 if controller.connected {
                     action("课表", icon: .calendar) { section = .schedule }
                     action("考试安排", icon: .cap) { section = .exams }
+                    action("成绩与绩点", icon: .cap) { section = .grades }
                     Button("退出教务账号", role: .destructive) {
                         Task { await controller.signOut() }
                     }
@@ -320,6 +367,24 @@ struct AcademicView: View {
             let summer = (5...9).contains(TimetableEntry.calendar.component(.month, from: date(for: 1) ?? .now))
             Text((mode == .day ? "左右滑动切换日期 · " : "") + (summer ? "夏季作息" : "冬季作息") + "（通用参考）")
                 .font(.campus(11)).foregroundStyle(theme.grey)
+            if let week = selectedWeek {
+                action("添加个人日程", icon: .calendar) {
+                    editingSchedule = CampusScheduleDraft(week: week, day: day)
+                }
+                let edits = controller.scheduleEdits.filter { $0.week == week }
+                if !edits.isEmpty {
+                    Menu("管理本周自定义安排") {
+                        ForEach(edits) { edit in
+                            Button(edit.hidden ? "已隐藏 · " + edit.name : edit.name) {
+                                editingSchedule = CampusScheduleDraft(edit: edit)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .font(.campus(13.5, .semibold))
+                }
+                action("同步日历 / 导出 .ics", icon: .download) { calendarOpen = true }
+            }
             action("打开教务原表", icon: .external) { openWebsite(.schedule) }
         }
         .onChange(of: activeWeek) { _, _ in
@@ -341,7 +406,7 @@ struct AcademicView: View {
     }
 
     private func applyCourseRoute() {
-        guard let route, route != handledRoute, let current = controller.teachingWeek(), let courses = controller.courses else { return }
+        guard let route, route != handledRoute, let current = controller.teachingWeek(), let courses = controller.effectiveCourses else { return }
         let calendar = TimetableEntry.calendar
         let now = calendar.startOfDay(for: .now)
         guard let delta = calendar.dateComponents([.day], from: now, to: route.day).day else { return }
@@ -766,7 +831,12 @@ struct AcademicView: View {
     }
 
     private func openWebsite(_ section: AcademicSection) {
-        let url = section == .schedule ? AcademicController.scheduleWebsite : AcademicController.examsWebsite
+        let url: URL
+        switch section {
+        case .schedule: url = AcademicController.scheduleWebsite
+        case .grades: url = AcademicController.gradesWebsite
+        case .account, .exams: url = AcademicController.examsWebsite
+        }
         portal = CampusPortalDestination(portal: .education, url: url, title: section.title + " · 教务系统",
                                          returnService: .academics)
     }

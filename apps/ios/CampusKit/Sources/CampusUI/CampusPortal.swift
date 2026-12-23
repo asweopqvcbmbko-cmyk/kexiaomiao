@@ -103,7 +103,7 @@ enum CampusPortalError: LocalizedError, Equatable {
 }
 
 enum CampusSchoolService {
-    case academics, campusCard, classrooms, dormElectricity, notices, airconElectricity
+    case academics, campusCard, classrooms, dormElectricity, notices, airconElectricity, fitness
 
     @MainActor
     var url: URL {
@@ -114,6 +114,7 @@ enum CampusSchoolService {
         case .dormElectricity: return AcademicController.electricityWebsite
         case .notices: return URL(string: "https://i-haust-edu-cn-s.haust.edu.cn/main.html#/NewsCenter")!
         case .airconElectricity: return AirconElectricityService.project
+        case .fitness: return URL(string: "https://tzcs-haust-edu-cn-s.haust.edu.cn/Home/Index")!
         }
     }
 
@@ -127,6 +128,7 @@ enum CampusSchoolService {
         case .dormElectricity: return page.path.lowercased().hasPrefix("/xysf/")
         case .campusCard, .notices: return page.path == url.path
         case .airconElectricity: return false
+        case .fitness: return page.path == "/" || page.path.lowercased().hasPrefix("/home/")
         }
     }
 
@@ -399,6 +401,11 @@ final class CampusPortalReader: NSObject, WKNavigationDelegate {
     }
 
     func decode<Value: Decodable>(_ type: Value.Type, from script: String) async throws -> Value {
+        try await Self.decode(type, from: script, in: webView, portal: portal)
+    }
+
+    static func decode<Value: Decodable>(_ type: Value.Type, from script: String, in webView: WKWebView,
+                                         portal: CampusPortal) async throws -> Value {
         try Task.checkCancellation()
         if let page = webView.url, portal.isSignIn(page) { throw CampusPortalError.signIn }
         guard let site = webView.url, portal.allows(site),
@@ -608,6 +615,7 @@ struct CampusPortalSheet: View {
     var onDone: (() -> Void)?
     var onDownload: ((URL, String) -> Void)?
     var onServiceReturn: ((CampusPortalReader) -> Void)?
+    var onFinishedPage: ((WKWebView) async -> Void)?
     @StateObject private var browser = PortalBrowserState()
 
     var body: some View {
@@ -634,6 +642,10 @@ struct CampusPortalSheet: View {
                 PortalWebView(destination: destination, state: browser, onDownload: onDownload)
                     .overlay(alignment: .top) {
                         if browser.loading { ProgressView().padding(.top, 12).allowsHitTesting(false) }
+                    }
+                    .task(id: browser.finishedURL) {
+                        guard browser.finishedURL != nil, let page = browser.webView, let onFinishedPage else { return }
+                        await onFinishedPage(page)
                     }
             }
             .navigationTitle(destination.title)

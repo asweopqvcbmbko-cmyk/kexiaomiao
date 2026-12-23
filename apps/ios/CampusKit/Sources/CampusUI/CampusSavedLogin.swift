@@ -32,13 +32,21 @@ final class CampusSavedLogin {
         attributes[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         guard SecItemCopyMatching(attributes as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(Credential.self, from: data)
+        guard let credential = try? JSONDecoder().decode(Credential.self, from: data),
+              !credential.username.isEmpty, !credential.password.isEmpty else { return nil }
+        return credential
     }
 
-    func hasCredential(_ portal: CampusPortal) -> Bool { defaults.bool(forKey: enabledKey(portal)) }
+    func credential(for portal: CampusPortal) -> Credential? {
+        guard defaults.bool(forKey: enabledKey(portal)) else { return nil }
+        return read(portal)
+    }
+
+    func hasCredential(_ portal: CampusPortal) -> Bool { credential(for: portal) != nil }
 
     func save(_ credential: Credential, for portal: CampusPortal) async -> Bool {
-        guard portal != .aircon, let data = try? JSONEncoder().encode(credential) else { return false }
+        guard portal != .aircon, !credential.username.isEmpty, !credential.password.isEmpty,
+              let data = try? JSONEncoder().encode(credential) else { return false }
         await cancelRenewal(portal)
         let identity = query(portal)
         var values: [String: Any] = [kSecValueData as String: data,
@@ -73,8 +81,8 @@ final class CampusSavedLogin {
         if let existing = renewal[portal] { return await existing.value }
         let key = lastAttemptKey(portal)
         let lastAttempt = defaults.object(forKey: key) as? Date ?? .distantPast
-        guard !Task.isCancelled, hasCredential(portal), Date().timeIntervalSince(lastAttempt) >= 15 * 60,
-              let credential = read(portal) else { return nil }
+        guard !Task.isCancelled, Date().timeIntervalSince(lastAttempt) >= 15 * 60,
+              let credential = credential(for: portal) else { return nil }
         defaults.set(Date(), forKey: key)
         let attempt = Task<CampusPortalReader?, Never> {
             let reader = CampusPortalReader(portal: portal)
@@ -105,6 +113,7 @@ struct CampusSavedLoginSettings: View {
     @State private var password = ""
     @State private var busy = false
     @State private var message: String?
+    @State private var filledAccount: String?
     let onSave: (String) -> Void
 
     var body: some View {
@@ -134,6 +143,19 @@ struct CampusSavedLoginSettings: View {
             }
             .interactiveDismissDisabled(busy)
             .tint(theme.iris)
+            .onAppear {
+                if username.isEmpty, let credential = CampusSavedLogin.shared.credential(for: portal) {
+                    filledAccount = credential.username
+                    username = credential.username
+                    password = credential.password
+                }
+            }
+            .onChange(of: username) { _, value in
+                if let filledAccount, value != filledAccount {
+                    password = ""
+                    self.filledAccount = nil
+                }
+            }
         }
     }
 

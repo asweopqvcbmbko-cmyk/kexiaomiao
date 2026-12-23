@@ -8,6 +8,7 @@ import { trackAppEvent } from '../lib/dau'
 import {
   STUDY_DISCIPLINES,
   fetchDocumentArrayBuffer,
+  findEditableSubmissionRecord,
   formatBytes,
   formatResourceAttribution,
   getConfiguredUgcWorkerUrl,
@@ -28,6 +29,7 @@ import {
   type CampusCatalog,
   type GpaCourseEntry,
   type JobItem,
+  type LocalUgcSubmissionRecord,
   type ResourceItem,
   type StudyDiscipline
 } from '../lib/hekehui'
@@ -110,6 +112,7 @@ function DocumentPreviewModal(props: {
   onClose: () => void
   onToast?: (msg: string) => void
   onQuarantined?: (id: string) => void
+  onEditSubmission?: (record: LocalUgcSubmissionRecord) => void
 }) {
   const { resource } = props
   const [loading, setLoading] = useState(false)
@@ -118,9 +121,26 @@ function DocumentPreviewModal(props: {
   const [pdfPageDataUrl, setPdfPageDataUrl] = useState('')
   const [pdfPage, setPdfPage] = useState(1)
   const [pdfTotalPages, setPdfTotalPages] = useState(0)
+  const [previewMode, setPreviewMode] = useState<'doc' | 'images'>('doc')
   const [reportOpen, setReportOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
   const pdfDocRef = useRef<any>(null)
+
+  const galleryImages = useMemo(() => {
+    if (!resource) return []
+    if (resource.images && resource.images.length > 0) {
+      return resource.images.filter((img) => /^https:\/\/files\.luoyangcampus\.cn\/uploads\//i.test(img.url))
+    }
+    if (resource.fileType === 'image' && /^https:\/\/files\.luoyangcampus\.cn\/uploads\//i.test(resource.r2Url)) {
+      return [{ url: resource.r2Url }]
+    }
+    return []
+  }, [resource])
+
+  const editableRecord = useMemo(
+    () => (resource ? findEditableSubmissionRecord(resource.id) : null),
+    [resource]
+  )
 
   const renderPdfPage = useCallback(async (doc: any, pageNum: number) => {
     const safePage = Math.min(Math.max(1, pageNum), doc.numPages)
@@ -147,6 +167,20 @@ function DocumentPreviewModal(props: {
       setErrorMsg('')
       return
     }
+
+    if (resource.fileType === 'image') {
+      pdfDocRef.current?.destroy?.().catch(() => {})
+      pdfDocRef.current = null
+      setPreviewMode('images')
+      setDocxHtml('')
+      setPdfPageDataUrl('')
+      setPdfTotalPages(0)
+      setLoading(false)
+      setErrorMsg('')
+      return
+    }
+
+    setPreviewMode('doc')
 
     if (resource.fileType !== 'pdf' && resource.fileType !== 'docx') {
       setLoading(false)
@@ -251,7 +285,9 @@ function DocumentPreviewModal(props: {
   return (
     <Modal title={resource.title} onClose={props.onClose}>
       <div className="hk-preview-meta">
-        <span className={`hk-type-pill is-${resource.fileType}`}>{resource.fileType.toUpperCase()}</span>
+        <span className={`hk-type-pill is-${resource.fileType}`}>
+          {resource.fileType === 'image' ? '图片' : resource.fileType.toUpperCase()}
+        </span>
         <span>{resource.discipline}</span>
         <span>·</span>
         <span>{resource.course}</span>
@@ -261,8 +297,52 @@ function DocumentPreviewModal(props: {
       </div>
       {resource.summary ? <p className="hk-preview-summary">{resource.summary}</p> : null}
 
+      {resource.fileType !== 'image' && galleryImages.length > 0 ? (
+        <div className="hk-preview-tabs" role="tablist">
+          <button
+            type="button"
+            className={`hk-preview-tab${previewMode === 'doc' ? ' is-active' : ''}`}
+            onClick={() => setPreviewMode('doc')}
+          >
+            文档预览
+          </button>
+          <button
+            type="button"
+            className={`hk-preview-tab${previewMode === 'images' ? ' is-active' : ''}`}
+            onClick={() => setPreviewMode('images')}
+          >
+            附图 / 刷题码 ({galleryImages.length})
+          </button>
+        </div>
+      ) : null}
+
       <div className="hk-preview-box">
-        {loading ? (
+        {previewMode === 'images' && galleryImages.length > 0 ? (
+          <div className="hk-img-gallery">
+            <p className="hk-img-gallery-tip">长按图片或点击保存原图，可在微信中扫码/识别刷题</p>
+            {galleryImages.map((img, idx) => (
+              <figure key={img.url} className="hk-img-gallery-item">
+                <img src={img.url} alt={img.caption || `${resource.title} 图 ${idx + 1}`} loading="lazy" />
+                <div className="hk-img-gallery-foot">
+                  <span>{img.caption || `图 ${idx + 1} / ${galleryImages.length}`}</span>
+                  <button
+                    type="button"
+                    className="softbtn"
+                    onClick={() => {
+                      haptic('light')
+                      void data.openInApp(img.url, `${resource.title}-图${idx + 1}`, '河科汇').then((ok) => {
+                        if (!ok) void data.openExternal(img.url)
+                        else props.onToast?.('已在应用内打开图片，可保存到相册/下载目录')
+                      })
+                    }}
+                  >
+                    保存原图
+                  </button>
+                </div>
+              </figure>
+            ))}
+          </div>
+        ) : loading ? (
           <div className="hk-preview-state">
             <span className="hk-spinner" aria-hidden="true" />
             <span>正在加载在线预览…</span>
@@ -316,6 +396,18 @@ function DocumentPreviewModal(props: {
         >
           <Icon name="heart" /> {props.isFavorited ? '已收藏' : '收藏'}
         </button>
+        {editableRecord && props.onEditSubmission ? (
+          <button
+            type="button"
+            className="softbtn"
+            onClick={() => {
+              haptic('light')
+              props.onEditSubmission?.(editableRecord)
+            }}
+          >
+            编辑投稿
+          </button>
+        ) : null}
         <button
           type="button"
           className="softbtn"
@@ -340,7 +432,7 @@ function DocumentPreviewModal(props: {
             void data.openExternal(resource.r2Url)
           }}
         >
-          <Icon name="external" /> 下载原文件
+          <Icon name="external" /> {resource.fileType === 'image' ? '下载原图' : '下载原文件'}
         </button>
       </div>
 
@@ -397,6 +489,7 @@ export function HekehuiHub(props: {
   const [previewItem, setPreviewItem] = useState<ResourceItem | null>(null)
   const [ugcOpen, setUgcOpen] = useState(false)
   const [ugcPrefill, setUgcPrefill] = useState<UgcPrefill | null>(null)
+  const [ugcEditTarget, setUgcEditTarget] = useState<LocalUgcSubmissionRecord | null>(null)
   const [dismissedExamRecs, setDismissedExamRecs] = useState<string[]>(readDismissedExamRecs)
   const [manualExamBindings, setManualExamBindings] = useState<Record<string, string[]>>(readManualExamBindings)
   const loadMoreRef = useRef<HTMLDivElement | null>(null)
@@ -460,6 +553,7 @@ export function HekehuiHub(props: {
 
   const openUgcModal = useCallback((prefill?: UgcPrefill) => {
     haptic('light')
+    setUgcEditTarget(null)
     setUgcPrefill(prefill ?? null)
     setUgcOpen(true)
   }, [])
@@ -747,9 +841,14 @@ export function HekehuiHub(props: {
                   <article key={item.id} className="card hk-res-card">
                     <div className="hk-res-top">
                       <div className="hk-res-badges">
-                        <span className={`hk-type-pill is-${item.fileType}`}>{item.fileType.toUpperCase()}</span>
+                        <span className={`hk-type-pill is-${item.fileType}`}>
+                          {item.fileType === 'image' ? '图片' : item.fileType.toUpperCase()}
+                        </span>
                         <span className="hk-tag-pill">{item.discipline}</span>
                         <span className="hk-tag-pill">{item.materialType}</span>
+                        {item.fileType !== 'image' && item.images && item.images.length > 0 ? (
+                          <span className="hk-img-attach-pill">含 {item.images.length} 张图</span>
+                        ) : null}
                         {item.examRelevant ? <span className="hk-exam-tag-pill">考前高频</span> : null}
                         {attr ? <span className={`hk-contrib-pill is-${attr.tone}`}>{attr.label}</span> : null}
                       </div>
@@ -972,19 +1071,36 @@ export function HekehuiHub(props: {
           const updated = removeLocalUgcResource(id)
           setCatalog(updated)
         }}
+        onEditSubmission={(record) => {
+          setPreviewItem(null)
+          setUgcPrefill(null)
+          setUgcEditTarget(record)
+          setUgcOpen(true)
+        }}
       />
 
       <HekehuiUgcModal
         open={ugcOpen}
         prefill={ugcPrefill}
+        editTarget={ugcEditTarget}
         resources={catalog.resources}
-        onClose={() => setUgcOpen(false)}
+        onClose={() => {
+          setUgcOpen(false)
+          setUgcEditTarget(null)
+        }}
         onToast={props.onToast}
         onPublished={(resource) => {
           setCatalog((prev) => ({
             ...prev,
             updatedAt: new Date().toISOString(),
             resources: [resource, ...prev.resources.filter((r) => r.id !== resource.id)]
+          }))
+        }}
+        onUpdated={(resource) => {
+          setCatalog((prev) => ({
+            ...prev,
+            updatedAt: new Date().toISOString(),
+            resources: prev.resources.map((r) => (r.id === resource.id ? resource : r))
           }))
         }}
       />

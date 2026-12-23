@@ -207,6 +207,20 @@ public struct AcademicCourse: Codable, Identifiable, Sendable {
     public let teacher: String
     public let slots: [AcademicSlot]
     public let kind: AcademicArrangement.Kind?
+    public let credits: Double?
+    public let category: String?
+
+    public init(code: String, index: String, name: String, teacher: String, slots: [AcademicSlot],
+                kind: AcademicArrangement.Kind? = nil, credits: Double? = nil, category: String? = nil) {
+        self.code = code
+        self.index = index
+        self.name = name
+        self.teacher = teacher
+        self.slots = slots
+        self.kind = kind
+        self.credits = credits
+        self.category = category
+    }
 
     public var id: String { "\(index):\(code):\(name)" }
 }
@@ -233,6 +247,13 @@ public struct AcademicSlot: Codable, Identifiable, Sendable {
     public let weekday: Int
     public let periods: [Int]
     public let room: String
+
+    public init(weeks: String, weekday: Int, periods: [Int], room: String) {
+        self.weeks = weeks
+        self.weekday = weekday
+        self.periods = periods
+        self.room = room
+    }
 
     public var id: String { "\(weekday):\(periods.map(String.init).joined(separator: ",")):\(weeks):\(room)" }
 

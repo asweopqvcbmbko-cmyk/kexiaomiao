@@ -5,6 +5,7 @@ public struct CampusMentorDirectory: Decodable, Sendable {
         public let id: String
         public let name: String
         public let listUrl: URL
+        public let shortName: String?
     }
 
     public struct Mentor: Decodable, Identifiable, Sendable {
@@ -19,6 +20,7 @@ public struct CampusMentorDirectory: Decodable, Sendable {
         public let homepageUrl: String
     }
 
+    public let updatedAt: String?
     public let colleges: [College]
     public let mentors: [Mentor]
 

@@ -76,7 +76,7 @@ struct HomeAcademicCards: View {
     }
 
     private func groups(on date: Date) -> [Group] {
-        let lessons = TimetableEntry.today(controller.courses, week: controller.teachingWeek(at: date), at: date)
+        let lessons = TimetableEntry.today(controller.effectiveCourses, week: controller.teachingWeek(at: date), at: date)
         let byTime = Dictionary(grouping: lessons) { lesson in
             ClassTime(start: TimetableEntry.times(period: lesson.first, date: date).0,
                       end: TimetableEntry.times(period: lesson.last, date: date).1)
@@ -141,8 +141,9 @@ struct HomeAcademicCards: View {
             SurfaceCard(padding: 17) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(idleTitle(hasClasses: !groups.isEmpty)).font(.campus(19, .bold)).foregroundStyle(theme.ink)
-                    Text(controller.courses != nil ? "打开课表查看本周安排。" :
-                            "课表、考试都会在登录后同步到这里。")
+                    Text(controller.courses == nil ? "课表、考试都会在登录后同步到这里。" :
+                         controller.teachingWeek() == nil ? "打开课表查看本周安排。" :
+                         "好好休息，或者去自习室坐一会儿。")
                         .font(.campus(13)).foregroundStyle(theme.grey)
                     if controller.courses == nil && !controller.canSync && !controller.loading {
                         Button("登录教务") { open(.account) }.buttonStyle(.borderedProminent)

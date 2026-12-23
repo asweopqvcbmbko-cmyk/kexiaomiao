@@ -6,6 +6,12 @@ final class AcademicController: ObservableObject {
     @Published private(set) var courses: [AcademicCourse]?
     @Published private(set) var arrangements: [AcademicArrangement] = []
     @Published private(set) var exams: [AcademicExam]?
+    @Published private(set) var scheduleEdits: [CampusScheduleEdit] = []
+    @Published private(set) var grades: [CampusGrades.Record]?
+    @Published private(set) var fitnessReport: CampusFitness.ScoreReport?
+    @Published private(set) var gradesFetchedAt: Date?
+    @Published private(set) var gradesError: CampusPortalError?
+    @Published private(set) var gradesLoading = false
     @Published private(set) var term = ""
     @Published private(set) var currentWeek: Int?
     @Published private(set) var studentName: String?
@@ -27,11 +33,12 @@ final class AcademicController: ObservableObject {
     private let cache = CacheStore.shared
     private var attemptedRestore = false
     private var clearing = false
-    private var accountRevision = UUID()
+    private(set) var accountRevision = UUID()
     private var weekAnchorDate: Date?
     private var scheduleFetchedAt: Date?
     private var examsFetchedAt: Date?
     private var request: UUID?
+    private var gradesReader: CampusPortalReader?
     private var cardReader: CampusPortalReader?
     private var academicReader: CampusPortalReader?
     var classroomReader: CampusPortalReader?
@@ -44,6 +51,31 @@ final class AcademicController: ObservableObject {
         self.defaults = defaults
         dormElectricity = DormElectricityController(defaults: defaults)
         airconElectricity = AirconElectricityController(defaults: defaults)
+    }
+
+    var effectiveCourses: [AcademicCourse]? {
+        courses.map { CampusScheduleEdit.apply(scheduleEdits, to: $0) }
+    }
+
+    func saveScheduleEdit(_ edit: CampusScheduleEdit) async {
+        guard !clearing, courses != nil else { return }
+        scheduleEdits.removeAll { $0.id == edit.id || (edit.origin != nil && $0.week == edit.week && $0.origin == edit.origin) }
+        scheduleEdits.append(edit)
+        await saveScheduleChanges()
+    }
+
+    func removeScheduleEdit(_ id: UUID) async {
+        guard !clearing, courses != nil else { return }
+        scheduleEdits.removeAll { $0.id == id }
+        await saveScheduleChanges()
+    }
+
+    private func saveScheduleChanges() async {
+        let revision = accountRevision
+        await saveSnapshot()
+        guard revision == accountRevision else { return }
+        syncScheduleWidget()
+        syncReminders()
     }
 
     var canSync: Bool { connected || defaults.bool(forKey: Self.key) || CampusSavedLogin.shared.hasCredential(.education) }
@@ -176,6 +208,7 @@ final class AcademicController: ObservableObject {
                 let schedule = try await Self.readPage(SchedulePage.self, reader: reader, script: Self.scheduleScript)
                 guard request == token, !Task.isCancelled else { return }
                 if !term.isEmpty, !schedule.term.isEmpty, schedule.term != term {
+                    scheduleEdits = []
                     exams = nil
                     cachedExamsAt = nil
                     examsFetchedAt = nil
@@ -189,18 +222,7 @@ final class AcademicController: ObservableObject {
                 scheduleFetchedAt = .now
                 cachedScheduleAt = nil
                 CampusDiagnostics.shared.record(.timetable, .succeeded)
-                #if os(iOS)
-                if let week = teachingWeek(), let monday = TimetableEntry.calendar.dateInterval(of: .weekOfYear, for: .now)?.start {
-                    let lessons = TimetableEntry.entries(schedule.courses, week: week).map { item in
-                        let time = "\(TimetableEntry.times(period: item.first).0)–\(TimetableEntry.times(period: item.last).1)"
-                        return CampusWidgetData.Lesson(id: item.id, name: item.course.name, room: item.slot.room,
-                                                       weekday: item.slot.weekday, time: time)
-                    }
-                    CampusWidgetData.write(CampusWidgetData.Schedule(week: week, monday: monday, lessons: lessons), as: .schedule)
-                } else {
-                    CampusWidgetData.write(nil as CampusWidgetData.Schedule?, as: .schedule)
-                }
-                #endif
+                syncScheduleWidget()
                 await saveSnapshot()
                 guard request == token, !Task.isCancelled else { return }
             } catch {
@@ -309,10 +331,12 @@ final class AcademicController: ObservableObject {
         let savedAt: Date
         let scheduleFetchedAt: Date?
         let examsFetchedAt: Date?
+        let scheduleEdits: [CampusScheduleEdit]?
     }
 
     private func applySnapshot(_ snapshot: SemesterSnapshot) {
         courses = snapshot.courses
+        scheduleEdits = snapshot.scheduleEdits ?? []
         arrangements = snapshot.arrangements
         exams = snapshot.exams
         term = snapshot.term
@@ -327,14 +351,32 @@ final class AcademicController: ObservableObject {
         }
     }
 
+    private func syncScheduleWidget() {
+        #if os(iOS)
+        if let courses = effectiveCourses, let week = teachingWeek(),
+           let monday = TimetableEntry.calendar.dateInterval(of: .weekOfYear, for: .now)?.start {
+            let lessons = TimetableEntry.entries(courses, week: week).map { item in
+                let time = "\(TimetableEntry.times(period: item.first).0)–\(TimetableEntry.times(period: item.last).1)"
+                return CampusWidgetData.Lesson(id: item.id, name: item.course.name, room: item.slot.room,
+                                               weekday: item.slot.weekday, time: time)
+            }
+            CampusWidgetData.write(CampusWidgetData.Schedule(week: week, monday: monday, lessons: lessons), as: .schedule)
+        } else {
+            CampusWidgetData.write(nil as CampusWidgetData.Schedule?, as: .schedule)
+        }
+        #endif
+    }
+
     private func saveSnapshot() async {
         let snapshot = SemesterSnapshot(courses: courses, arrangements: arrangements, exams: exams, term: term, week: currentWeek, studentName: studentName,
-                                        weekAnchorDate: weekAnchorDate, savedAt: .now, scheduleFetchedAt: scheduleFetchedAt, examsFetchedAt: examsFetchedAt)
+                                        weekAnchorDate: weekAnchorDate, savedAt: .now, scheduleFetchedAt: scheduleFetchedAt, examsFetchedAt: examsFetchedAt,
+                                        scheduleEdits: scheduleEdits)
         await cache.savePrivate(Self.snapshotKey, value: snapshot)
     }
 
     func syncReminders(clear: Bool = false) {
         #if os(iOS)
+        let courses = effectiveCourses
         CampusAcademicReminders.shared.update(courses: courses, exams: exams, week: teachingWeek(), clear: clear)
         if clear {
             Task { await CampusClassLiveActivity.shared.clearSchedule() }
@@ -409,6 +451,14 @@ final class AcademicController: ObservableObject {
             sessionNeedsLogin = false
             studentName = nil
         }
+        gradesReader?.cancel()
+        gradesReader = nil
+        grades = nil
+        fitnessReport = nil
+        gradesFetchedAt = nil
+        gradesError = nil
+        gradesLoading = false
+        scheduleEdits = []
         courses = nil
         arrangements = []
         exams = nil
@@ -424,6 +474,85 @@ final class AcademicController: ObservableObject {
         cardMessage = nil
         cardUpdatedAt = nil
         message = nil
+    }
+
+    static var gradesWebsite: URL {
+        url("teach/grade/course/person!historyCourseGrade.action", query: [.init(name: "projectType", value: "MAJOR")])
+    }
+
+    private struct GradePage: Decodable {
+        let login: Bool
+        let busy: Bool
+        let empty: Bool
+        let tables: [[[String]]]
+    }
+
+    func updateFitnessScores(_ records: [CampusFitness.ScoreRecord], revision: UUID, refreshed: Bool = false) {
+        guard !clearing, revision == accountRevision, !records.isEmpty else { return }
+        let merged = CampusFitness.ScoreRecord.merging(records, into: fitnessReport?.records ?? [])
+        guard refreshed || merged != fitnessReport?.records else { return }
+        fitnessReport = CampusFitness.ScoreReport(records: merged, fetchedAt: .now)
+    }
+
+    func loadGrades() async {
+        guard !clearing, !gradesLoading else { return }
+        let revision = accountRevision
+        gradesLoading = true
+        gradesError = nil
+        defer { if revision == accountRevision { gradesLoading = false } }
+        do {
+            if !connected, canSync { await refresh() }
+            try Task.checkCancellation()
+            guard revision == accountRevision else { return }
+            try await refreshGrades()
+        } catch {
+            if !Task.isCancelled, revision == accountRevision, !(error is CancellationError) {
+                gradesError = error as? CampusPortalError ?? .unexpected
+            }
+        }
+    }
+
+    private func refreshGrades() async throws {
+        guard !clearing, gradesReader == nil else { return }
+        let revision = accountRevision
+        let reader = CampusPortalReader(portal: .education)
+        gradesReader = reader
+        defer { if revision == accountRevision { gradesReader = nil } }
+        try await reader.load(Self.gradesWebsite)
+        let script = #"""
+        (() => {
+            const docs = [document];
+            for (const frame of document.querySelectorAll('iframe,frame')) {
+                try { if (frame.contentDocument?.body) docs.push(frame.contentDocument); } catch {}
+            }
+            const text = docs.map(d => d.body?.innerText || '').join(' ');
+            const tables = docs.flatMap(d => Array.from(d.querySelectorAll('table'), table =>
+                Array.from(table.rows, row => Array.from(row.cells, cell =>
+                    (cell.innerText || '').replace(/\s+/g, ' ').trim()))));
+            return JSON.stringify({
+                login: docs.some(d => d.querySelector('input[type=password]')) || /请(?:先|重新)登录|登录已(?:失效|过期)/.test(text),
+                busy: /请不要过快点击/.test(text),
+                empty: /暂无成绩|没有找到|无成绩记录|共\s*0\s*条/.test(text),
+                tables
+            });
+        })()
+        """#
+        for attempt in 0..<5 {
+            let page = try await reader.decode(GradePage.self, from: script)
+            try Task.checkCancellation()
+            guard revision == accountRevision else { throw CancellationError() }
+            if page.login { throw CampusPortalError.signIn }
+            if !page.busy, let parsed = CampusGrades.parse(tables: page.tables, empty: page.empty) {
+                grades = parsed
+                gradesFetchedAt = .now
+                return
+            }
+            if attempt < 4 {
+                try await Task.sleep(for: .milliseconds(page.busy ? 2200 : 560))
+                if page.busy { try await reader.load(Self.gradesWebsite) }
+            }
+        }
+        throw CampusPortalError.unexpected
     }
 
     static var scheduleWebsite: URL { url("courseTableForStd.action") }
@@ -562,6 +691,9 @@ final class AcademicController: ObservableObject {
             const heads = [...(table.rows[0]?.cells || [])].map(cell => normalize(cell.textContent));
             return heads.includes("任课教师") && heads.includes("学分");
         });
+        const courseColumns = [...(table?.rows[0]?.cells || [])].map(cell => normalize(cell.textContent));
+        const creditColumn = courseColumns.indexOf("学分");
+        const categoryColumn = courseColumns.findIndex(head => /^(课程)?(性质|类别|类型)$/.test(head));
         const courses = [];
         const arrangements = [];
         let active = null;
@@ -636,7 +768,10 @@ final class AcademicController: ObservableObject {
                 const code = /^\[([^\]]+)\]/.exec(cells[1]);
                 const name = (code ? cells[1].slice(code[0].length) : cells[1]).trim();
                 if (!name) { invalid = true; continue; }
-                active = {index: cells[0], code: code?.[1] || "", name, teacher: cells[2], slots: []};
+                const credits = cells[creditColumn] ? Number(cells[creditColumn]) : null;
+                active = {index: cells[0], code: code?.[1] || "", name, teacher: cells[2], slots: [],
+                          credits: Number.isFinite(credits) && credits > 0 ? credits : null,
+                          category: cells[categoryColumn] || null};
                 inherited = cells[7] || "";
                 courses.push(active);
                 addSlots(cells.slice(11));

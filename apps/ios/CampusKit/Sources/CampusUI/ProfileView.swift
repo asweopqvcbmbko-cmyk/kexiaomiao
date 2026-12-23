@@ -517,13 +517,14 @@ public struct ProfileView: View {
             notices?.clearCachedData()
             catalog?.clearCachedData()
             let articleCache = await CampusNoticeArticleStore.shared.clear()
+            let catalogCache = await CacheStore.shared.remove(keys: ["resource-catalog", "resource-ugc", "food-catalog"])
             let classrooms = await ClassroomView.clearCachedData()
             let education = await academic?.clearCachedData() ?? true
             let learning = await study?.clearCachedData() ?? true
             let charging: Bool
             do { try await controller.clearCachedStations(); charging = true }
             catch { charging = false }
-            toast = articleCache && classrooms && education && learning && charging ?
+            toast = articleCache && catalogCache && classrooms && education && learning && charging ?
                 "已清除业务缓存" : "部分缓存暂未清除，请重试"
         case .study:
             let success = await study?.signOut() ?? false
