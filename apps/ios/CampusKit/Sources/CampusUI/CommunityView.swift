@@ -128,7 +128,7 @@ struct CommunitySupportView: View {
         var note: String {
             switch self {
             case .shiyun: "科小喵由诗云发起并维护。赞赏用于测试设备、日常维护与后续校园适配。"
-            case .weiming: "河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由未名整理与维护。"
+            case .weiming: "河科汇资料库、在线文档预览与西苑校区 3D 建模由未名整理与维护。"
             case .qianze: "校园充电桩实时空闲查询、自建聚合后端、空口提醒与充电灵动岛由谴责独立维护并承担服务器开销。感谢支持服务器续费。"
             }
         }

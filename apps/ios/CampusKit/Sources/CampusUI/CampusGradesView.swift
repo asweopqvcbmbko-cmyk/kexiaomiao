@@ -15,6 +15,7 @@ struct CampusGradesContent: View {
     @State private var excluded: Set<CampusGrades.Record.ID> = []
     @State private var factorOverrides: [CampusGrades.Record.ID: Double] = [:]
     @State private var drafts: [CampusGradesForecast.Draft] = []
+    @State private var draftRevision: UUID?
     @State private var target = 3.5
 
     private enum Tab: String, CaseIterable {
@@ -64,7 +65,15 @@ struct CampusGradesContent: View {
                 drafts = []; factorOverrides = [:]; target = 3.5
             }
         }
+        .onChange(of: drafts.filter(\.manual)) { _, manual in
+            guard let draftRevision, let data = try? JSONEncoder().encode(manual) else { return }
+            controller.saveManualGradeDrafts(data, revision: draftRevision)
+        }
         .onChange(of: suggestedDrafts, initial: true) { _, available in
+            if draftRevision == nil {
+                draftRevision = controller.accountRevision
+                drafts = CampusGradesForecast.restoreManual(controller.manualGradeDrafts)
+            }
             let prior = Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0) })
             drafts = available.map { prior[$0.id] ?? $0 } + drafts.filter(\.manual)
         }
@@ -219,7 +228,7 @@ private struct CampusGradesForecast: View {
     @Binding var target: Double
     let historical: CampusGrades.Summary?
 
-    struct Draft: Identifiable, Equatable {
+    struct Draft: Identifiable, Equatable, Codable {
         let id: String
         var name: String
         var credits: Double
@@ -228,6 +237,17 @@ private struct CampusGradesForecast: View {
         var included = true
         var manual = false
         var factor: Double { elective ? 1 : 1.2 }
+    }
+
+    static func restoreManual(_ data: Data?) -> [Draft] {
+        guard let data else { return [] }
+        let decoder = JSONDecoder()
+        if let saved = try? decoder.decode([Draft].self, from: data) { return saved.filter(\.manual) }
+        guard let legacy = try? decoder.decode([GpaRules.Course].self, from: data) else { return [] }
+        return legacy.filter { !GpaRules.defaultCourses.contains($0) }.map {
+            Draft(id: UUID().uuidString, name: $0.name, credits: $0.credits, score: $0.score,
+                  elective: true, included: false, manual: true)
+        }
     }
 
     static func suggestions(courses: [AcademicCourse], records: [CampusGrades.Record], term: String) -> [Draft] {

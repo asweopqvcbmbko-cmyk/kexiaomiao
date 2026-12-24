@@ -3,7 +3,7 @@ import CampusDesign
 import CampusCore
 
 enum AcademicSection: String, Identifiable {
-    case account, schedule, exams, grades
+    case account, schedule, exams
 
     var id: String { rawValue }
     var title: String {
@@ -11,7 +11,6 @@ enum AcademicSection: String, Identifiable {
         case .account: return "教务账号"
         case .schedule: return "课表"
         case .exams: return "考试"
-        case .grades: return "成绩与绩点"
         }
     }
 }
@@ -161,8 +160,6 @@ struct AcademicView: View {
                         accountCard
                     case .schedule:
                         if controller.courses != nil { timetable } else { unavailable(.schedule) }
-                    case .grades:
-                        CampusGradesContent(controller: controller, onLogin: openLogin, onWebsite: { openWebsite(.grades) })
                     case .exams:
                         if let exams = controller.exams { examList(exams) } else { unavailable(.exams) }
                     }
@@ -171,20 +168,14 @@ struct AcademicView: View {
                 .padding(.bottom, 32)
             }
             .refreshable {
-                if controller.canSync {
-                    if section == .grades { await controller.loadGrades() }
-                    else { await controller.refresh() }
-                }
+                if controller.canSync { await controller.refresh() }
             }
             .campusPinnedHeader(bottom: 14) {
-                let gradeDate = controller.gradesFetchedAt?.formatted(.dateTime.month().day().hour().minute())
-                let subtitle = section == .grades ? gradeDate.map { "更新于 " + $0 } :
-                    (controller.term.isEmpty ? nil : controller.term)
-                CampusHeader(title: section.title, sub: subtitle, onBack: { dismiss() }, onRefresh: {
-                    if !controller.canSync || (section == .grades && controller.sessionNeedsLogin) { openLogin() }
-                    else if section == .grades { Task { await controller.loadGrades() } }
+                CampusHeader(title: section.title, sub: controller.term.isEmpty ? nil : controller.term,
+                             onBack: { dismiss() }, onRefresh: {
+                    if !controller.canSync { openLogin() }
                     else { Task { await controller.refresh() } }
-                }, refreshing: section == .grades ? controller.gradesLoading : controller.loading)
+                }, refreshing: controller.loading)
             }
         }
         .task { await controller.restoreIfNeeded() }
@@ -286,7 +277,6 @@ struct AcademicView: View {
                 if controller.connected {
                     action("课表", icon: .calendar) { section = .schedule }
                     action("考试安排", icon: .cap) { section = .exams }
-                    action("成绩与绩点", icon: .cap) { section = .grades }
                     Button("退出教务账号", role: .destructive) {
                         Task { await controller.signOut() }
                     }
@@ -834,7 +824,6 @@ struct AcademicView: View {
         let url: URL
         switch section {
         case .schedule: url = AcademicController.scheduleWebsite
-        case .grades: url = AcademicController.gradesWebsite
         case .account, .exams: url = AcademicController.examsWebsite
         }
         portal = CampusPortalDestination(portal: .education, url: url, title: section.title + " · 教务系统",
