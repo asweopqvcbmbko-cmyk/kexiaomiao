@@ -156,9 +156,15 @@ public struct CampusNotice: Codable, Equatable, Identifiable, Sendable {
                 let html = row[0]
                 guard let date = captures(#"(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日"#, in: html).first else { return nil }
                 for anchor in anchors(in: html) {
-                    guard let url = URL(string: unescape(anchor.href), relativeTo: page)?.absoluteURL,
+                    // Older Foundation can leave a leading /../ when a listing links past the site root.
+                    var href = anchor.href
+                    if page.path.hasPrefix("/tzgg/"),
+                       href.range(of: #"^\.\./\.\./info/\d+/\d+\.htm$"#, options: .regularExpression) != nil {
+                        href = "/" + String(href.dropFirst("../../".count))
+                    }
+                    guard let url = URL(string: unescape(href), relativeTo: page)?.absoluteURL,
                           educationID(url) != nil else { continue }
-                    return [anchor.href, anchor.title ?? anchor.label] + date
+                    return [href, anchor.title ?? anchor.label] + date
                 }
                 return nil
             }
