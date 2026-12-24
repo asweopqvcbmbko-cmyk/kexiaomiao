@@ -404,6 +404,21 @@ async function readCred(): Promise<Credential | null> {
   return migrated
 }
 
+function currentSchoolAccount(): string {
+  try {
+    return localStorage.getItem(SCHOOL_IDENTITY_KEY) || ''
+  } catch (_) {
+    return ''
+  }
+}
+
+async function readPaymentCredential(): Promise<Credential | null> {
+  const account = currentSchoolAccount()
+  if (!account) return null
+  const credential = await readCred().catch(() => null)
+  return credential?.username === account && currentSchoolAccount() === account ? credential : null
+}
+
 async function clearSavedCred(): Promise<void> {
   localStorage.removeItem(K(legacyCred))
   await credentialStore.clear()
@@ -604,7 +619,7 @@ export const chargeBackend = createChargeBackend({
   store: deviceStore,
   platform: 'android',
   deviceModel: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 120) : 'unknown',
-  appVersion: '0.4.1',
+  appVersion: '0.4.2',
   clientSource: 'kexiaomiao-android',
   visitorId: resolveChargeVisitorId
 })
@@ -747,8 +762,10 @@ async function statusNow(
   if (ok && interactive) {
     try {
       if (credentialUsed && credential) localStorage.setItem(SCHOOL_IDENTITY_KEY, credential.username)
-      else localStorage.removeItem(SCHOOL_IDENTITY_KEY)
+      // 手动登录只能验证会话，无法从教务首页证明它属于保存的学号。
+      else localStorage.setItem(SCHOOL_IDENTITY_KEY, '')
     } catch (_) {}
+    if (!credentialUsed) await clearSavedCred().catch(() => undefined)
   }
   if (ok || (!deferFailureBroadcast && confirmedExpired)) {
     emitSession(st)
@@ -1016,7 +1033,9 @@ async function ensureSession(
     return null
   })
   const account = localStorage.getItem(SCHOOL_IDENTITY_KEY)
-  if (!credential || (account && account !== credential.username)) return finalizeLoggedOut(Boolean(st.verified))
+  if (!credential || (account !== null && account !== credential.username)) {
+    return finalizeLoggedOut(Boolean(st.verified))
+  }
   writeLastAutoLoginAt(now, cooldownKey)
   try {
     const { session, portalReady } = await silentReloginSchool(credential, verifyPortal)
@@ -1263,23 +1282,21 @@ function parseJwtExp(jwt: string): number {
 async function fetchAirconIdToken(): Promise<{ token: string; error?: string }> {
   const version = noticeSessionVersion
   const noSession = { token: '', error: 'ACCOUNT_MISMATCH' }
-  const activeAccount = localStorage.getItem(SCHOOL_IDENTITY_KEY) || ''
+  const activeAccount = currentSchoolAccount()
+  if (!activeAccount || !isSchoolSessionCurrent(version)) return noSession
   const cached = read<{ token: string; exp: number; username: string }>('aircon.jwt')
   const cachedValid = Boolean(
     cached?.token &&
-    (!activeAccount || !cached.username || cached.username === activeAccount) &&
+    cached.username === activeAccount &&
     cached.exp * 1000 - Date.now() > 60_000
   )
   if (cachedValid && cached!.exp * 1000 - Date.now() > 24 * 60 * 60 * 1000) {
     return { token: cached!.token }
   }
-  const cred = await readCred().catch(() => null)
-  if (!isSchoolSessionCurrent(version)) return cachedValid ? { token: cached!.token } : noSession
-  if (!cred?.username || !cred?.password) {
+  const cred = await readPaymentCredential()
+  if (!isSchoolSessionCurrent(version)) return noSession
+  if (!cred) {
     return cachedValid ? { token: cached!.token } : { token: '', error: 'NO_SAVED_CREDENTIAL' }
-  }
-  if (activeAccount && activeAccount !== cred.username) {
-    return { token: '', error: 'ACCOUNT_MISMATCH' }
   }
   if (autoLoginTripped || isCasLockActive()) {
     if (cachedValid) return { token: cached!.token }
@@ -1300,7 +1317,7 @@ async function fetchAirconIdToken(): Promise<{ token: string; error?: string }> 
         password: cred.password,
         deviceId: getAirconDeviceId()
       })
-      if (!isSchoolSessionCurrent(version)) return cachedValid ? { token: cached!.token } : noSession
+      if (!isSchoolSessionCurrent(version)) return noSession
       const payload = typeof res.data === 'string' && res.data ? JSON.parse(res.data) : {}
       const token = String(payload?.data?.idToken || payload?.idToken || '')
       if (res.status === 200 && token) {
@@ -1317,7 +1334,7 @@ async function fetchAirconIdToken(): Promise<{ token: string; error?: string }> 
       if (cachedValid) return { token: cached!.token }
       return { token: '', error: `CAS_TOKEN_ERROR:统一身份认证换取电费令牌失败（${msg}）` }
     } catch (e: any) {
-      if (!isSchoolSessionCurrent(version)) return cachedValid ? { token: cached!.token } : noSession
+      if (!isSchoolSessionCurrent(version)) return noSession
       try { localStorage.setItem(AIRCON_FAIL_TS_KEY, String(Date.now())) } catch (_) {}
       if (cachedValid) return { token: cached!.token }
       return { token: '', error: `CAS_TOKEN_NETWORK:统一身份认证网络异常（${e?.message || 'network'}）` }
@@ -1354,9 +1371,8 @@ const readAircon = createCloudPaymentSession(async (url, headers) => {
 }, undefined, {
   read: () => {
     const saved = read<{ cookies: string; activatedAt: number; account?: string }>('aircon.session.v1')
-    const currentAccount = localStorage.getItem(SCHOOL_IDENTITY_KEY) || ''
-    if (!saved?.cookies || !saved.activatedAt) return null
-    if (saved.account && currentAccount && saved.account !== currentAccount) return null
+    const account = currentSchoolAccount()
+    if (!account || saved?.account !== account || !saved.cookies || !saved.activatedAt) return null
     return { cookies: saved.cookies, activatedAt: saved.activatedAt }
   },
   write: (value) => {
@@ -1364,8 +1380,8 @@ const readAircon = createCloudPaymentSession(async (url, headers) => {
       try { localStorage.removeItem(K('aircon.session.v1')) } catch (_) {}
       return
     }
-    const account = localStorage.getItem(SCHOOL_IDENTITY_KEY) || ''
-    write('aircon.session.v1', { ...value, account })
+    const account = currentSchoolAccount()
+    if (account) write('aircon.session.v1', { ...value, account })
   }
 })
 
@@ -1392,11 +1408,8 @@ async function ensureCwpayInHiddenWebView(): Promise<boolean> {
     if (autoLoginTripped || isCasLockActive()) return false
     const now = Date.now()
     if (now - readLastAutoLoginAt() < AUTO_LOGIN_COOLDOWN_MS) return false
-    const cred = await readCred().catch(() => null)
-    if (!cred?.username || !cred?.password) return false
-    // 严格核对当前教务会话账号身份，绝不把 A 账号凭据填入 B 账号会话
-    const activeAccount = (() => { try { return localStorage.getItem(SCHOOL_IDENTITY_KEY) } catch (_) { return null } })()
-    if (activeAccount && activeAccount !== cred.username) return false
+    const cred = await readPaymentCredential()
+    if (!cred) return false
     writeLastAutoLoginAt(now)
     const fillRes = await engine.run(fillJs(cred)).catch(() => 'error')
     if (fillRes === 'abort-risk' || fillRes === 'abort-captcha') {
@@ -2186,7 +2199,7 @@ export const androidApi = {
         }
         await browser.open({ url: CWPAY_CAS_LOGIN_URL, title: '授权统一支付平台（宿舍电费）' })
         const deadline = Date.now() + 3 * 60 * 1000
-        const cred = !autoLoginTripped && !isCasLockActive() ? await readCred().catch(() => null) : null
+        const cred = !autoLoginTripped && !isCasLockActive() ? await readPaymentCredential() : null
         let autoFilled = false
         let authorized = false
         while (Date.now() < deadline) {
@@ -2257,14 +2270,12 @@ export const androidApi = {
         writeLastAutoLoginAt(0)
         writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
         try { localStorage.removeItem(AIRCON_FAIL_TS_KEY) } catch (_) {}
-        if (options?.username) {
-          const prev = await readCred().catch(() => null)
-          const account = localStorage.getItem(SCHOOL_IDENTITY_KEY) || prev?.username
-          if (account !== options.username) {
-            if (!(await clearSchoolCookies())) throw new Error('无法清除原教务会话，请重试')
-            await engine.load('about:blank', 3000).catch(() => {})
-            clearAccountCache()
-          }
+        // 手动登录不能用旧 Cookie 直接通过验证，也不能保留上一身份的电费会话。
+        if (!options?.username || currentSchoolAccount() !== options.username) {
+          if (!(await clearSchoolCookies())) throw new Error('无法清除原教务会话，请重试')
+          await engine.load('about:blank', 3000).catch(() => {})
+          clearAccountCache()
+          localStorage.setItem(SCHOOL_IDENTITY_KEY, '')
         }
         return await statusNow(true, undefined, options, options?.remember)
       } finally {

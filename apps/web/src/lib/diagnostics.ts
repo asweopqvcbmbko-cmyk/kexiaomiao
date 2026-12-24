@@ -16,7 +16,11 @@ export interface DiagEntry {
 /** 严格脱敏任意文本：抹除学号、手机号、邮箱、Cookie、Token 与敏感参数 */
 export function sanitizeDiagnosticText(raw: string): string {
   if (!raw) return ''
-  let text = String(raw).replace(/\s+/g, ' ').trim()
+  // HTTP Cookie headers can contain several credentials separated by semicolons.
+  let text = String(raw)
+    .replace(/(\b(?:set-cookie|cookie)\s*:[\t ]*)[^\r\n]*/gi, '$1[REDACTED]')
+    .replace(/(\bcookie\s*=\s*)[^\s;,"']+(?:\s*;\s*[\w.-]+=[^\s;,"']+)+/gi, '$1[REDACTED]')
+    .replace(/\s+/g, ' ').trim()
   // 去掉 URL 查询参数与片段，只保留 origin + pathname
   text = text.replace(/https?:\/\/[^\s"'<>]+/gi, (m) => sanitizeDiagnosticUrl(m))
   // 抹除裸 JWT（如 idToken / Bearer 载荷片段）
@@ -25,8 +29,11 @@ export function sanitizeDiagnosticText(raw: string): string {
   text = text.replace(/\b(?:Bearer\s+|sk-|AIza)[A-Za-z0-9._~+/=-]{6,}/gi, '[REDACTED]')
   // 抹除敏感键值对（兼容普通 key=val 与 JSON "key":"val"）
   text = text.replace(
-    /(["']?(?:api[_-]?key|stuenc|password|passwd|pwd|cookie|set-cookie|token|idtoken|access_token|refresh_token|secret|authorization|jsessionid|ticket|fid|uid|x-csrftoken|x-id-token)["']?\s*[:=]\s*)(?:(["'])[^"']*\2|[^\s;,&"'}\]]+)/gi,
-    '$1[REDACTED]'
+    /(["']?\b(?:api[_-]?key|stuenc|password|passwd|pwd|cookie|set-cookie|token|idtoken|access_token|refresh_token|secret|authorization|jsessionid|ticket|fid|uid|x-csrftoken|x-id-token)["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[REDACTED\]|[^\s;,&"'}\]]+)/gi,
+    (_match, field: string, value: string) => {
+      const quote = value[0] === '"' || value[0] === "'" ? value[0] : ''
+      return field + quote + '[REDACTED]' + quote
+    }
   )
   // 抹除 18 位中国大陆身份证号
   text = text.replace(/\b[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]\b/g, '[IDCARD]')
@@ -76,7 +83,7 @@ export function diagLog(tag: string, msg: string, level: 'info' | 'warn' | 'erro
   const safeTag = sanitizeDiagnosticText(tag).slice(0, 32) || 'app'
   const safeMsg = sanitizeDiagnosticText(msg)
   if (!safeMsg) return
-  const entries = readRaw()
+  const entries = readDiagnosticLogs()
   entries.push({ at: Date.now(), level, tag: safeTag, msg: safeMsg })
   writeRaw(entries)
 }
@@ -99,7 +106,11 @@ export function diagError(tag: string, event: string, err: unknown, extra?: stri
 }
 
 export function readDiagnosticLogs(): DiagEntry[] {
-  return readRaw()
+  return readRaw().map((entry) => ({
+    ...entry,
+    tag: sanitizeDiagnosticText(entry.tag).slice(0, 32) || 'app',
+    msg: sanitizeDiagnosticText(entry.msg)
+  }))
 }
 
 export function clearDiagnosticLogs() {
@@ -123,7 +134,7 @@ export function buildDiagnosticReport(meta: {
   chaoxingLoggedIn?: boolean
   maxLines?: number
 }): string {
-  const entries = readRaw()
+  const entries = readDiagnosticLogs()
   const maxLines = meta.maxLines ?? 40
   const recent = entries.slice(-maxLines)
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown'

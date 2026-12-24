@@ -256,6 +256,7 @@ async function testRefreshAdapters() {
     get length() { return store.size }
   }
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  storage.setItem('haust.school.session-account', 'fixture')
   let current = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/homeExt.action'
   const loads = []
   let directCalls = 0
@@ -394,6 +395,63 @@ async function testRefreshAdapters() {
     await assert.rejects(oldClassroom, { name: 'AbortError' })
     assert.equal(storage.getItem('haust.idle_classroom.day.v3'), null)
     assert.equal(storage.getItem('haust.idle_classroom.token.v1'), null)
+
+    // Manual WebView sign-in has no verified username, even if both accounts display the same name.
+    const accountKey = 'haust.school.session-account'
+    const cachedGradesKey = 'haust.cache.grades'
+    const paymentCookie = 'cwpay.haust.edu.cn'
+    const schoolHome = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/homeExt.action'
+    const casLogin = 'https://cas.haust.edu.cn/cas/login'
+    const clearedHosts = []
+    const tokenAccounts = []
+    let overlayChecks = 0
+    let credentialFills = 0
+    let credentialClears = 0
+    plugins.SchoolCredentials.clear = async () => {
+      credentialClears += 1
+      throw new Error('fixture key store unavailable')
+    }
+    plugins.SchoolBrowser.clearCookiesForHosts = async ({ hosts }) => {
+      clearedHosts.push(...hosts.split(','))
+      return { ok: true }
+    }
+    plugins.SchoolBrowser.open = async ({ url }) => {
+      current = url.includes(paymentCookie) ? casLogin : schoolHome
+      overlayChecks = 0
+    }
+    plugins.SchoolBrowser.isOpen = async () => ({ open: current === casLogin && overlayChecks++ === 0 })
+    plugins.SchoolBrowser.close = async () => {}
+    plugins.SchoolBrowser.cookies = async () => ({ cookies: '' })
+    plugins.SchoolBrowser.load = async ({ url }) => {
+      current = url.includes(paymentCookie) ? casLogin : url
+      return { url: current }
+    }
+    plugins.SchoolBrowser.eval = async ({ js }) => {
+      if (js.includes('setVal(pwd')) {
+        credentialFills += 1
+        return { value: 'no-form' }
+      }
+      return { value: JSON.stringify({ ok: true, url: current, name: '同名同学', week: 4 }) }
+    }
+    plugins.SchoolBrowser.casTokenLogin = async ({ username }) => {
+      tokenAccounts.push(username)
+      return { status: 401, data: '{}' }
+    }
+    storage.setItem(accountKey, 'fixture')
+    storage.setItem('haust.cache.session', JSON.stringify({ loggedIn: true, studentName: '同名同学' }))
+    storage.setItem(cachedGradesKey, JSON.stringify({ fixture: 'account-A' }))
+    assert.equal((await androidApi.login()).loggedIn, true)
+    assert.equal(await androidApi.authorizeDormElectricity(), false)
+    assert.deepEqual(tokenAccounts, [], '手动切号后，即使旧密钥未删除也不能用于电费换令牌')
+    assert.equal(credentialFills, 0, '电费静默和交互授权均不能自动填旧账号')
+    assert.equal(credentialClears, 1, '应清理来源身份未核实的旧记住密码')
+    assert.equal(storage.getItem(cachedGradesKey), null, '同名账号也必须清掉旧成绩')
+    assert.ok(clearedHosts.includes(paymentCookie), '手动切号前必须清掉旧支付 Cookie')
+
+    storage.setItem(accountKey, 'fixture')
+    assert.equal(await androidApi.authorizeDormElectricity(), false)
+    assert.deepEqual(tokenAccounts, ['fixture'], '身份明确匹配时应继续支持电费续登')
+
   } finally {
     hook.deregister()
     delete globalThis.__haustRefreshFixture
@@ -2832,6 +2890,40 @@ async function runTests() {
     assert.ok(!jsonClean.includes('cc_dev_live_token_98765'), 'Bearer 令牌必须被脱敏')
     assert.ok(!jsonClean.includes('202498765432'), '带前缀学号必须被脱敏')
     assert.ok(!jsonClean.includes('41030520040516123X'), '18位身份证号必须被脱敏')
+
+    const { diagLog, buildDiagnosticReport } = await import('../src/lib/diagnostics.ts')
+    const logKey = 'haust.diag.logs.v1'
+    const previousLogs = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    const records = new Map()
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+      getItem: (key) => records.get(key) ?? null,
+      setItem: (key, value) => records.set(key, value)
+    } })
+    try {
+      const samples = [
+        ['HTTP 401 Cookie: pref=first-fixture; CASTGC=second-cookie-fixture', 'second-cookie-fixture'],
+        [JSON.stringify({ password: "quote'password-fixture" }), 'password-fixture'],
+        [JSON.stringify({ token: 'escaped"token-fixture' }), 'token-fixture']
+      ]
+      for (const [message, secret] of samples) {
+        diagLog('auth:fixture', message, 'error')
+        assert.ok(!records.get(logKey).includes(secret), '写入本地时必须删掉敏感值')
+      }
+      const existing = JSON.parse(records.get(logKey))
+      existing.push({ at: Date.now(), level: 'error', tag: 'auth:legacy', msg: 'Cookie: p=legacy-first; sid=legacy-secret-fixture' })
+      records.set(logKey, JSON.stringify(existing))
+      const report = buildDiagnosticReport({ appVersion: 'fixture' })
+      const feedback = new URL(buildGitHubIssueUrl(report)).searchParams.get('body')
+      for (const text of [report, feedback]) {
+        assert.match(text, /auth:fixture.*HTTP 401/, '保留模块和错误状态')
+        for (const [, secret] of samples) assert.ok(!text.includes(secret))
+        assert.ok(!text.includes('legacy-secret-fixture'), '覆盖升级后的历史日志也必须脱敏')
+      }
+    } finally {
+      if (previousLogs) Object.defineProperty(globalThis, 'localStorage', previousLogs)
+      else delete globalThis.localStorage
+    }
+
     const { isValidSha256Hex } = await import('../src/updater.ts')
     assert.ok(compareSemver('0.3.9-beta10', '0.3.9-beta2') > 0, 'SemVer beta10 应大于 beta2')
     assert.equal(isValidSha256Hex(''), false)

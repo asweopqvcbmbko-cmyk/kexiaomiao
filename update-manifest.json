@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T12:36:00Z",
+  "updatedAt": "2026-12-24T16:34:41Z",
   "schemaVersion": 1,
   "beta": {
     "mirrors": [
@@ -17,17 +17,17 @@
   },
   "stable": {
     "mirrors": [
-      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.1/kexiaomiao-v0.4.1.apk",
-      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.1/kexiaomiao-v0.4.1.apk"
+      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.2/kexiaomiao-v0.4.2.apk",
+      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.2/kexiaomiao-v0.4.2.apk"
     ],
-    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.1/kexiaomiao-v0.4.1.apk",
-    "size": 12150203,
-    "notes": "1. 首页上滑卡片全新「常用 ⇄ 工具」双页自定义：新增悬浮液态水滴切换器，14 项校园服务均支持长按在常用大卡片与工具小图标间自由互换，大卡片升级高信息密度展示，地图右下角快捷胶囊默认收纳更省视野，返回二级页保持当前视图且禁用误触长按复制\n2. 河科汇资料库支持学生投稿共建与考前资料智能置顶（致谢贡献者 未名）：支持上传 PDF/DOCX/PPTX/ZIP 复习资料、AI 自动初审快速上架与贡献者署名；结合本机教务考表自动将近期考试科目的复习资料置顶在「资料」页顶部，并在考前 7 天 / 3 天本地推送复习提醒\n3. 新增「成绩与绩点」与「本学期期末推算」：本地直连教务按河科大官方规则（必修 ×1.2、选修/公选 ×1.0）核算平均学分绩点；自动带入本学期课表支持预计分实时推算、勾选试算与「目标总 GPA 反推」（纯本地计算绝不上传云端）\n4. 新增「体质测试」全功能模块：支持校外 WebVPN 直连官方体测网自动抓取成绩与一键同步；内置《国家学生体质健康标准（2014）》大一大二/大三大四男女生分数估算器、河科大校园跑加分（区分大一与常规年级）联动测算、毕业体测总分测算与体测安排公告\n5. 「今天吃什么」与课表体验升级：接入 129 家校内外美食云端目录，支持分类抽签、照片大图预览与投稿；课表支持自定义调课/添加个人日程、同步系统日历、导出 .ics 与一键设系统闹钟，全面统一弹窗交互细节",
-    "publishedAt": "2026-12-22T12:36:00Z",
-    "sha256": "b9fec1992a3846ed1a03672fdfbb0a6496c1116e5d023fa32e9f041f49fd81cc",
+    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.4.2/kexiaomiao-v0.4.2.apk",
+    "size": 12686570,
+    "notes": "- 加强教务切号隔离。手动登录时清理旧会话和缓存，宿舍电费和空调电费只在身份匹配时复用保存的登录凭据。\n- 完善诊断报告脱敏。支持多项 Cookie、带引号的敏感字段，并对已有日志在导出时重新脱敏。\n- 修复课程实况延迟，调整跨学期 GPA 汇总，修复体测成绩的小数和单位显示。\n- 增加可自行配置的 AI 对话，默认只发送本次输入，API Key 由本机安全存储保管。\n- 加强应用内更新和网络安全检查，修复部分课程资料下载和离线 PDF 阅读问题。",
+    "publishedAt": "2026-12-24T16:34:41Z",
+    "sha256": "c2f47ebfc068fa94d71054c359ae9ead29bbda5062c88d8c375038edb8c665ae",
     "channel": "stable",
-    "versionName": "0.4.1",
-    "versionCode": 47
+    "versionName": "0.4.2",
+    "versionCode": 49
   },
   "changelog": [
     {
@@ -179,6 +179,12 @@
       "versionCode": 47,
       "versionName": "0.4.1",
       "notes": "1. 首页上滑卡片全新「常用 ⇄ 工具」双页自定义：新增悬浮液态水滴切换器，14 项校园服务均支持长按在常用大卡片与工具小图标间自由互换，大卡片升级高信息密度展示，地图右下角快捷胶囊默认收纳更省视野，返回二级页保持当前视图且禁用误触长按复制\n2. 河科汇资料库支持学生投稿共建与考前资料智能置顶（致谢贡献者 未名）：支持上传 PDF/DOCX/PPTX/ZIP 复习资料、AI 自动初审快速上架与贡献者署名；结合本机教务考表自动将近期考试科目的复习资料置顶在「资料」页顶部，并在考前 7 天 / 3 天本地推送复习提醒\n3. 新增「成绩与绩点」与「本学期期末推算」：本地直连教务按河科大官方规则（必修 ×1.2、选修/公选 ×1.0）核算平均学分绩点；自动带入本学期课表支持预计分实时推算、勾选试算与「目标总 GPA 反推」（纯本地计算绝不上传云端）\n4. 新增「体质测试」全功能模块：支持校外 WebVPN 直连官方体测网自动抓取成绩与一键同步；内置《国家学生体质健康标准（2014）》大一大二/大三大四男女生分数估算器、河科大校园跑加分（区分大一与常规年级）联动测算、毕业体测总分测算与体测安排公告\n5. 「今天吃什么」与课表体验升级：接入 129 家校内外美食云端目录，支持分类抽签、照片大图预览与投稿；课表支持自定义调课/添加个人日程、同步系统日历、导出 .ics 与一键设系统闹钟，全面统一弹窗交互细节"
+    },
+    {
+      "channel": "stable",
+      "versionCode": 49,
+      "versionName": "0.4.2",
+      "notes": "- 加强教务切号隔离。手动登录时清理旧会话和缓存，宿舍电费和空调电费只在身份匹配时复用保存的登录凭据。\n- 完善诊断报告脱敏。支持多项 Cookie、带引号的敏感字段，并对已有日志在导出时重新脱敏。\n- 修复课程实况延迟，调整跨学期 GPA 汇总，修复体测成绩的小数和单位显示。\n- 增加可自行配置的 AI 对话，默认只发送本次输入，API Key 由本机安全存储保管。\n- 加强应用内更新和网络安全检查，修复部分课程资料下载和离线 PDF 阅读问题。"
     }
   ]
 }
