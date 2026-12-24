@@ -1,18 +1,18 @@
 export type ShellType = 'willow' | 'pistil' | 'heart' | 'star' | 'chrysanthemum'
 
 type Palette = {
-core: string
-mid: string
-glow: [number, number, number]
+  core: string
+  mid: string
+  glow: [number, number, number]
 }
 
 const PALETTES: Palette[] = [
-{ core: '#fffef5', mid: '#ffe08a', glow: [255, 214, 118] }, // 0 鎏金香槟
-{ core: '#fff6f5', mid: '#ff7b7b', glow: [255, 108, 108] }, // 1 盛世绯红
-{ core: '#ffffff', mid: '#8ecbff', glow: [130, 198, 255] }, // 2 冰雾琉璃蓝
-{ core: '#fff7fb', mid: '#ff99cc', glow: [255, 146, 204] }, // 3 桃花粉金
-{ core: '#faf5ff', mid: '#c49bff', glow: [190, 142, 255] }, // 4 星云紫晶
-{ core: '#f4fff8', mid: '#7cf0b2', glow: [110, 236, 170] }  // 5 翡翠青金
+  { core: '#fffef5', mid: '#ffe08a', glow: [255, 214, 118] }, // 0 鎏金香槟
+  { core: '#fff6f5', mid: '#ff7b7b', glow: [255, 108, 108] }, // 1 盛世绯红
+  { core: '#ffffff', mid: '#8ecbff', glow: [130, 198, 255] }, // 2 冰雾琉璃蓝
+  { core: '#fff7fb', mid: '#ff99cc', glow: [255, 146, 204] }, // 3 桃花粉金
+  { core: '#faf5ff', mid: '#c49bff', glow: [190, 142, 255] }, // 4 星云紫晶
+  { core: '#f4fff8', mid: '#7cf0b2', glow: [110, 236, 170] }  // 5 翡翠青金
 ]
 
 // 把星点、飘雪、火星和在途的烟花也计入总上限，连点不会冲破预算。
@@ -344,8 +344,5 @@ export function createFireworks(
     }
   }
 
-  return {
-    resize, draw, launchRocket,
-    burst: (x: number, y: number, shell: ShellType, color: number) => burst(x, y, shell, PALETTES[color])
-  }
+  return { resize, draw, launchRocket }
 }

@@ -1,31 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { haptic } from '../haptics'
-import { createFireworks, type ShellType } from './newyear-2027-fireworks'
+import type { ShellType } from './newyear-2027-fireworks'
+import { createShow, SQUAD, type CharacterSpec, type Phase } from './newyear-2027-show'
 import './newyear-2027-splash.css'
 
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)'
-
-type CharacterSpec = {
-  id: 'man' | 'lan' | 'xi' | 'mei' | 'fei' | 'wolf'
-  name: string
-  shout: string
-  tier: 'is-back' | 'is-mid' | 'is-center'
-  delayMs: number
-  bounceSec: number
-  tiltDeg: number
-  shell: ShellType
-  palIdx: number
-}
-
-const SQUAD: CharacterSpec[] = [
-  { id: 'man',  name: '慢羊羊', shout: '稳过!',     tier: 'is-back',   delayMs: 320, bounceSec: 1.62, tiltDeg: -2.4, shell: 'willow', palIdx: 0 },
-  { id: 'lan',  name: '懒羊羊', shout: '开饭啦!',   tier: 'is-mid',    delayMs: 160, bounceSec: 1.24, tiltDeg:  3.2, shell: 'star',   palIdx: 0 },
-  { id: 'xi',   name: '喜羊羊', shout: '2027冲呀!', tier: 'is-center', delayMs:  20, bounceSec: 1.08, tiltDeg: -3.8, shell: 'pistil', palIdx: 1 },
-  { id: 'mei',  name: '美羊羊', shout: '新年美美!', tier: 'is-mid',    delayMs: 110, bounceSec: 1.26, tiltDeg:  2.8, shell: 'heart',  palIdx: 3 },
-  { id: 'fei',  name: '沸羊羊', shout: '加油干!',   tier: 'is-back',   delayMs: 240, bounceSec: 1.18, tiltDeg: -3.0, shell: 'willow', palIdx: 1 },
-  { id: 'wolf', name: '灰太狼', shout: '新年别跑!', tier: 'is-back',   delayMs: 390, bounceSec: 1.44, tiltDeg:  3.6, shell: 'pistil', palIdx: 4 }
-]
 
 function assetUrl(file: string): string {
   const base = (import.meta.env.BASE_URL || './').replace(/\/?$/, '/')
@@ -42,17 +22,18 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
   const durationSec = previewMode ? 10 : 6
   const [fading, setFading] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(durationSec)
-  const [titleEntered, setTitleEntered] = useState(false)
-  const [squadEntered, setSquadEntered] = useState(false)
+  const [phase, setPhase] = useState<Phase>('arrival')
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== 'undefined' && Boolean(window.matchMedia?.(MOTION_QUERY).matches)
   )
 
+  const assembled = reducedMotion || phase !== 'arrival'
   const skyCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fgCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const palaceRef = useRef<HTMLDivElement | null>(null)
   const squadRef = useRef<HTMLDivElement | null>(null)
   const closingRef = useRef(false)
+  const startedAt = useRef<number | null>(null)
   const launchRef = useRef<((x: number, y: number, shell?: ShellType, palIdx?: number) => void) | null>(null)
   const onFinishRef = useRef(onFinish)
   onFinishRef.current = onFinish
@@ -86,6 +67,7 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
 
   useEffect(() => {
     if (fading) return
+    startedAt.current ??= performance.now()
     let left = durationSec
     const countdown = window.setInterval(() => {
       left -= 1
@@ -102,78 +84,24 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
     const foreground = fgCanvasRef.current
     if (reducedMotion || fading || !sky || !foreground || !palace || !squad) return
 
-    const scene = createFireworks(sky, foreground, palace, squad)
+    const scene = createShow(sky, foreground, palace, squad, previewMode)
     if (!scene) {
-      setTitleEntered(true)
-      setSquadEntered(true)
+      setPhase('title')
       return
     }
-    const { draw, resize, burst, launchRocket } = scene
+
+    const { draw, resize, launchRocket } = scene
     launchRef.current = launchRocket
     window.addEventListener('resize', resize)
-
-    // 定时烟花用视口比例定位，旋转屏幕后按新尺寸发射。
-    const timers: number[] = []
-    const schedule = (fn: (width: number, height: number) => void, ms: number) => {
-      timers.push(window.setTimeout(() => fn(window.innerWidth, window.innerHeight), ms))
-    }
-
-    // 先亮起两侧烟花，再揭幕标题和角色。
-    schedule((W, H) => {
-      burst(W * 0.16, H * 0.22, 'pistil', 1)
-      burst(W * 0.84, H * 0.22, 'willow', 0)
-      launchRocket(W * 0.50, H * 0.14, 'willow', 0)
-    }, 50)
-
-    schedule((W, H) => {
-      setTitleEntered(true)
-      burst(W * 0.28, H * 0.30, 'willow', 0)
-      burst(W * 0.72, H * 0.30, 'pistil', 2)
-    }, 320)
-
-    schedule((W, H) => {
-      setSquadEntered(true)
-      launchRocket(W * 0.14, H * 0.18, 'willow', 0)
-      launchRocket(W * 0.86, H * 0.18, 'heart', 3)
-    }, 720)
-
-    // 应天门城楼后方五连发盛世大齐射
-    const salvo: Array<[number, number, ShellType, number]> = [
-      [0.14, 0.26, 'pistil', 1],
-      [0.30, 0.16, 'willow', 0],
-      [0.50, 0.18, 'star', 0],
-      [0.70, 0.16, 'heart', 3],
-      [0.86, 0.26, 'pistil', 2]
-    ]
-    salvo.forEach(([xr, yr, sh, pi], idx) => {
-      schedule((W, H) => launchRocket(W * xr, H * yr, sh, pi), 1520 + idx * 95)
-    })
-
-    schedule((W, H) => {
-      launchRocket(W * 0.22, H * 0.20, 'willow', 0)
-      launchRocket(W * 0.50, H * 0.14, 'pistil', 4)
-      launchRocket(W * 0.78, H * 0.20, 'willow', 0)
-    }, 2950)
-
-    if (previewMode) {
-      schedule((W, H) => {
-        launchRocket(W * 0.20, H * 0.17, 'heart', 3)
-        launchRocket(W * 0.80, H * 0.17, 'star', 0)
-      }, 4900)
-      schedule((W, H) => {
-        launchRocket(W * 0.34, H * 0.16, 'willow', 0)
-        launchRocket(W * 0.66, H * 0.16, 'pistil', 1)
-      }, 6800)
-      schedule((W, H) => {
-        launchRocket(W * 0.50, H * 0.15, 'willow', 0)
-      }, 8300)
-    }
-
-    let lastTime = performance.now()
+    let previous: Phase | null = null
+    const start = startedAt.current ?? performance.now()
     let rafId = 0
     const render = (now: number) => {
-      draw(Math.max(0, now - lastTime))
-      lastTime = now
+      const next = draw(Math.max(0, now - start))
+      if (previous !== next) {
+        previous = next
+        setPhase(next)
+      }
       rafId = window.requestAnimationFrame(render)
     }
     rafId = window.requestAnimationFrame(render)
@@ -181,7 +109,6 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
     return () => {
       launchRef.current = null
       window.cancelAnimationFrame(rafId)
-      timers.forEach((id) => window.clearTimeout(id))
       window.removeEventListener('resize', resize)
       palace.style.removeProperty('--palace-bright')
       palace.style.removeProperty('--palace-glow')
@@ -215,7 +142,7 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
       role="dialog"
       aria-modal="true"
       aria-label="洛阳应天门 · 2027 新年快乐开屏"
-      onPointerDown={reducedMotion ? undefined : handleSkyTap}
+      onPointerDown={assembled && !reducedMotion ? handleSkyTap : undefined}
     >
       {/* L0 + L1：星夜与盛世烟花（位于应天门城楼背后！） */}
       {!reducedMotion ? <canvas ref={skyCanvasRef} className="ny27-sky-canvas" aria-hidden="true" /> : null}
@@ -232,7 +159,7 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
       </div>
 
       {/* L3：鎏金立体书法标题 + 洛阳应天门副标 */}
-      <div className={`ny27-title-stage${titleEntered || reducedMotion ? ' is-show' : ''}`}>
+      <div className={`ny27-title-stage${phase === 'title' || reducedMotion ? ' is-show' : ''}`}>
         <div className="ny27-title-aura" aria-hidden="true" />
         <div className="ny27-title-frame">
           <img
@@ -253,17 +180,17 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
       {/* L4：6 位贺岁伙伴（立足应天门微雪御道，支持点触互动） */}
       <div className="ny27-squad-stage">
         <div className="ny27-squad" ref={squadRef}>
-          {SQUAD.map((char) => (
+          {SQUAD.map((char, index) => (
             <button
               key={reducedMotion ? `still-${char.id}` : char.id}
               type="button"
-              className={`ny27-char ${char.tier}${squadEntered || reducedMotion ? ' is-entered' : ''}`}
+              className={`ny27-char ${char.tier}${assembled ? ' is-entered' : ''}`}
               style={{
-                '--ny-delay': `${char.delayMs}ms`,
+                '--ny-delay': `${Math.abs(index - 2.5) * 60}ms`,
                 '--ny-bdur': `${char.bounceSec}s`,
                 '--ny-tilt': `${char.tiltDeg}deg`
               } as CSSProperties}
-              disabled={reducedMotion}
+              disabled={!assembled || reducedMotion}
               onClick={(e) => handleCharTap(char, e)}
               onAnimationEnd={(e) => {
                 if (e.animationName === 'ny27Leap') e.currentTarget.classList.remove('is-leaping')
