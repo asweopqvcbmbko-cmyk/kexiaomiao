@@ -438,6 +438,7 @@ export type GradesResult = {
 }
 
 export type FitnessMetric = {
+  headerUnit?: string
   name: string
   rawValue: string
   score: string

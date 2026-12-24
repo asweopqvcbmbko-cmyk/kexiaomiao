@@ -20,7 +20,27 @@ public enum CampusGrades {
     public struct Summary {
         public var credits = 0.0
         public var points = 0.0
-        public var gpa: Double? { credits > 0 ? points / credits : nil }
+        public struct TermSummary {
+            public let term: String
+            public let credits: Double
+            public let gpa: Double
+        }
+        public private(set) var termSummaries: [TermSummary] = []
+        public var weightedTermPoints: Double {
+            termSummaries.reduce(0) { $0 + $1.gpa * $1.credits }
+        }
+        public var gpa: Double? {
+            guard credits > 0 else { return nil }
+            let numerator = termSummaries.isEmpty ? points : weightedTermPoints
+            return ((numerator / credits + 1e-9) * 100).rounded() / 100
+        }
+
+        public mutating func addTerm(_ term: String, summary: Summary) {
+            guard let average = summary.gpa else { return }
+            credits += summary.credits
+            points += summary.points
+            termSummaries.append(.init(term: term, credits: summary.credits, gpa: average))
+        }
 
         public init() {}
 
@@ -33,7 +53,7 @@ public enum CampusGrades {
 
     public static func isElective(_ category: String?) -> Bool {
         guard let category else { return false }
-        return ["选修", "公选", "任选", "通识"].contains { category.contains($0) }
+        return ["选修", "公选", "任选", "限选", "通识"].contains { category.contains($0) }
     }
 
     public static func score(for text: String) -> Double? {
@@ -48,10 +68,15 @@ public enum CampusGrades {
     }
 
     public static func summarize(_ records: [Record], factorOverrides: [Record.ID: Double] = [:]) -> Summary {
-        records.reduce(into: Summary()) { summary, record in
-            if let grade = record.officialGPA ?? record.score.map(GpaRules.scoreToGpa5) {
-                summary.add(credits: record.credits, gradePoint: grade, factor: factorOverrides[record.id] ?? record.factor)
+        let terms = Dictionary(grouping: records, by: \.term)
+        return terms.keys.sorted().reduce(into: Summary()) { result, term in
+            var semester = Summary()
+            for record in terms[term] ?? [] {
+                if let grade = record.officialGPA ?? record.score.map(GpaRules.scoreToGpa5) {
+                    semester.add(credits: record.credits, gradePoint: grade, factor: factorOverrides[record.id] ?? record.factor)
+                }
             }
+            result.addTerm(term, summary: semester)
         }
     }
 

@@ -8,7 +8,7 @@ import {
   type FitnessGender,
   type FitnessGradeGroup
 } from '../lib/fitness-standard'
-import { calcCampusRunBonus, calcGraduationFitnessScore } from '../lib/grades'
+import { calcCampusRunBonus, calcGraduationFitnessScore, normalizeFitnessRawValue } from '../lib/grades'
 import type { FitnessResult } from '../types'
 
 const FITNESS_PORTAL_URL = 'https://tzcs-haust-edu-cn-s.haust.edu.cn/Home/Index'
@@ -88,12 +88,12 @@ export function FitnessPage(props: {
       calcFitnessStandardScore({
         gender,
         gradeGroup,
-        heightCm: numOrNull(heightCm),
+        heightCm: numOrNull(normalizeFitnessRawValue('身高', heightCm).replace(/ cm$/, '')),
         weightKg: numOrNull(weightKg),
         vitalCapacityMl: numOrNull(vitalMl),
         run50mSec: numOrNull(run50Sec),
         sitAndReachCm: numOrNull(sitReachCm),
-        standingJumpCm: numOrNull(jumpCm),
+        standingJumpCm: numOrNull(normalizeFitnessRawValue('立定跳远', jumpCm).replace(/ cm$/, '')),
         strengthReps: numOrNull(strengthReps),
         enduranceSec: parseEnduranceTimeToSec(enduranceRaw),
         campusRunBonus: applyRunBonus ? runBonusInfo.bonus : 0
@@ -312,7 +312,7 @@ export function FitnessPage(props: {
                           }}
                         >
                           <span style={{ fontSize: 11.5, color: 'var(--ik-slate)', fontWeight: 600 }}>{m.name}</span>
-                          <b style={{ fontSize: 15, color: 'var(--ik-ink)' }}>{m.rawValue || '—'}</b>
+                          <b style={{ fontSize: 15, color: 'var(--ik-ink)' }}>{normalizeFitnessRawValue(m.name, m.rawValue, m.headerUnit) || '—'}</b>
                           {m.score || m.level ? (
                             <small style={{ fontSize: 11, color: 'var(--ik-grey)' }}>
                               {[m.score ? `${m.score}分` : '', m.level].filter(Boolean).join(' · ')}

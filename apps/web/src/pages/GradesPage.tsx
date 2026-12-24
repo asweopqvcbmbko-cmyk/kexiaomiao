@@ -154,7 +154,7 @@ export function GradesPage(props: {
 
   const gpaDelta =
     baseAllSummary.totalCredits > 0
-      ? Number((combinedForecastSummary.haustGpa - baseAllSummary.haustGpa).toFixed(3))
+      ? Number((combinedForecastSummary.haustGpa - baseAllSummary.haustGpa).toFixed(2))
       : 0
 
   // 目标总 GPA 反推：计算本学期参与推算课程需要达到的平均绩点与大致卷面均分
@@ -166,7 +166,7 @@ export function GradesPage(props: {
     const termWeightedFactor = active.reduce((s, x) => s + x.credits * x.factor, 0)
     if (termCredits <= 0 || termWeightedFactor <= 0) return null
     const totalCreditsAfter = baseAllSummary.totalCredits + termCredits
-    const neededCreditPoints = target * totalCreditsAfter - baseAllSummary.totalCreditPoints
+    const neededCreditPoints = target * totalCreditsAfter - baseAllSummary.termSummaries.reduce((sum, t) => sum + t.haustGpa * t.totalCredits, 0)
     const neededAvgGp = neededCreditPoints / termWeightedFactor
     const neededAvgScore = neededAvgGp <= 0 ? 60 : Math.min(100, Math.max(60, neededAvgGp * 10 + 50))
     return {
@@ -250,17 +250,17 @@ export function GradesPage(props: {
                   本学期预计河科大 GPA（必修 ×1.2）
                 </div>
                 <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: '-1px', lineHeight: 1.12, marginTop: 4 }}>
-                  {termForecastSummary.haustGpa.toFixed(3)}
+                  {termForecastSummary.haustGpa.toFixed(2)}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 11, opacity: 0.85 }}>推算后累计总 GPA</div>
                 <div style={{ fontSize: 22, fontWeight: 800, marginTop: 2 }}>
-                  {combinedForecastSummary.haustGpa.toFixed(3)}
+                  {combinedForecastSummary.haustGpa.toFixed(2)}
                 </div>
                 {baseAllSummary.totalCredits > 0 ? (
                   <small style={{ fontSize: 11.5, opacity: 0.92 }}>
-                    {gpaDelta >= 0 ? `较当前 +${gpaDelta.toFixed(3)}` : `较当前 ${gpaDelta.toFixed(3)}`}
+                    {gpaDelta >= 0 ? `较当前 +${gpaDelta.toFixed(2)}` : `较当前 ${gpaDelta.toFixed(2)}`}
                   </small>
                 ) : null}
               </div>
@@ -321,7 +321,7 @@ export function GradesPage(props: {
                 ) : targetGpaCalc.reachable ? (
                   <span>
                     要将累计河科大 GPA 拉到 <b>{targetGpaCalc.target.toFixed(2)}</b>，本学期所选课程平均需达到{' '}
-                    <b style={{ color: 'var(--ik-iris)' }}>{targetGpaCalc.neededAvgScore} 分</b>（平均单科绩点 {targetGpaCalc.neededAvgGp}）。
+                    <b style={{ color: 'var(--ik-iris)' }}>{targetGpaCalc.neededAvgScore} 分</b>（平均单科绩点 {targetGpaCalc.neededAvgGp.toFixed(2)}）。
                   </span>
                 ) : (
                   <span style={{ color: '#dc2626' }}>
@@ -330,7 +330,7 @@ export function GradesPage(props: {
                       {summarizeGrades(grades, {
                         factorOverrides,
                         projectedCourses: forecastList.map((x) => ({ ...x, score: 100 }))
-                      }).haustGpa.toFixed(3)}
+                      }).haustGpa.toFixed(2)}
                     </b>
                     ，需结合后续学期逐步提升。
                   </span>
@@ -476,7 +476,7 @@ export function GradesPage(props: {
                         />
                       </label>
                       <span className="muted" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>
-                        绩点 {gp.toFixed(1)} · 学分绩点 <b>{cp}</b>
+                        绩点 {gp.toFixed(2)} · 学分绩点 <b>{cp.toFixed(2)}</b>
                       </span>
                     </div>
                   </div>
@@ -529,10 +529,12 @@ export function GradesPage(props: {
                   {selectedTerm === 'all' ? '全部学期' : selectedTerm} · 河科大平均学分绩点
                 </div>
                 <div style={{ fontSize: 36, fontWeight: 800, letterSpacing: '-1px', lineHeight: 1.12, marginTop: 4 }}>
-                  {summary.haustGpa.toFixed(3)}
+                  {summary.haustGpa.toFixed(2)}
                 </div>
                 <div style={{ fontSize: 11, opacity: 0.84, marginTop: 3 }}>
-                  算法：∑(学分×绩点×系数) ÷ ∑学分 · 必修 ×1.2 / 选修 ×1.0（学位线 &gt;2.5）
+                  {summary.termSummaries.length > 1
+                    ? '各学期绩点先保留两位小数，再按学期学分加权'
+                    : '∑(学分×绩点×系数) ÷ ∑学分 · 必修 ×1.2 / 选修 ×1.0'}（学位线 &gt;2.5）
                 </div>
               </div>
               <button
@@ -720,7 +722,7 @@ export function GradesPage(props: {
                         g.term,
                         g.category,
                         g.credits > 0 ? `${g.credits} 学分` : '',
-                        cp != null ? `学分绩点 ${cp}` : '',
+                        cp != null ? `学分绩点 ${cp.toFixed(2)}` : '',
                         g.makeup ? '补考/重修' : ''
                       ]
                         .filter(Boolean)

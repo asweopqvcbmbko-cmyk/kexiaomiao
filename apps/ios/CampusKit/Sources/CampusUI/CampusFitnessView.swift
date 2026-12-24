@@ -140,7 +140,7 @@ struct CampusFitnessView: View {
                         ForEach(Array(record.metrics.enumerated()), id: \.offset) { _, metric in
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(metric.name).font(.campus(13, .semibold)).foregroundStyle(theme.slate)
-                                Text(metric.value).font(.campus(16, .bold)).foregroundStyle(theme.ink)
+                                Text(CampusFitness.displayValue(name: metric.name, value: metric.value)).font(.campus(16, .bold)).foregroundStyle(theme.ink)
                                 let detail = [metric.score.map { $0.hasSuffix("分") ? $0 : $0 + " 分" }, metric.level]
                                     .compactMap { $0 }.joined(separator: " · ")
                                 if !detail.isEmpty {
@@ -211,6 +211,8 @@ struct CampusFitnessView: View {
 
     private var estimate: CampusFitness.Result {
         var measurements = inputs.compactMapValues { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        measurements[.jump] = CampusFitness.centimeters(inputs[.jump, default: ""], height: false)
+        measurements[.height] = CampusFitness.centimeters(inputs[.height, default: ""], height: true)
         measurements[.endurance] = CampusFitness.enduranceSeconds(inputs[.endurance, default: ""])
         return CampusFitness.estimate(measurements, group: group, runs: runCount, freshman: freshman)
     }
@@ -461,17 +463,16 @@ struct CampusFitnessView: View {
         const totals = /^(?:(?:国家)?标准分|(?:学年|年度|体测|测试)?总分|总成绩|综合(?:成绩|分|评定)|总评)$/;
         const levels = /^(?:等级|评定等级|综合评定)$/;
         const yearPattern = /20\d\d\s*[-–—~至]\s*20\d\d\s*学年|20\d\d\s*(?:学年|年度?)/;
-        const clean = name => (name || '').replace(/\s/g, '').replace(/[(（][^）)]*[）)]$/, '').replace(/[:：]$/, '');
-        const isScore = value => /^(?:-?\d+(?:[.:：′'分]\d+)?(?:["″])?\s*(?:分|次|个|秒|s|cm|厘米|kg|公斤|ml|毫升)?|优秀|良好|及格|不及格)$/i.test(value);
-        const unitFor = { 身高:'CM', 体重:'KG', 肺活量:'ML', '50米跑':'秒', 立定跳远:'CM',
-                          坐位体前屈:'CM', 引体向上:'个', 仰卧起坐:'个' };
+        const clean = name => (name || '').replace(/\s/g, '').replace(/[:：]$/, '').replace(/[(（][^）)]*[）)]$/, '');
+        const isScore = value => /^(?:-?\d+(?:[.:：′'分]\d+)?(?:["″])?\s*(?:分|次|个|秒|s|cm|厘米|m|米|kg\/m²|kg|公斤|ml|毫升)?|优秀|良好|及格|不及格)$/i.test(value);
+        const unitOf = label => (label || '').match(/[(（]\s*(cm|厘米|m|米|kg|公斤|ml|毫升|秒|s|个|次|kg\/m²)\s*[)）]/i)?.[1];
         const optional = value => value && isScore(value) ? value : null;
         const numeric = value => optional(value) && /\d/.test(value) ? value : null;
-        function metric(label, value, score, level) {
+        function metric(label, value, score, level, header) {
             let name = clean(label).replace(/^(?:1分钟|一分钟)仰卧起坐$/, '仰卧起坐')
                 .replace(/^(50|800|1000)米$/, '$1米跑');
             if (!metrics.test(name) || !isScore(value)) return null;
-            const unit = unitFor[name];
+            const unit = unitOf(label) || unitOf(header);
             if (unit && /^-?\d+(?:\.\d+)?$/.test(value)) value += ' ' + unit;
             return { name, value, score: optional(score), level: optional(level) };
         }
@@ -490,7 +491,7 @@ struct CampusFitnessView: View {
                     else if (totals.test(label) && /\d/.test(value)) {
                         if (!total || label !== '标准分') total = value;
                     } else {
-                        const item = metric(label, value);
+                        const item = metric(row[i], value);
                         if (item) items.push(item);
                     }
                 }
@@ -520,7 +521,7 @@ struct CampusFitnessView: View {
                         const label = row[yearIndex];
                         if (!label || !/20\d\d|大[一二三四]|第[一二三四]/.test(label)) continue;
                         addRecord(label, numeric(row[totalsIndex]) ?? numeric(row[standardIndex]), optional(row[levelIndex]),
-                                  headers.map((header, i) => metric(header, row[i] || '')));
+                                  rows[headline].map((header, i) => metric(header, row[i] || '')));
                     }
                 } else if (metricIndex >= 0) {
                     const valueIndex = headers.findIndex(h => /实测|原始|数值|测试成绩|^成绩$/.test(h));
@@ -536,7 +537,7 @@ struct CampusFitnessView: View {
                             if (score && (!total || label !== '标准分')) total = score;
                             level ??= optional(row[levelIndex]);
                             if (!level && levels.test(label) && value && !/\d/.test(value)) level = optional(value);
-                        } else items.push(metric(label, value, row[scoreIndex], row[levelIndex]));
+                        } else items.push(metric(row[metricIndex], value, row[scoreIndex], row[levelIndex], rows[headline][valueIndex]));
                     }
                     addRecord(year, total, level, items);
                 } else pairs(rows, year);

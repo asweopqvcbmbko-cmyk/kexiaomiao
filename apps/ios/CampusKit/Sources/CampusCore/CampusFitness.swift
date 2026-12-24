@@ -94,6 +94,31 @@ public enum CampusFitness {
         public let level: String?
     }
 
+    public static func centimeters(_ value: String, height: Bool) -> Double? {
+        let raw = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let unit = ["cm", "厘米", "m", "米"].first { raw.hasSuffix($0) } ?? ""
+        guard let number = Double(String(raw.dropLast(unit.count)).trimmingCharacters(in: .whitespaces)),
+              number.isFinite else { return nil }
+        let range = height ? 1.0...2.5 : 0.8...3.5
+        let meters = unit == "m" || unit == "米" || (unit.isEmpty && range.contains(number))
+        return meters ? (number * 10000).rounded() / 100 : number
+    }
+
+    public static func displayValue(name: String, value: String) -> String {
+        if (name == "身高" || name == "立定跳远"), let cm = centimeters(value, height: name == "身高") {
+            return cm.formatted(.number.grouping(.never).precision(.fractionLength(0...2))) + " cm"
+        }
+        let units = ["体重": "kg", "BMI": "kg/m²", "体重指数": "kg/m²", "肺活量": "ml",
+                     "50米跑": "秒", "坐位体前屈": "cm", "引体向上": "个", "仰卧起坐": "个",
+                     "800米跑": "秒", "1000米跑": "秒", "附加分": "分"]
+        guard let unit = units[name], Double(value) != nil else { return value }
+        if (name == "800米跑" || name == "1000米跑"), value.contains("."),
+           let minutes = Double(value), minutes < 16, let seconds = enduranceSeconds(value) {
+            return String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+        }
+        return value + " " + unit
+    }
+
     private static let thresholds: [String: [[Double]]] = {
         guard let url = Bundle.module.url(forResource: "fitness-thresholds", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return [:] }

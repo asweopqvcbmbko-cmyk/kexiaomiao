@@ -152,7 +152,7 @@ struct CampusGradesContent: View {
                 .background(.white.opacity(0.16), in: Capsule())
                 .buttonStyle(.plain)
             }
-            Text("Σ(学分×绩点×系数) ÷ Σ学分 · 必修 ×1.2 / 选修 ×1.0")
+            Text(summary.termSummaries.count > 1 ? "各学期绩点先保留两位小数，再按学期学分加权" : "Σ(学分×绩点×系数) ÷ Σ学分 · 必修 ×1.2 / 选修 ×1.0")
                 .font(.campus(12)).foregroundStyle(.white.opacity(0.9))
             HStack(alignment: .top, spacing: 7) {
                 gradeMetric("总学分绩点", value: gpaText(summary.credits > 0 ? summary.points : nil, digits: 2))
@@ -251,8 +251,7 @@ private struct CampusGradesForecast: View {
             total.add(credits: course.credits, gradePoint: GpaRules.scoreToGpa5(course.score), factor: course.factor)
         }
         var projected = historical
-        projected?.credits += semester.credits
-        projected?.points += semester.points
+        projected?.addTerm("预计学期", summary: semester)
         let average = semester.credits > 0 ? included.reduce(0) { $0 + $1.score * $1.credits } / semester.credits : nil
         return VStack(alignment: .leading, spacing: 13) {
             GradesHero {
@@ -267,7 +266,7 @@ private struct CampusGradesForecast: View {
                         Text(gpaText(projected?.gpa)).font(.campus(26, .bold)).monospacedDigit()
                         if let baseline = historical?.gpa, let total = projected?.gpa, semester.credits > 0 {
                             Text("较当前 " + (total - baseline).formatted(.number.sign(strategy: .always())
-                                .precision(.fractionLength(3))))
+                                .precision(.fractionLength(2))))
                                 .font(.campus(11))
                         }
                     }
@@ -353,7 +352,7 @@ private struct CampusGradesForecast: View {
         guard !courses.isEmpty else { return "填入课程学分并勾选后，即可反推期末所需平均分。" }
         let credits = courses.reduce(0) { $0 + $1.credits }
         let weighted = courses.reduce(0) { $0 + $1.credits * $1.factor }
-        let needed = (target * (historical.credits + credits) - historical.points) / weighted
+        let needed = (target * (historical.credits + credits) - historical.weightedTermPoints) / weighted
         if needed <= 0 { return "按当前纳入的学分，历史绩点已经达到目标。" }
         if needed > 5 { return "即使所选课程全部满分，也无法达到该目标。" }
         return "如果所选课程达到相同分数，需约 \(gpaText(max(60, needed * 10 + 50), digits: 1)) 分（平均单科绩点 \(gpaText(needed, digits: 2))）。"
@@ -405,7 +404,7 @@ private func gradeMetric(_ title: String, value: String) -> some View {
     .padding(8).background(.white.opacity(0.15), in: .rect(cornerRadius: 11))
 }
 
-private func gpaText(_ number: Double?, digits: Int = 3) -> String {
+private func gpaText(_ number: Double?, digits: Int = 2) -> String {
     guard let number, number.isFinite else { return "—" }
     return number.formatted(.number.precision(.fractionLength(digits)))
 }

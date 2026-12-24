@@ -211,17 +211,18 @@ export type GradeSummary = {
   totalCredits: number
   earnedCredits: number
   totalCreditPoints: number
+  termSummaries: { term: string; totalCredits: number; haustGpa: number }[]
   haustGpa: number
   weightedScore: number
   gpa5: number
   gpa4: number
 }
 
-/** 河科大课程类别系数识别：含「选修/公选/任选/通识」按 ×1.0，其余必修/实践/专业核心按 ×1.2 */
+/** 河科大课程类别系数识别：含「选修/公选/任选/限选/通识」按 ×1.0，其余必修/实践/专业核心按 ×1.2 */
 export function isElectiveCategory(category?: string): boolean {
   const s = String(category || '').trim()
   if (!s) return false
-  return /选修|公选|任选|通识/.test(s)
+  return /选修|公选|任选|限选|通识/.test(s)
 }
 
 export function getCourseWeightFactor(category?: string, override?: 1 | 1.2): 1 | 1.2 {
@@ -252,6 +253,15 @@ export function summarizeGrades(
   let totalCreditPoints = 0
   let weightedGpa5Sum = 0
   let weightedGpa4Sum = 0
+  const terms = new Map<string, { credits: number; points: number }>()
+  function addCourse(term: string, credits: number, points: number) {
+    const bucket = terms.get(term) ?? { credits: 0, points: 0 }
+    bucket.credits += credits
+    bucket.points += points
+    terms.set(term, bucket)
+    totalCredits += credits
+    totalCreditPoints += points
+  }
 
   for (const g of records) {
     if (termFilter && g.term !== termFilter) continue
@@ -276,8 +286,7 @@ export function summarizeGrades(
 
     if (effectiveGpa5 != null) {
       const factor = getCourseWeightFactor(g.category, overrides?.[g.id])
-      totalCredits += g.credits
-      totalCreditPoints += g.credits * effectiveGpa5 * factor
+      addCourse(g.term, g.credits, g.credits * effectiveGpa5 * factor)
       weightedGpa5Sum += effectiveGpa5 * g.credits
       if (effectiveGpa4 != null) weightedGpa4Sum += effectiveGpa4 * g.credits
     }
@@ -304,8 +313,7 @@ export function summarizeGrades(
       }
       const g5 = gradeScoreToGpa5(score)
       const g4 = gradeScoreToGpa4(score)
-      totalCredits += p.credits
-      totalCreditPoints += p.credits * g5 * p.factor
+      addCourse(termFilter || '预计学期', p.credits, p.credits * g5 * p.factor)
       weightedGpa5Sum += g5 * p.credits
       weightedGpa4Sum += g4 * p.credits
       weightedScoreCredits += p.credits
@@ -313,17 +321,25 @@ export function summarizeGrades(
     }
   }
 
+  // 总学分绩点保留逐课合计，累计 GPA 则以已舍入的学期 GPA 加权。
+  const roundGpa = (value: number) => Number((value + 1e-9).toFixed(2))
+  const termSummaries = Array.from(terms, ([term, { credits, points }]) => ({
+    term, totalCredits: credits, haustGpa: roundGpa(points / credits)
+  }))
+  const termPoints = termSummaries.reduce((sum, t) => sum + t.haustGpa * t.totalCredits, 0)
+
   return {
+    termSummaries,
     count,
     passedCount,
     failedCount,
     totalCredits: Number((totalCredits + 1e-9).toFixed(2)),
     earnedCredits: Number((earnedCredits + 1e-9).toFixed(2)),
     totalCreditPoints: Number((totalCreditPoints + 1e-9).toFixed(2)),
-    haustGpa: totalCredits > 0 ? Number((totalCreditPoints / totalCredits + 1e-9).toFixed(3)) : 0,
+    haustGpa: totalCredits > 0 ? roundGpa(termPoints / totalCredits) : 0,
     weightedScore: weightedScoreCredits > 0 ? Number((weightedScoreSum / weightedScoreCredits + 1e-9).toFixed(2)) : 0,
-    gpa5: totalCredits > 0 ? Number((weightedGpa5Sum / totalCredits + 1e-9).toFixed(3)) : 0,
-    gpa4: totalCredits > 0 ? Number((weightedGpa4Sum / totalCredits + 1e-9).toFixed(3)) : 0
+    gpa5: totalCredits > 0 ? roundGpa(weightedGpa5Sum / totalCredits) : 0,
+    gpa4: totalCredits > 0 ? roundGpa(weightedGpa4Sum / totalCredits) : 0
   }
 }
 
@@ -382,6 +398,40 @@ export function calcGraduationFitnessScore(scores: {
   return { total, passed: total >= 50, firstThreeAvg }
 }
 
+const fitnessUnitRe = /[(（]\s*(cm|厘米|m|米|kg|公斤|千克|kg\/m[²2]|ml|毫升|s|秒|次|个|分秒|分)\s*[)）]/i
+const fitnessDefaults: Record<string, string> = {
+  身高: 'cm', 体重: 'kg', BMI: 'kg/m²', 体重指数: 'kg/m²', 肺活量: 'ml',
+  '50米跑': '秒', 坐位体前屈: 'cm', 立定跳远: 'cm', 引体向上: '个', 仰卧起坐: '个',
+  '800米跑': '秒', '1000米跑': '秒', 附加分: '分'
+}
+
+export function normalizeFitnessRawValue(name: string, rawValue: string, headerUnit?: string): string {
+  const raw = String(rawValue ?? '').trim()
+  const key = name.replace(fitnessUnitRe, '').replace(/\s/g, '').replace(/^(?:1分钟|一分钟)/, '')
+    .replace(/^(50|800|1000)米$/, '$1米跑').toUpperCase()
+  const match = raw.match(/^(-?\d+(?:\.\d+)?)\s*(cm|厘米|m|米|kg|公斤|千克|kg\/m[²2]|ml|毫升|s|秒|次|个|分)?$/i)
+  if (!match || !Object.hasOwn(fitnessDefaults, key)) return raw
+  const [, digits, suffix] = match
+  const value = Number(digits)
+  const unit = suffix || headerUnit || name.match(fitnessUnitRe)?.[1]
+  if (key === '立定跳远' || key === '身高') {
+    const likelyMeters = key === '身高' ? value >= 1 && value <= 2.5 : value >= 0.8 && value <= 3.5
+    if (unit ? /^(m|米)$/i.test(unit) : likelyMeters) return String(Number((value * 100).toFixed(2))) + ' cm'
+    if (!unit || /^(cm|厘米)$/i.test(unit)) return digits + ' cm'
+  }
+  if (key === '800米跑' || key === '1000米跑') {
+    const clock = digits.match(/^(\d{1,2})\.([0-5]\d)$/)
+    if (clock && Number(clock[1]) < 16 && (!unit || unit === '分秒')) return clock[1] + ':' + clock[2]
+  }
+  return digits + ' ' + (unit || fitnessDefaults[key])
+}
+
+function fitnessMetric(label: string, value: string, score = '', level = '', header = ''): FitnessMetric {
+  const headerUnit = label.match(fitnessUnitRe)?.[1] || header.match(fitnessUnitRe)?.[1]
+  const name = label.replace(fitnessUnitRe, '').trim()
+  return { name, headerUnit, rawValue: normalizeFitnessRawValue(name, value, headerUnit), score, level }
+}
+
 /**
  * 解析河科大体质测试系统（tzcs.haust.edu.cn）页面 HTML 中的学年总分与各体测单项
  */
@@ -394,11 +444,11 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
   let m: RegExpExecArray | null
   while ((m = tableRe.exec(raw)) !== null) {
     const rows = extractTableRows(m[1])
-    if (rows.length < 2) continue
+    if (!rows.length) continue
     const header = rows[0].join('|')
 
     // 形态 A：单项明细表（项目名称 / 测试成绩 / 得分 / 等级）
-    if (/项目|测试项/.test(header) && /成绩|得分|等级/.test(header)) {
+    if (/项目|测试项|指标/.test(header) && /成绩|实测|原始|数值|得分|等级/.test(header)) {
       const idxItem = rows[0].findIndex((h) => /项目|测试项|指标/.test(h))
       const idxRaw = rows[0].findIndex((h) => /测试成绩|实测|原始|数值|成绩/.test(h))
       const idxScore = rows[0].findIndex((h) => /得分|分数|标准分/.test(h))
@@ -408,16 +458,16 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
       let level = ''
       for (let i = 1; i < rows.length; i++) {
         const row = rows[i]
-        const name = (idxItem >= 0 ? row[idxItem] : row[0] || '').trim()
+        const name = (row[idxItem >= 0 ? idxItem : 0] || '').trim()
         if (!name) continue
-        const rawValue = (idxRaw >= 0 ? row[idxRaw] : row[1] || '').trim()
-        const score = (idxScore >= 0 ? row[idxScore] : row[2] || '').trim()
-        const lv = (idxLevel >= 0 ? row[idxLevel] : row[3] || '').trim()
+        const rawValue = (row[idxRaw >= 0 ? idxRaw : 1] || '').trim()
+        const score = (row[idxScore >= 0 ? idxScore : 2] || '').trim()
+        const lv = (row[idxLevel >= 0 ? idxLevel : 3] || '').trim()
         if (/总分|综合评定|总评/.test(name)) {
           totalScore = score || rawValue
           level = lv
         } else {
-          metrics.push({ name, rawValue, score, level: lv })
+          metrics.push(fitnessMetric(name, rawValue, score, lv, rows[0][idxRaw]))
         }
       }
       if (metrics.length || totalScore) {
@@ -440,20 +490,20 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
       const idxLevel = headers.findIndex((h) => /等级|评定/.test(h))
       for (let i = 1; i < rows.length; i++) {
         const row = rows[i]
-        const year = (idxYear >= 0 ? row[idxYear] : '').trim()
+        const year = (row[idxYear] || '').trim()
         if (!year || (!/20\d\d|大[一二三四]|第[一二三四]/.test(year) && row.every((c) => !/\d/.test(c)))) continue
         const metrics: FitnessMetric[] = []
         for (let c = 0; c < headers.length; c++) {
           if (c === idxYear || c === idxTotal || c === idxLevel) continue
           const val = (row[c] || '').trim()
           if (val && val !== '--' && val !== '-') {
-            metrics.push({ name: headers[c], rawValue: val, score: '', level: '' })
+            metrics.push(fitnessMetric(headers[c], val))
           }
         }
         records.push({
           year,
-          totalScore: (idxTotal >= 0 ? row[idxTotal] : '').trim() || '—',
-          level: (idxLevel >= 0 ? row[idxLevel] : '').trim(),
+          totalScore: (row[idxTotal] || '').trim() || '—',
+          level: (row[idxLevel] || '').trim(),
           metrics
         })
       }
@@ -461,7 +511,7 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
     }
 
     // 形态 C：键值对明细表（如 身高|175|体重|65 或 肺活量|4300）
-    const metricKeyRe = /^(身高|体重|BMI|体重指数|肺活量|50米跑?|立定跳远|坐位体前屈|引体向上|仰卧起坐|1分钟仰卧起坐|800米跑?|1000米跑?|总分|标准分|附加分|总成绩|综合评定|等级)[:：]?$/i
+    const metricKeyRe = /^(身高|体重|BMI|体重指数|肺活量|50米跑?|立定跳远|坐位体前屈|引体向上|(?:1分钟|一分钟)?仰卧起坐|800米跑?|1000米跑?|总分|标准分|附加分|总成绩|综合评定|等级)[:：]?$/i
     const kvMetrics: FitnessMetric[] = []
     let kvTotal = ''
     let kvLevel = ''
@@ -469,18 +519,19 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
       for (let c = 0; c < row.length - 1; c++) {
         const key = (row[c] || '').replace(/[:：]/g, '').trim()
         const val = (row[c + 1] || '').trim()
-        if (!key || !val || !metricKeyRe.test(key)) continue
+        if (!key || !val || !metricKeyRe.test(key.replace(fitnessUnitRe, '').trim())) continue
         if (/总分|标准分|总成绩/.test(key)) {
           if (!kvTotal) kvTotal = val
         } else if (/综合评定|等级/.test(key)) {
           if (!kvLevel) kvLevel = val
         } else {
-          kvMetrics.push({ name: key, rawValue: val, score: '', level: '' })
+          if (!/^-?\d/.test(val)) continue
+          kvMetrics.push(fitnessMetric(key, val))
         }
         c += 1
       }
     }
-    if (kvMetrics.length >= 3) {
+    if (kvMetrics.length >= 2 || (kvMetrics.length && kvTotal)) {
       const yearMatch = plainText.match(/20\d\d\s*[-—~]\s*20\d\d\s*学年|20\d\d\s*年度?/)
       records.push({
         year: yearMatch ? yearMatch[0].replace(/\s+/g, '') : '体测成绩',
@@ -503,18 +554,21 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
       .map((s) => s.replace(/\s+/g, ' ').trim())
       .filter(Boolean)
 
-    const labelDefs: Array<{ name: string; re: RegExp; valRe: RegExp }> = [
-      { name: '身高', re: /^身高(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{2,3}(?:\.\d+)?(?:\s*cm|\s*厘米)?)/i },
-      { name: '体重', re: /^体重(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{2,3}(?:\.\d+)?(?:\s*kg|\s*公斤)?)/i },
-      { name: 'BMI', re: /^(?:BMI|体重指数)(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{1,2}(?:\.\d+)?)/ },
-      { name: '肺活量', re: /^肺活量(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{3,5}(?:\s*ml|\s*毫升)?)/i },
-      { name: '50米跑', re: /^50\s*米跑?(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{1,2}(?:\.\d+)?(?:\s*s|\s*秒)?)/i },
-      { name: '坐位体前屈', re: /^坐位体前屈(?:[(（].*?[)）])?[:：]?$/i, valRe: /(-?\d{1,2}(?:\.\d+)?(?:\s*cm|\s*厘米)?)/i },
-      { name: '立定跳远', re: /^立定跳远(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{2,3}(?:\.\d+)?(?:\s*cm|\s*厘米)?)/i },
-      { name: '引体向上', re: /^引体向上(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{1,2}(?:\s*个|\s*次)?)/ },
-      { name: '仰卧起坐', re: /^(?:一分钟|1分钟)?仰卧起坐(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{1,2}(?:\s*个|\s*次)?)/ },
-      { name: '800米跑', re: /^800\s*米跑?(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{1,2}[:'′分.]\d{1,2}["″秒]?|\d{3}(?:\s*s|\s*秒)?)/i },
-      { name: '1000米跑', re: /^1000\s*米跑?(?:[(（].*?[)）])?[:：]?$/i, valRe: /(\d{1,2}[:'′分.]\d{1,2}["″秒]?|\d{3}(?:\s*s|\s*秒)?)/i }
+    // 同行和跨行使用同一组标签与完整数值，禁止从小数点后重新起匹配。
+    const distance = /(?<![\d.])\d{1,3}(?:\.\d+)?(?![\d.])(?:\s*(?:cm|厘米|m|米))?/i
+    const endurance = /(?<![\d.])(?:\d{1,2}[:：'′分.]\d{1,2}["″秒]?|\d{3}(?:\.\d+)?(?:\s*(?:s|秒))?)(?![\d.])/i
+    const labelDefs: [string, RegExp, RegExp][] = [
+      ['身高', /^身高/, distance],
+      ['体重', /^体重(?!指数)/, /(?<![\d.])\d{2,3}(?:\.\d+)?(?![\d.])(?:\s*(?:kg|公斤|千克))?/i],
+      ['BMI', /^(?:BMI|体重指数)/i, /(?<![\d.])\d{1,2}(?:\.\d+)?(?![\d.])(?:\s*kg\/m[²2])?/i],
+      ['肺活量', /^肺活量/, /(?<![\d.])\d{3,5}(?![\d.])(?:\s*(?:ml|毫升))?/i],
+      ['50米跑', /^50\s*米跑?/, /(?<![\d.])\d{1,2}(?:\.\d+)?(?![\d.])(?:\s*(?:s|秒))?/i],
+      ['坐位体前屈', /^坐位体前屈/, /(?<![\d.])-?\d{1,2}(?:\.\d+)?(?![\d.])(?:\s*(?:cm|厘米))?/i],
+      ['立定跳远', /^立定跳远/, distance],
+      ['引体向上', /^引体向上/, /(?<![\d.])\d{1,2}(?![\d.])(?:\s*(?:个|次))?/],
+      ['仰卧起坐', /^(?:一分钟|1分钟)?仰卧起坐/, /(?<![\d.])\d{1,2}(?![\d.])(?:\s*(?:个|次))?/],
+      ['800米跑', /^800\s*米跑?/, endurance],
+      ['1000米跑', /^1000\s*米跑?/, endurance]
     ]
 
     const foundMetrics: FitnessMetric[] = []
@@ -527,7 +581,7 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
       const next = rawLines[i + 1] || ''
 
       if (!fallbackTotal) {
-        const tm = line.match(/(?:总分|标准分|总成绩|体测总分|学年总分)\s*[:：]?\s*(\d{1,3}(?:\.\d+)?)/)
+        const tm = line.match(/(?:总分|标准分|总成绩|体测总分|学年总分)\s*[:：]?\s*(?<![\d.])(\d{1,3}(?:\.\d+)?)(?![\d.])/)
         if (tm) fallbackTotal = tm[1]
         else if (/^(?:总分|标准分|总成绩|体测总分|学年总分)[:：]?$/.test(line) && /^\d{1,3}(?:\.\d+)?$/.test(next)) {
           fallbackTotal = next
@@ -541,45 +595,26 @@ export function parseFitnessHtml(html: string, pageUrl = ''): FitnessResult {
         }
       }
 
-      for (const def of labelDefs) {
-        if (seenMetric.has(def.name)) continue
-        // 同行：如 "肺活量 4500" 或 "肺活量：4500 ml 85分"
-        const inlineRe = new RegExp(`^${def.name.replace('50米跑', '50\\s*米跑?').replace('800米跑', '800\\s*米跑?').replace('1000米跑', '1000\\s*米跑?')}(?:[(（].*?[)）])?\\s*[:：]?\\s*(.+)$`, 'i')
-        const im = line.match(inlineRe)
-        if (im) {
-          const vm = im[1].match(def.valRe)
-          if (vm) {
-            const sm = im[1].slice(vm.index! + vm[0].length).match(/(\d{1,3}(?:\.\d+)?)\s*分/)
-            const lvm = im[1].match(/(优秀|良好|及格|不及格)/)
-            foundMetrics.push({
-              name: def.name,
-              rawValue: vm[1].trim(),
-              score: sm ? sm[1] : '',
-              level: lvm ? lvm[1] : ''
-            })
-            seenMetric.add(def.name)
-            continue
-          }
-        }
-        // 跨行：本行标签，下一行数值
-        if (def.re.test(line) && next) {
-          const vm = next.match(def.valRe)
-          if (vm) {
-            const after = rawLines[i + 2] || ''
-            const sm = after.match(/^(\d{1,3}(?:\.\d+)?)\s*分?$/)
-            foundMetrics.push({
-              name: def.name,
-              rawValue: vm[1].trim(),
-              score: sm && Number(sm[1]) <= 120 ? sm[1] : '',
-              level: /^(优秀|良好|及格|不及格)$/.test(after) ? after : ''
-            })
-            seenMetric.add(def.name)
-          }
-        }
+      for (const [name, labelRe, valueRe] of labelDefs) {
+        const label = line.match(labelRe)
+        if (!label || seenMetric.has(name)) continue
+        const rest = line.slice(label[0].length).trim()
+        const annotation = rest.match(/^[(（][^）)]*[)）]/)?.[0] ?? ''
+        const inline = rest.slice(annotation.length).replace(/^\s*[:：]?\s*/, '')
+        if (!inline && /^(?:50|800|1000)\s*米跑?/.test(next)) continue
+        const value = (inline || next).match(valueRe)
+        if (!value || value.index !== 0) continue
+        const after = inline ? inline.slice(value[0].length) : rawLines[i + 2] || ''
+        const score = inline
+          ? after.match(/(?<![\d.])(\d{1,3}(?:\.\d+)?)(?![\d.])\s*分/)
+          : after.match(/^(\d{1,3}(?:\.\d+)?)\s*分?$/)
+        const level = after.match(/优秀|良好|不及格|及格/)?.[0] ?? ''
+        foundMetrics.push(fitnessMetric(name, value[0], score && Number(score[1]) <= 120 ? score[1] : '', level, annotation))
+        seenMetric.add(name)
       }
     }
 
-    if (foundMetrics.length >= 3 || (foundMetrics.length >= 1 && fallbackTotal)) {
+    if (foundMetrics.length >= 2 || (foundMetrics.length >= 1 && fallbackTotal)) {
       const yearMatch = plainText.match(/20\d\d\s*[-—~]\s*20\d\d\s*学年|20\d\d\s*年度?/)
       records.push({
         year: yearMatch ? yearMatch[0].replace(/\s+/g, '') : '最新体测',
