@@ -6,7 +6,7 @@ import type { ChargerAreaStat, ChargerData, ChargerRow } from '../../types'
 /**
  * 充电桩采集入口（自建 Go 后端 /api/v1）
  *
- * 数据源：GET https://charge.qianze.top/api/v1/stations（完整 connectors）
+ * 数据源：GET https://charge.qianze.top/api/v1/stations（slim=1，详情页按需拉 /api/v1/site）
  * 鉴权与重试在 charge-backend.ts 内完成；本层只做聚合与落库结构。
  */
 
@@ -79,8 +79,9 @@ function toDistance(value: unknown): number | null {
  */
 async function collect(opts: { backend: import('./charge-backend').ChargeBackend; poll?: boolean }): Promise<ChargerData> {
   if (!opts.backend) throw new Error('充电后端未初始化')
-  // 不要 slim=1：站点详情需要 connectors 才能渲染插口网格；自动轮询显式带 poll=1 避免虚增 PV/UV
-  const list = await opts.backend.fetchStations({ slim: false, poll: Boolean(opts.poll) })
+  // 列表仅需站点级聚合字段（totalPorts/freePorts/chargingPorts/maxElapsedMinutes）；
+  // 详情页 StationDetailView 已通过 chargeSiteDetail 按需拉取 /api/v1/site 的插口明细。
+  const list = await opts.backend.fetchStations({ slim: true, poll: Boolean(opts.poll) })
   const items = list.items || []
   if (!items.length) {
     // 拿到 0 条不能当成功：调用方会据此回落缓存

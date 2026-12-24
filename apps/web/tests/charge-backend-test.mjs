@@ -23,6 +23,7 @@ import {
   isUuid4,
   makeDeviceUid
 } from '../src/android/lib/charge-backend.ts'
+import { collect } from '../src/android/lib/chargers.ts'
 
 /* ------------------------------------------------------------------ */
 /* 1. 纯函数：插口原号、12h 文案、满载、分组、主键                      */
@@ -578,6 +579,106 @@ async function testStationReadRouting() {
   assert.deepEqual(calls, ['/api/v1/station-read/route', '/api/v1/stations'])
 }
 
+async function testSlimETagAndNightAgeWindow() {
+  const store = memoryStore()
+  const token = 'cc_dev_' + 's'.repeat(43)
+  const edgeUrl = 'https://charge-read-1101.qianze.top/v1/stations'
+  const ticket = 'short.slim-grant'
+  await store.save({ token, userId: 300, expiresAt: '2099-06-12T14:39:01+08:00', deviceUid: makeDeviceUid() })
+
+  // 1. Primary /stations?slim=1 ETag -> 304 cache hit with updated X-Data-Age
+  const primaryReqs = []
+  let primaryStep = 0
+  const primaryOnly = createChargeBackend({
+    store,
+    async http(req) {
+      primaryReqs.push({ url: req.url, inm: req.headers['If-None-Match'] })
+      primaryStep += 1
+      if (primaryStep === 1) {
+        return jsonResponse(200, { ageSec: 6, totalPorts: 10, freePorts: 3, items: [{ provider: 'cdz', stationId: 'P1', name: '站1', totalPorts: 10, freePorts: 3 }] }, { ETag: '"p-etag-1"' })
+      }
+      return jsonResponse(304, '', { 'X-Data-Age': '18' })
+    }
+  })
+  const p1 = await primaryOnly.fetchStations({ slim: true })
+  assert.equal(p1.items[0].stationId, 'P1')
+  assert.equal(p1.ageSec, 6)
+  const p2 = await primaryOnly.fetchStations({ slim: true })
+  assert.equal(primaryReqs[1].inm, '"p-etag-1"')
+  assert.equal(p2.items[0].stationId, 'P1')
+  assert.equal(p2.ageSec, 18)
+
+  // 2. Slim + provider routing through station-read edge (with Capacitor whitelist check), ETag/304, and 180s/240s age window
+  const edgeRoutes = []
+  const edgeReqs = []
+  let edgeStep = 0
+  const edgeCapHttp = createCapacitorChargeHttp({
+    async request(req) {
+      edgeReqs.push({ url: req.url, inm: req.headers['If-None-Match'] })
+      edgeStep += 1
+      if (edgeStep === 1) {
+        // 180s is valid during night 120s collection window (< 240s)
+        return jsonResponse(200, { ageSec: 180, items: [{ provider: 'zzsx', stationId: 'E1', name: '乾园8', totalPorts: 10, freePorts: 2 }] }, { ETag: '"e-etag-1"' })
+      }
+      if (edgeStep === 2) {
+        return jsonResponse(304, '', { 'X-Data-Age': '195' })
+      }
+      if (edgeStep === 3) {
+        // 240s must be treated as expired and fall back to primary
+        return jsonResponse(200, { ageSec: 240, items: [{ provider: 'zzsx', stationId: 'STALE', name: '乾园8' }] })
+      }
+      return jsonResponse(503, '')
+    }
+  }, 'station-read')
+
+  const backend = createChargeBackend({
+    store,
+    stationReadHttp: edgeCapHttp,
+    async http(req) {
+      edgeRoutes.push(req.url)
+      if (req.url.includes('/station-read/route')) {
+        return jsonResponse(200, { url: edgeUrl, ticket })
+      }
+      return jsonResponse(200, { ageSec: 5, items: [{ provider: 'zzsx', stationId: 'FALLBACK', name: '乾园8' }] })
+    }
+  })
+
+  const e1 = await backend.fetchStations({ slim: true, provider: 'zzsx' })
+  assert.match(edgeRoutes[0], /\/station-read\/route\?slim=1&provider=zzsx$/)
+  assert.equal(e1.items[0].stationId, 'E1')
+  assert.equal(e1.ageSec, 180)
+
+  const e2 = await backend.fetchStations({ slim: true, provider: 'zzsx' })
+  assert.equal(edgeReqs[1].inm, '"e-etag-1"')
+  assert.equal(e2.items[0].stationId, 'E1')
+  assert.equal(e2.ageSec, 195)
+
+  const e3 = await backend.fetchStations({ slim: true, provider: 'zzsx' })
+  assert.equal(e3.items[0].stationId, 'FALLBACK')
+
+  const e4 = await backend.fetchStations({ slim: true })
+  assert.equal(e4.items[0].stationId, 'FALLBACK')
+  assert.match(edgeRoutes[edgeRoutes.length - 1], /\/stations\?slim=1$/)
+
+  // 3. Verify chargers.ts collect() calls fetchStations with slim: true
+  let collectOpts = null
+  const collected = await collect({
+    poll: true,
+    backend: {
+      async fetchStations(opts) {
+        collectOpts = opts
+        return {
+          ageSec: 7, stale: false, total: 1, totalPorts: 10, freePorts: 3, chargingPorts: 7,
+          items: [{ provider: 'zzsx', stationId: 'S1', name: '乾园8', totalPorts: 10, freePorts: 3, chargingPorts: 7 }]
+        }
+      }
+    }
+  })
+  assert.deepEqual(collectOpts, { slim: true, poll: true })
+  assert.equal(collected.rows[0].free, 3)
+  assert.equal(collected.rows[0].total, 10)
+}
+
 async function run() {
   testPureCore()
   testGrouping()
@@ -587,6 +688,7 @@ async function run() {
   await testRotationDuringRequest()
   await testBackendBoundaries()
   await testStationReadRouting()
+  await testSlimETagAndNightAgeWindow()
   console.log('CHARGE BACKEND TESTS PASSED')
 }
 

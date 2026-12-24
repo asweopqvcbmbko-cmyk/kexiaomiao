@@ -219,6 +219,7 @@ export function createChargeBackend(options: ChargeBackendOptions) {
   let loading: Promise<void> | null = null
   let pending: Promise<void> | null = null
   let cooldownUntil = 0
+  const etagCache = new Map<string, { etag: string; list: StationList }>()
 
   // 首次拉站点、轮询与个人页可能并发，必须等同一次原生读取完成再判断是否注册。
   const load = () => {
@@ -247,7 +248,7 @@ export function createChargeBackend(options: ChargeBackendOptions) {
     return pending
   }
 
-  const request = async (
+  const requestMeta = async (
     method: ChargeHttpRequest['method'],
     path: string,
     opts: {
@@ -256,8 +257,9 @@ export function createChargeBackend(options: ChargeBackendOptions) {
       query?: Record<string, string | number | boolean | undefined | null>
       headers?: Record<string, string>
       timeoutMs?: number
+      allow304?: boolean
     } = {}
-  ): Promise<any> => {
+  ): Promise<{ status: number; headers: Record<string, string>; data: any }> => {
     checkState()
     const sent = credential
     const headers: Record<string, string> = {
@@ -289,9 +291,9 @@ export function createChargeBackend(options: ChargeBackendOptions) {
     }
     const res = await http({ url, method, headers, body: opts.body, timeoutMs: opts.timeoutMs || 20000 })
     const data = parseBody(res.data)
-    if (res.status >= 200 && res.status < 300) {
+    if ((res.status >= 200 && res.status < 300) || (opts.allow304 && res.status === 304)) {
       if (sent !== credential || revoked) throw new Error('充电设备状态已变更，请刷新')
-      return data
+      return { status: res.status, headers: res.headers || {}, data }
     }
     const code = typeof data?.code === 'string' ? data.code : ''
     const message = typeof data?.error === 'string' && data.error ? data.error : `请求失败（HTTP ${res.status}）`
@@ -307,10 +309,26 @@ export function createChargeBackend(options: ChargeBackendOptions) {
         !revoked && (!credential || credential === sent)) {
       revoked = true
       credential = null
+      etagCache.clear()
       // 只留终态标记，避免重启后被当成新设备静默注册。
       await store.save({ revoked: true })
     }
     throw new ChargeApiError(message, res.status, code, retryAfter)
+  }
+
+  const request = async (
+    method: ChargeHttpRequest['method'],
+    path: string,
+    opts: {
+      body?: unknown
+      auth?: boolean
+      query?: Record<string, string | number | boolean | undefined | null>
+      headers?: Record<string, string>
+      timeoutMs?: number
+    } = {}
+  ): Promise<any> => {
+    const res = await requestMeta(method, path, opts)
+    return res.data
   }
 
   const saveCredential = async (uid: string, data: any) => {
@@ -374,28 +392,57 @@ export function createChargeBackend(options: ChargeBackendOptions) {
     totalPorts: Number(data?.totalPorts) || 0
   })
 
-  const fetchDistributedStations = async (poll: boolean): Promise<StationList | null> => {
+  const STATION_READ_MAX_AGE_SEC = 240
+
+  const stationCacheKey = (opts: { slim?: boolean; onlyFree?: boolean; provider?: string }) =>
+    `stations|slim=${Boolean(opts.slim)}|free=${Boolean(opts.onlyFree)}|p=${String(opts.provider || '').toLowerCase()}`
+
+  const withAge = (list: StationList, headers: Record<string, string>): StationList => {
+    const rawAge = headerValue(headers, 'x-data-age')
+    if (rawAge === undefined || rawAge === '') return list
+    const parsed = Number(rawAge)
+    return Number.isFinite(parsed) && parsed >= 0 ? { ...list, ageSec: parsed } : list
+  }
+
+  const fetchDistributedStations = async (opts: { slim?: boolean; provider?: string; poll?: boolean }): Promise<StationList | null> => {
     const transport = options.stationReadHttp
     const sent = credential
     if (!transport || !sent) return null
     const unchanged = () => sent === credential && !revoked && !pending
+    const cacheKey = stationCacheKey({ slim: opts.slim, onlyFree: false, provider: opts.provider })
+    const cached = etagCache.get(cacheKey)
     try {
+      const query: Record<string, string | number | undefined> = {}
+      if (opts.slim) query.slim = 1
+      if (opts.provider) query.provider = opts.provider
       const route = await request('GET', '/station-read/route', {
-        headers: poll ? { 'X-Poll': '1' } : undefined,
+        query: Object.keys(query).length ? query : undefined,
+        headers: opts.poll ? { 'X-Poll': '1' } : undefined,
         timeoutMs: 3000
       })
       if (!unchanged() || typeof route?.url !== 'string' || !STATION_READ_URLS.has(route.url) ||
           typeof route?.ticket !== 'string' || route.ticket.length > 640) return null
+      const edgeHeaders: Record<string, string> = { Accept: 'application/json', 'X-Station-Read-Grant': route.ticket }
+      if (cached?.etag) edgeHeaders['If-None-Match'] = cached.etag
       const response = await transport({
         method: 'GET',
         url: route.url,
-        headers: { Accept: 'application/json', 'X-Station-Read-Grant': route.ticket },
+        headers: edgeHeaders,
         timeoutMs: 3500
       })
-      if (!unchanged() || response.status !== 200) return null
+      if (!unchanged()) return null
+      if (response.status === 304 && cached) {
+        const updated = withAge(cached.list, response.headers)
+        if (updated.ageSec != null && updated.ageSec >= STATION_READ_MAX_AGE_SEC) return null
+        return updated
+      }
+      if (response.status !== 200) return null
       const data = parseBody(response.data)
-      if (!Number.isFinite(data?.ageSec) || data.ageSec < 0 || data.ageSec >= 150) return null
-      return parseStationList(data)
+      if (!Number.isFinite(data?.ageSec) || data.ageSec < 0 || data.ageSec >= STATION_READ_MAX_AGE_SEC) return null
+      const parsed = parseStationList(data)
+      const etag = headerValue(response.headers, 'etag')
+      if (etag) etagCache.set(cacheKey, { etag, list: parsed })
+      return parsed
     } catch (error) {
       if (revoked || (error instanceof ChargeApiError && error.status === 429)) throw error
       return null
@@ -406,21 +453,37 @@ export function createChargeBackend(options: ChargeBackendOptions) {
     async fetchStations(opts: { slim?: boolean; onlyFree?: boolean; provider?: string; poll?: boolean } = {}): Promise<StationList> {
       return authed(async () => {
         const sent = credential
-        if (!opts.slim && !opts.onlyFree && !opts.provider) {
-          const regional = await fetchDistributedStations(Boolean(opts.poll))
+        if (!opts.onlyFree) {
+          const regional = await fetchDistributedStations({
+            slim: opts.slim,
+            provider: opts.provider,
+            poll: opts.poll
+          })
           if (sent !== credential || revoked || pending) throw new Error('充电设备状态已变更，请刷新')
           if (regional) return regional
         }
-        const data = await request('GET', '/stations', {
+        const cacheKey = stationCacheKey(opts)
+        const cached = etagCache.get(cacheKey)
+        const headers: Record<string, string> = {}
+        if (opts.poll) headers['X-Poll'] = '1'
+        if (cached?.etag) headers['If-None-Match'] = cached.etag
+        const res = await requestMeta('GET', '/stations', {
           query: {
             slim: opts.slim ? 1 : undefined,
             onlyFree: opts.onlyFree ? 'true' : undefined,
             provider: opts.provider,
             poll: opts.poll ? 1 : undefined
           },
-          headers: opts.poll ? { 'X-Poll': '1' } : undefined
+          headers: Object.keys(headers).length ? headers : undefined,
+          allow304: Boolean(cached)
         })
-        return parseStationList(data)
+        if (res.status === 304 && cached) {
+          return withAge(cached.list, res.headers)
+        }
+        const parsed = parseStationList(res.data)
+        const etag = headerValue(res.headers, 'etag')
+        if (etag) etagCache.set(cacheKey, { etag, list: parsed })
+        return parsed
       })
     },
 
@@ -548,6 +611,7 @@ export function createChargeBackend(options: ChargeBackendOptions) {
         }
         credential = null
         revoked = true
+        etagCache.clear()
         await store.clear()
       })
     },
@@ -621,6 +685,7 @@ export function createChargeBackend(options: ChargeBackendOptions) {
       revoked = false
       pending = null
       cooldownUntil = 0
+      etagCache.clear()
     }
   }
 }
@@ -650,7 +715,7 @@ export function createCapacitorChargeHttp(CapacitorHttp: {
     if (mode === 'station-read') {
       if (req.method !== 'GET' || !STATION_READ_URLS.has(req.url) || req.body !== undefined ||
           !req.headers['X-Station-Read-Grant'] ||
-          Object.keys(req.headers).some(key => key !== 'Accept' && key !== 'X-Station-Read-Grant')) {
+          Object.keys(req.headers).some(key => key !== 'Accept' && key !== 'X-Station-Read-Grant' && key !== 'If-None-Match')) {
         throw new Error('站点读取地址或凭证不受信任')
       }
     } else if (new URL(req.url).origin !== new URL(CHARGE_API_BASE).origin) {
