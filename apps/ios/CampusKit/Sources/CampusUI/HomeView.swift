@@ -30,6 +30,7 @@ public struct HomeView: View {
     @ObservedObject public var controller: ChargeController
     public var onOpenChargers: () -> Void
     public var onOpenResources: () -> Void
+    private let onOpenGrades: () -> Void
     private var onOpenStation: ((String) -> Void)?
 
     @State private var now = Date()
@@ -160,10 +161,12 @@ public struct HomeView: View {
     init(controller: ChargeController, onOpenChargers: @escaping () -> Void,
          onOpenResources: @escaping () -> Void, initiallyOpenSheet: Bool = false,
          onOpenStation: ((String) -> Void)? = nil, openCardsRequest: UUID? = nil,
-         portalNoticesAllowed: Bool = false, openNoticesRequest: UUID? = nil, notices: CampusNoticeController) {
+         portalNoticesAllowed: Bool = false, openNoticesRequest: UUID? = nil, notices: CampusNoticeController,
+         onOpenGrades: (() -> Void)? = nil) {
         self.controller = controller
         self.onOpenChargers = onOpenChargers
         self.onOpenResources = onOpenResources
+        self.onOpenGrades = onOpenGrades ?? onOpenResources
         self.initiallyOpenSheet = initiallyOpenSheet
         self.onOpenStation = onOpenStation
         self.openCardsRequest = openCardsRequest
@@ -1181,7 +1184,7 @@ public struct HomeView: View {
         switch module {
         case .focus, .schedule: openAcademic?(.schedule)
         case .exam: openAcademic?(.exams)
-        case .grades: openAcademic?(.grades)
+        case .grades: onOpenGrades()
         case .notices: openNotices()
         case .power: powerOpen = true
         case .chargers: onOpenChargers()

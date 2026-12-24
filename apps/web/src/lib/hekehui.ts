@@ -201,19 +201,11 @@ export interface CampusCatalog {
   aiNews: AiNewsItem[]
 }
 
-export interface GpaCourseEntry {
-  id: string
-  name: string
-  credits: number
-  score: number
-}
-
 const CATALOG_DATA_KEY = 'hekehui:catalog:data:v1'
 const CATALOG_OFFICIAL_DATA_KEY = 'hekehui:catalog:official:v1'
 const CATALOG_ETAG_KEY = 'hekehui:catalog:etag:v1'
 const CATALOG_SYNCED_AT_KEY = 'hekehui:catalog:syncedAt:v1'
 const FAVORITES_KEY = 'hekehui:favorites:v1'
-const GPA_COURSES_KEY = 'hekehui:gpa:courses:v1'
 const UGC_SUBMISSIONS_KEY = 'hekehui:ugc:submissions:v1'
 const UGC_TRUST_CODE_KEY = 'hekehui:ugc:trustCode:v1'
 const UGC_CONTRIBUTOR_KEY = 'hekehui:ugc:contributor:v1'
@@ -566,74 +558,6 @@ export function writeHekehuiFavorites(ids: string[]): string[] {
     // ignore
   }
   return unique
-}
-
-const DEFAULT_GPA_COURSES: GpaCourseEntry[] = [
-  { id: 'gpa-1', name: '高等数学 A', credits: 5.5, score: 86 },
-  { id: 'gpa-2', name: '大学英语', credits: 3.5, score: 84 },
-  { id: 'gpa-3', name: '程序设计基础', credits: 3.0, score: 91 }
-]
-
-export function readGpaCourses(): GpaCourseEntry[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(GPA_COURSES_KEY) || 'null')
-    if (Array.isArray(raw)) {
-      return raw.filter(
-        (c): c is GpaCourseEntry =>
-          c && typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.credits) && Number.isFinite(c.score)
-      )
-    }
-  } catch {
-    // ignore
-  }
-  return DEFAULT_GPA_COURSES
-}
-
-export function writeGpaCourses(list: GpaCourseEntry[]): void {
-  try {
-    localStorage.setItem(GPA_COURSES_KEY, JSON.stringify(list))
-  } catch {
-    // ignore
-  }
-}
-
-/** 河科大标准 5.0 绩点换算（60 分对应 1.0，每 +1 分 +0.1，最高 5.0；不及格 0）与 4.0 换算 */
-export function scoreToGpa5(score: number): number {
-  if (!Number.isFinite(score) || score < 60) return 0
-  return Math.min(5, Math.max(1, (score - 50) / 10))
-}
-
-export function scoreToGpa4(score: number): number {
-  if (!Number.isFinite(score) || score < 60) return 0
-  if (score >= 90) return 4.0
-  if (score >= 85) return 3.7
-  if (score >= 82) return 3.3
-  if (score >= 78) return 3.0
-  if (score >= 75) return 2.7
-  if (score >= 72) return 2.3
-  if (score >= 68) return 2.0
-  if (score >= 64) return 1.5
-  return 1.0
-}
-
-export function summarizeGpa(courses: GpaCourseEntry[]) {
-  let totalCredits = 0
-  let weightedScore = 0
-  let weightedGpa5 = 0
-  let weightedGpa4 = 0
-  for (const c of courses) {
-    if (c.credits <= 0) continue
-    totalCredits += c.credits
-    weightedScore += c.score * c.credits
-    weightedGpa5 += scoreToGpa5(c.score) * c.credits
-    weightedGpa4 += scoreToGpa4(c.score) * c.credits
-  }
-  return {
-    totalCredits,
-    avgScore: totalCredits > 0 ? weightedScore / totalCredits : 0,
-    gpa5: totalCredits > 0 ? weightedGpa5 / totalCredits : 0,
-    gpa4: totalCredits > 0 ? weightedGpa4 / totalCredits : 0
-  }
 }
 
 export function formatResourceAttribution(item: ResourceItem): {

@@ -1,6 +1,17 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('haust', {
+  ai: {
+    save: input => ipcRenderer.invoke('ai:save', input),
+    remove: input => ipcRenderer.invoke('ai:remove', input),
+    stop: input => ipcRenderer.invoke('ai:stop', input),
+    start: input => ipcRenderer.invoke('ai:start', input),
+    listen: callback => {
+      const listener = (_, chunk) => callback(chunk)
+      ipcRenderer.on('ai:chunk', listener)
+      return () => ipcRenderer.removeListener('ai:chunk', listener)
+    }
+  },
   airconRequest: (url) => ipcRenderer.invoke('haust:airconRequest', url),
   status: () => ipcRenderer.invoke('haust:status'),
   login: () => ipcRenderer.invoke('haust:login'),

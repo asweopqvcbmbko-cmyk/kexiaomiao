@@ -1,3 +1,4 @@
+import { useAndroidBack } from '../hooks'
 ﻿import { useEffect, useId, useRef, useState, type TouchEvent } from 'react'
 import { Icon } from '../icons'
 import { PageHeader, Empty } from '../components/ui'
@@ -89,6 +90,12 @@ export function Schedule(props: {
   const extras = props.extras || []
   const [now, setNow] = useState(() => new Date())
   const [weeksOpen, setWeeksOpen] = useState(false)
+  useAndroidBack(() => {
+    if (!weeksOpen) return false
+    setWeeksOpen(false)
+    return true
+  })
+
   const [weekendPref, setWeekendPref] = useState<WeekendPref>(() => readWeekendPref())
   const [extrasOpen, setExtrasOpen] = useState<boolean | null>(null)
   const [showAllExtras, setShowAllExtras] = useState(false)

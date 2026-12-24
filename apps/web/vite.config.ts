@@ -13,5 +13,13 @@ export default defineConfig({
   base: './',
   optimizeDeps: { exclude: ['maplibre-gl'] },
   server: { port: 5183, strictPort: true },
-  build: { target: 'chrome80', outDir: 'dist', emptyOutDir: true }
+  build: { target: 'chrome80', outDir: 'dist', emptyOutDir: true,
+    rollupOptions: { output: { manualChunks(id) {
+      const path = id.replaceAll('\\', '/')
+      if (path.includes('?')) return
+      if (/node_modules\/(react|react-dom|scheduler)\//.test(path)) return 'react-vendor'
+      if (path.includes('/node_modules/maplibre-gl/')) return 'map-vendor'
+      if (path.includes('/node_modules/pdfjs-dist/')) return 'pdf-vendor'
+    } } }
+  }
 })

@@ -1,3 +1,4 @@
+import { useAndroidBack } from '../hooks'
 import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
 import { Icon } from '../icons'
 import { periodTime, noticeDate, type Sess, type cardView, type chargerView } from '../adapters'
@@ -453,6 +454,14 @@ export function Home(props: HomeProps) {
     setSheetPageState(next)
   }
 
+  useAndroidBack(() => {
+    if (searchOpen) setSearchOpen(false)
+    else if (selectedPlace) setSelectedPlace(null)
+    else if (expandedPoi) setExpandedPoi(null)
+    else if (sheetOpen) setSheetOpen(false)
+    else return false
+    return true
+  })
   const foodSpotList = useMemo(
     () => mergeFoodCatalog(readCachedRemoteFoodCatalog(), readCustomFoodItems()),
     []

@@ -383,7 +383,13 @@ async function testRefreshAdapters() {
     blockClassrooms = true
     const oldClassroom = androidApi.classroomFree(slots)
     await oldSlotsStarted.promise
+    const schoolKeys = ['haust.cache.courses', 'haust.cache.grades', 'haust:fitness:lastUrl',
+      'haust:schedule:edits:v1', 'haust.grades.draft.v1', 'haust:home_snapshot_v1', 'hekehui:gpa:courses:v1']
+    for (const key of schoolKeys) storage.setItem(key, 'old fixture')
+    storage.setItem('haust:dau_enabled_v1', '0')
     await androidApi.clearCache()
+    for (const key of schoolKeys) assert.equal(storage.getItem(key), null, key)
+    assert.equal(storage.getItem('haust:dau_enabled_v1'), '0')
     oldSlots.resolve()
     await assert.rejects(oldClassroom, { name: 'AbortError' })
     assert.equal(storage.getItem('haust.idle_classroom.day.v3'), null)
@@ -1071,6 +1077,7 @@ async function runTests() {
   assert.ok(requests.some((url) => url.includes('classId=8')))
   const progress = await fetchChaoxingProgress(courseEngine, ['高等数学'], 0)
   assert.equal(progress.progress[0].percent, 58)
+  assert.equal(new URL(progress.progress[0].url).searchParams.get('stuenc'), 'example')
   assert.equal(requests.filter((url) => url.includes('/study-data/index')).length, 1)
 
   // 23. auth-flow.ts: 错误文案分类与分级风控判定（图形验证码 vs 滑块复杂风控）
@@ -2470,7 +2477,7 @@ async function runTests() {
       let indexHits = 0
       let jobHits = 0
       const mockCourses = [
-        { courseId: '101', clazzId: '201', cpi: '301', courseName: '高数', teacherName: '张老师', url: 'https://mooc1.chaoxing.com/c1' }
+        { courseId: '101', clazzId: '201', cpi: '301', enc: 'a+b/c=', courseName: '高数', teacherName: '张老师', url: 'https://mooc1.chaoxing.com/c1' }
       ]
       const mockHttp = {
         getCookies: async () => 'UID=1',
@@ -2493,6 +2500,8 @@ async function runTests() {
 
       const second = await fetchChaoxingProgressFast(mockHttp, [], { loadCourses: async () => mockCourses, delayMs: 0 })
       assert.equal(second.progress[0].completedTasks, 5)
+      assert.equal(new URL(first.progress[0].url).searchParams.get('stuenc'), 'a+b/c=')
+      assert.equal(second.progress[0].url, first.progress[0].url)
       assert.equal(indexHits, 1, 'second progress fetch should reuse cached pEnc without hitting /study-data/index')
       assert.equal(jobHits, 2)
     } finally {

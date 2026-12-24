@@ -37,7 +37,10 @@ import {
   driveAuth, failAuth, inspectAuthPage, waitForAuthInput, type AuthBrowser
 } from './lib/auth-flow'
 import { CHAOXING_LAST_ACCOUNT_KEY, driveChaoxingAuth, isChaoxingDestination, rememberChaoxingAccount } from './lib/chaoxing-auth'
-import { HOME_SNAPSHOT_KEY, readChaoxingSnapshot, type HomeSnapshot } from '../snapshot'
+import { HOME_SNAPSHOT_KEY, readChaoxingSnapshot, clearHomeSnapshot, type HomeSnapshot } from '../snapshot'
+import { clearGradeDraft } from '../lib/grade-draft'
+import { clearScheduleEdits } from '../lib/schedule-edits'
+import { clearExamResourcePrefs } from '../lib/exam-resource-match'
 import { readSubscribedColleges } from '../college-notices'
 import { createCloudPaymentSession } from '../../../desktop/src/lib/aircon-session.mjs'
 import {
@@ -319,6 +322,13 @@ function keys(): string[] {
 /** 清理与当前教务账号绑定的缓存（课表/考试/校园卡/会话/空调认证令牌与内存会话/宿舍支付CSRF/教务元数据），保留宿舍房间绑定配置 */
 function clearAccountCache() {
   noticeSessionVersion += 1
+  // 原生登录可能在 React 尚未订阅或正在切换演示模式时完成。
+  clearHomeSnapshot()
+  clearGradeDraft()
+  clearScheduleEdits()
+  clearExamResourcePrefs()
+  try { localStorage.removeItem('haust:fitness:lastUrl') } catch { /* disabled */ }
+  if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new Event('haust-school-reset'))
   cwpayPreferWebView = false
   dormElectricityService?.resetSession?.()
   resetClassroomCache()
@@ -1857,7 +1867,21 @@ async function loginChaoxingSilently(request: Extract<AuthRequest, { platform: '
   }
 }
 
+const nativeAI = registerPlugin<import('../lib/ai').AIService & {
+  addListener(event: 'chunk', listener: (chunk: import('../lib/ai').Chunk) => void): Promise<{ remove(): Promise<void> }>
+}>('CampusAI')
+
 export const androidApi = {
+  ai: {
+    save: input => nativeAI.save(input),
+    remove: input => nativeAI.remove(input),
+    start: input => nativeAI.start(input),
+    stop: input => nativeAI.stop(input),
+    async listen(callback) {
+      const handle = await nativeAI.addListener('chunk', callback)
+      return () => { void handle.remove() }
+    }
+  } satisfies import('../lib/ai').AIService,
   nativeAuth: (request: AuthRequest, options: AuthOptions): Promise<AuthResult> => withEngine(async () => {
     authOverlayActive = true
     try {

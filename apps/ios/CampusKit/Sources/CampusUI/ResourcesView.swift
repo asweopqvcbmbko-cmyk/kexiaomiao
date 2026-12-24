@@ -13,13 +13,7 @@ public final class CatalogController: ObservableObject {
     @Published public var favorites: Set<String> {
         didSet { defaults.set(favorites.sorted(), forKey: "campus.resources.favorites") }
     }
-    @Published public var gpaCourses: [GpaRules.Course] {
-        didSet {
-            if let data = try? JSONEncoder().encode(gpaCourses) {
-                defaults.set(data, forKey: "campus.resources.gpaCourses")
-            }
-        }
-    }
+    @Published var selectedTab: ResourcesView.HubTab = .resources
 
     private let defaults: UserDefaults
     private var official = HekehuiCatalog.fallbackCatalog()
@@ -32,8 +26,6 @@ public final class CatalogController: ObservableObject {
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         favorites = Set(defaults.stringArray(forKey: "campus.resources.favorites") ?? [])
-        gpaCourses = defaults.data(forKey: "campus.resources.gpaCourses")
-            .flatMap { try? JSONDecoder().decode([GpaRules.Course].self, from: $0) } ?? GpaRules.defaultCourses
     }
 
     public func loadIfNeeded() async {
@@ -126,7 +118,10 @@ public struct ResourcesView: View {
     @StateObject private var catalog: CatalogController
     @ObservedObject private var academic: AcademicController
     @ObservedObject private var study: StudyController
-    @State private var tab: HubTab = .resources
+    @State private var loginOpen = false
+    @State private var portal: CampusPortalDestination?
+    @State private var returnedPortalReader: CampusPortalReader?
+    private var tab: HubTab { catalog.selectedTab }
     @State private var discipline: String = "全部"
     @State private var query: String = ""
     @State private var favoritesOnly = false
@@ -136,17 +131,13 @@ public struct ResourcesView: View {
     @State private var selectedArticle: HekehuiCatalog.AiNewsItem?
     @State private var articleCategory = "全部"
     @State private var articleQuery = ""
-    @AppStorage("campus.resources.gpaScale") private var gpaScale = GpaScale.haust
-    @State private var courseDraft: GpaCourseDraft?
-    @State private var clearingCourses = false
-
     public enum HubTab: String, CaseIterable {
         case resources, ai, gpa, campus
         var label: String {
             switch self {
             case .resources: return "资料"
             case .ai: return "AI"
-            case .gpa: return "GPA"
+            case .gpa: return "成绩与绩点"
             case .campus: return "资讯"
             }
         }
@@ -181,55 +172,70 @@ public struct ResourcesView: View {
                         (.ai, "\(HubTab.ai.label) (\(catalog.catalog.aiNews.count))"),
                         (.gpa, HubTab.gpa.label),
                         (.campus, HubTab.campus.label)
-                    ], selection: $tab, liquid: true)
+                    ], selection: $catalog.selectedTab, liquid: true)
 
-                    HStack {
-                        Text("河科汇 · 原生资料与工具")
-                        Spacer(minLength: 6)
-                        Text(catalog.source).multilineTextAlignment(.trailing)
-                    }
-                    .font(.campus(11.5)).foregroundStyle(theme.grey)
-
-                    if let err = catalog.error {
-                        NoticeBanner(err)
+                    if tab != .gpa {
+                        HStack {
+                            Text("河科汇 · 原生资料与工具")
+                            Spacer(minLength: 6)
+                            Text(catalog.source).multilineTextAlignment(.trailing)
+                        }
+                        .font(.campus(11.5)).foregroundStyle(theme.grey)
+                        if let err = catalog.error { NoticeBanner(err) }
                     }
 
                     switch tab {
                     case .resources: resourcesSection
                     case .ai: aiSection
-                    case .gpa: gpaSection
+                    case .gpa:
+                        CampusGradesContent(controller: academic, onLogin: { loginOpen = true }, onWebsite: {
+                            portal = CampusPortalDestination(portal: .education, url: AcademicController.gradesWebsite,
+                                                             title: "成绩与绩点 · 教务系统", returnService: .academics)
+                        })
+                        .id(academic.accountRevision)
                     case .campus: campusSection
                     }
                     Color.clear.frame(height: 100)
                 }
                 .padding(.horizontal, 16)
             }
-            .refreshable { await catalog.refresh() }
+            .refreshable { await refreshSection() }
             .campusPinnedHeader(bottom: 10) {
-                CampusHeader(title: "资料", sub: "河科汇 · 由 砚渡古今 维护",
-                             onRefresh: { Task { await catalog.refresh() } },
-                             refreshing: catalog.loading)
+                let gradeDate = academic.gradesFetchedAt?.formatted(.dateTime.month().day().hour().minute())
+                let gradeSubtitle = gradeDate.map { "教务成绩 · 更新于 " + $0 } ?? "河科汇 · 教务成绩"
+                CampusHeader(title: "资料", sub: tab == .gpa ? gradeSubtitle : "河科汇 · 由 砚渡古今 维护",
+                             onRefresh: { Task { await refreshSection() } },
+                             refreshing: tab == .gpa ? academic.gradesLoading : catalog.loading)
             }
         }
-        .task { await catalog.loadIfNeeded() }
+        .task(id: tab == .gpa) {
+            if tab == .gpa { await academic.restoreIfNeeded() }
+            else { await catalog.loadIfNeeded() }
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $loginOpen) { AcademicLoginView(controller: academic) }
+        #else
+        .sheet(isPresented: $loginOpen) { AcademicLoginView(controller: academic).frame(minWidth: 360, minHeight: 620) }
+        #endif
+        .sheet(item: $portal, onDismiss: {
+            guard let reader = returnedPortalReader else { return }
+            returnedPortalReader = nil
+            Task { await academic.loginFinished(using: reader, switchingAccount: !academic.connected) }
+        }) { destination in
+            CampusPortalSheet(destination: destination, onServiceReturn: { returnedPortalReader = $0 })
+        }
         .sheet(item: $selectedResource) { resource in
             ResourceDocumentPreview(resource: resource, catalog: catalog)
         }
         .sheet(item: $selectedArticle) { article in
             CatalogArticleView(article: article, catalog: catalog)
         }
-        .sheet(item: $courseDraft) { draft in
-            GpaCourseEditor(draft: draft) { course in
-                if let index = catalog.gpaCourses.firstIndex(where: { $0.id == course.id }) {
-                    catalog.gpaCourses[index] = course
-                } else {
-                    catalog.gpaCourses.insert(course, at: 0)
-                }
-            }
-        }
-        .confirmationDialog("清空已录入的课程？", isPresented: $clearingCourses, titleVisibility: .visible) {
-            Button("清空课程", role: .destructive) { catalog.gpaCourses.removeAll() }
-        }
+    }
+
+    private func refreshSection() async {
+        if tab != .gpa { await catalog.refresh() }
+        else if !academic.canSync || academic.sessionNeedsLogin { loginOpen = true }
+        else { await academic.loadGrades() }
     }
 
     // MARK: Resources
@@ -540,86 +546,6 @@ public struct ResourcesView: View {
         }
     }
 
-    // MARK: GPA
-
-    private var gpaSection: some View {
-        let summary = GpaRules.summarize(catalog.gpaCourses)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("GPA 绩点计算器").font(.campus(22, .bold)).foregroundStyle(theme.ink)
-            CampusSegmented(options: [(.haust, "5.0 制（河科大）"), (.standard, "4.0 制")], selection: $gpaScale)
-            HStack(spacing: 8) {
-                gpaStat(String(format: "%.3f", gpaScale == .haust ? summary.gpa5 : summary.gpa4), "加权平均 GPA", theme.iris)
-                gpaStat(String(format: "%.1f", summary.totalCredits), "修读总学分", theme.ink)
-                gpaStat(String(format: "%.1f", summary.avgScore), "加权平均分", theme.ink)
-            }
-            HStack {
-                Button {
-                    courseDraft = GpaCourseDraft()
-                } label: {
-                    Label("添加课程", systemImage: "plus")
-                        .font(.campus(13, .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 13).padding(.vertical, 8)
-                        .background(theme.iris, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                Spacer()
-                Menu {
-                    Button("恢复示例课程", systemImage: "arrow.counterclockwise") {
-                        catalog.gpaCourses = GpaRules.defaultCourses
-                    }
-                    Button("清空课程", systemImage: "trash", role: .destructive) { clearingCourses = true }
-                } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 20)).foregroundStyle(theme.iris)
-                        .frame(width: 44, height: 36)
-                }
-                .accessibilityLabel("课程选项")
-            }
-            if catalog.gpaCourses.isEmpty {
-                EmptyCard(title: "暂无课程", sub: "添加一门课程开始计算。", icon: .book)
-            }
-            ForEach(catalog.gpaCourses) { c in
-                SurfaceCard(radius: 16, padding: 12) {
-                    HStack {
-                        Button {
-                            courseDraft = GpaCourseDraft(course: c)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(c.name).font(.campus(13.5, .semibold)).foregroundStyle(theme.ink)
-                                Text("\(c.credits.formatted()) 学分 · \(c.score.formatted()) 分")
-                                    .font(.campus(11.5)).foregroundStyle(theme.grey)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("编辑课程")
-                        Text(String(format: "%.2f", gpaScale.points(for: c.score)))
-                            .font(.campus(18, .bold)).foregroundStyle(theme.iris).monospacedDigit()
-                        Button(role: .destructive) {
-                            catalog.gpaCourses.removeAll { $0.id == c.id }
-                        } label: {
-                            Image(systemName: "trash").foregroundStyle(theme.grey).frame(width: 36, height: 36)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("删除\(c.name)")
-                    }
-                }
-            }
-            let isExample = catalog.gpaCourses == GpaRules.defaultCourses
-            Text(isExample ? "当前为示例课程。你可以编辑、清空，或录入自己的成绩。" : "课程和成绩保存在本机。")
-                .font(.campus(11)).foregroundStyle(theme.grey)
-        }
-    }
-
-    private func gpaStat(_ value: String, _ label: String, _ tint: Color) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.campus(22, .bold)).foregroundStyle(tint).monospacedDigit()
-            Text(label).font(.campus(11)).foregroundStyle(theme.grey)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, 12)
-        .background(theme.chip, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
     // MARK: Campus announcements
 
     private var campusSection: some View {
@@ -713,81 +639,6 @@ private struct CatalogArticleView: View {
                         let saved = catalog.favorites.contains("ai:\(article.id)")
                         Label(saved ? "取消收藏" : "收藏", systemImage: saved ? "bookmark.fill" : "bookmark")
                     }
-                }
-            }
-        }
-    }
-}
-
-private enum GpaScale: String {
-    case haust = "5.0"
-    case standard = "4.0"
-
-    func points(for score: Double) -> Double {
-        self == .haust ? GpaRules.scoreToGpa5(score) : GpaRules.scoreToGpa4(score)
-    }
-}
-
-private struct GpaCourseDraft: Identifiable {
-    let id: String
-    var name: String
-    var credits: String
-    var score: String
-    let isNew: Bool
-
-    init(course: GpaRules.Course? = nil) {
-        id = course?.id ?? UUID().uuidString
-        name = course?.name ?? ""
-        credits = (course?.credits ?? 3).formatted()
-        score = (course?.score ?? 85).formatted()
-        isNew = course == nil
-    }
-
-    var course: GpaRules.Course? {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parser = FloatingPointFormatStyle<Double>.number.parseStrategy
-        guard !name.isEmpty,
-              let creditValue = try? parser.parse(credits), creditValue.isFinite, creditValue > 0,
-              let scoreValue = try? parser.parse(score), scoreValue.isFinite else { return nil }
-        return GpaRules.Course(id: id, name: name, credits: min(20, max(0.5, creditValue)),
-                               score: min(100, max(0, scoreValue)))
-    }
-}
-
-private struct GpaCourseEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var draft: GpaCourseDraft
-    let onSave: (GpaRules.Course) -> Void
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("课程名称", text: $draft.name)
-                LabeledContent("学分") {
-                    TextField("0.5–20", text: $draft.credits)
-                        #if os(iOS)
-                        .keyboardType(.decimalPad)
-                        #endif
-                }
-                LabeledContent("成绩") {
-                    TextField("0–100", text: $draft.score)
-                        #if os(iOS)
-                        .keyboardType(.decimalPad)
-                        #endif
-                }
-            }
-            .navigationTitle(draft.isNew ? "添加课程" : "编辑课程")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        guard let course = draft.course else { return }
-                        onSave(course)
-                        dismiss()
-                    }
-                    .disabled(draft.course == nil)
                 }
             }
         }

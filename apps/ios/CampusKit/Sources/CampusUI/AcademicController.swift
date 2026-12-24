@@ -30,6 +30,20 @@ final class AcademicController: ObservableObject {
     let airconElectricity: AirconElectricityController
 
     private let defaults: UserDefaults
+    private static let manualDraftKey = "campus.grades.manual.v1"
+    private static let legacyDraftKey = "campus.resources.gpaCourses"
+
+    // Only user-entered rows are persisted. Portal results and timetable suggestions stay in memory.
+    var manualGradeDrafts: Data? {
+        defaults.data(forKey: Self.manualDraftKey) ?? defaults.data(forKey: Self.legacyDraftKey)
+    }
+
+    func saveManualGradeDrafts(_ data: Data, revision: UUID) {
+        guard !clearing, revision == accountRevision else { return }
+        defaults.set(data, forKey: Self.manualDraftKey)
+        defaults.removeObject(forKey: Self.legacyDraftKey)
+    }
+
     private let cache = CacheStore.shared
     private var attemptedRestore = false
     private var clearing = false
@@ -443,6 +457,8 @@ final class AcademicController: ObservableObject {
         classroomReader?.cancel()
         classroomReader = nil
         accountRevision = UUID()
+        defaults.removeObject(forKey: Self.manualDraftKey)
+        defaults.removeObject(forKey: Self.legacyDraftKey)
         cardReader?.cancel()
         cardReader = nil
         cardLoading = false

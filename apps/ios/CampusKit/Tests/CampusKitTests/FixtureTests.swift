@@ -243,6 +243,7 @@ struct FixtureTests {
         let notices = CampusNotice.parse(html, source: .education, page: page)
         #expect(notices.count == 1)
         #expect(notices.first?.title == "考试安排")
+        #expect(notices.first?.url.absoluteString == "https://jwc.haust.edu.cn/info/1101/19409.htm")
         #expect(notices.first?.id == "education:19409")
         #expect(CampusNotice.restoredID("education:https://jwc.haust.edu.cn/tongzhigonggaodetail.jsp?wbnewsid=19409") == notices.first?.id)
         #expect(CampusNotice.nextEducationPage(in: html, relativeTo: page)?.path == "/tzgg/163.htm")

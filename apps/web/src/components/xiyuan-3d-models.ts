@@ -570,6 +570,7 @@ export function createXiyuan3DLayer(options: {
   onFallbackError: (err: unknown) => void
 }): Xiyuan3DLayerHandle {
   let darkMode = options.dark
+  const ownedMaterials = new Set<THREE.Material>()
   let disposed = false
   let mapInstance: MapLibreMap | null = null
   let renderer: THREE.WebGLRenderer | null = null
@@ -664,6 +665,7 @@ export function createXiyuan3DLayer(options: {
       const clonedMats = origMats.map((m) => {
         if (!m) return m
         const std = (m as THREE.MeshStandardMaterial).clone()
+        ownedMaterials.add(std)
         const mName = std.name || ''
         if (isGlassOrEntryMaterial(mName)) {
           const isEntry = /door|entry|curtain/i.test(mName)
@@ -774,6 +776,8 @@ export function createXiyuan3DLayer(options: {
     },
     onRemove() {
       disposed = true
+      ownedMaterials.forEach(material => material.dispose())
+      ownedMaterials.clear()
       rootGroup.clear()
       skylightMats.length = 0
       signBlueMats.length = 0
@@ -793,6 +797,8 @@ export function createXiyuan3DLayer(options: {
     },
     dispose() {
       disposed = true
+      ownedMaterials.forEach(material => material.dispose())
+      ownedMaterials.clear()
       rootGroup.clear()
       skylightMats.length = 0
       signBlueMats.length = 0

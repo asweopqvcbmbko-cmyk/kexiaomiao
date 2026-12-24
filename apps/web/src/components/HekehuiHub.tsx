@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { Empty, Modal } from './ui'
 import { LiquidSegmented } from './LiquidSegmented'
@@ -13,21 +13,16 @@ import {
   formatResourceAttribution,
   getConfiguredUgcWorkerUrl,
   readCachedHekehuiCatalog,
-  readGpaCourses,
   readHekehuiFavorites,
   removeLocalUgcResource,
   reportUgcResource,
-  scoreToGpa5,
   shouldAutoSyncHekehui,
-  summarizeGpa,
   syncHekehuiCatalog,
-  writeGpaCourses,
   writeHekehuiFavorites,
   type AiCategory,
   type AiNewsItem,
   type AnnouncementItem,
   type CampusCatalog,
-  type GpaCourseEntry,
   type JobItem,
   type LocalUgcSubmissionRecord,
   type ResourceItem,
@@ -44,7 +39,7 @@ import { HekehuiUgcModal, type UgcPrefill } from './HekehuiUgcModal'
 import { ExamResourcePinSection } from './ExamResourcePinSection'
 import type { ChaoxingCourse, ChaoxingExam, Course, Exam } from '../types'
 
-type HubTab = 'resources' | 'ai' | 'gpa' | 'campus'
+export type HubTab = 'resources' | 'ai' | 'gpa' | 'campus'
 
 const AI_CATEGORIES: AiCategory[] = ['全部', '模型动态', '科研效率', '编程工具', '校园实践']
 const RESOURCE_PAGE_SIZE = 24
@@ -125,6 +120,7 @@ function DocumentPreviewModal(props: {
   const [reportOpen, setReportOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
   const pdfDocRef = useRef<any>(null)
+  const pdfTask = useRef<import('pdfjs-dist').PDFDocumentLoadingTask | null>(null)
 
   const galleryImages = useMemo(() => {
     if (!resource) return []
@@ -151,8 +147,13 @@ function DocumentPreviewModal(props: {
     canvas.height = viewport.height
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('无法初始化预览画布')
-    await page.render({ canvasContext: ctx, viewport, canvas }).promise
-    return { dataUrl: canvas.toDataURL('image/png'), safePage }
+    try {
+      await page.render({ canvasContext: ctx, viewport, canvas }).promise
+      return { dataUrl: canvas.toDataURL('image/png'), safePage }
+    } finally {
+      page.cleanup()
+      canvas.width = canvas.height = 0
+    }
   }, [])
 
   useEffect(() => {
@@ -212,11 +213,10 @@ function DocumentPreviewModal(props: {
           const pdfjs = await import('pdfjs-dist')
           const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
           pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default
-          const doc = await pdfjs.getDocument({ data: buffer }).promise
-          if (cancelled) {
-            void (doc as { destroy?: () => Promise<void> }).destroy?.()
-            return
-          }
+          if (cancelled) return
+          pdfTask.current = pdfjs.getDocument({ data: buffer })
+          const doc = await pdfTask.current.promise
+          if (cancelled) return
           pdfDocRef.current?.destroy?.().catch(() => {})
           pdfDocRef.current = doc
           setPdfTotalPages(doc.numPages)
@@ -238,6 +238,9 @@ function DocumentPreviewModal(props: {
     return () => {
       cancelled = true
       controller.abort()
+      pdfDocRef.current = null
+      void pdfTask.current?.destroy().catch(() => {})
+      pdfTask.current = null
     }
   }, [resource, renderPdfPage])
 
@@ -250,12 +253,13 @@ function DocumentPreviewModal(props: {
     setLoading(true)
     try {
       const rendered = await renderPdfPage(doc, next)
+      if (pdfDocRef.current !== doc) return
       setPdfPage(rendered.safePage)
       setPdfPageDataUrl(rendered.dataUrl)
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '页面渲染失败')
+      if (pdfDocRef.current === doc) setErrorMsg(err instanceof Error ? err.message : '页面渲染失败')
     } finally {
-      setLoading(false)
+      if (pdfDocRef.current === doc) setLoading(false)
     }
   }, [pdfPage, renderPdfPage])
 
@@ -467,6 +471,10 @@ function DocumentPreviewModal(props: {
 }
 
 export function HekehuiHub(props: {
+  onOpenAI: () => void
+  hubTab: HubTab
+  onChangeTab: (tab: HubTab) => void
+  gradesPanel: ReactNode
   onToast?: (msg: string) => void
   exams?: Exam[]
   chaoxingExams?: ChaoxingExam[]
@@ -479,7 +487,8 @@ export function HekehuiHub(props: {
   const [catalog, setCatalog] = useState<CampusCatalog>(initialCache.catalog)
   const [syncing, setSyncing] = useState(false)
   const [syncNote, setSyncNote] = useState<string>(initialCache.hasLocalCache ? '本地缓存' : '内置目录')
-  const [hubTab, setHubTab] = useState<HubTab>('resources')
+  const { hubTab } = props
+  const showingGrades = hubTab === 'gpa'
 
   // 资料库状态
   const [query, setQuery] = useState('')
@@ -502,12 +511,6 @@ export function HekehuiHub(props: {
   const [openNotice, setOpenNotice] = useState<AnnouncementItem | null>(null)
   const [openJob, setOpenJob] = useState<JobItem | null>(null)
 
-  // GPA 计算器状态
-  const [gpaCourses, setGpaCourses] = useState<GpaCourseEntry[]>(readGpaCourses)
-  const [newCourseName, setNewCourseName] = useState('')
-  const [newCourseCredits, setNewCourseCredits] = useState('3')
-  const [newCourseScore, setNewCourseScore] = useState('85')
-
   const refreshCatalog = useCallback(async (force = false) => {
     setSyncing(true)
     const res = await syncHekehuiCatalog(force)
@@ -526,10 +529,10 @@ export function HekehuiHub(props: {
   }, [onToast])
 
   useEffect(() => {
-    if (shouldAutoSyncHekehui()) {
+    if (!showingGrades && shouldAutoSyncHekehui()) {
       void refreshCatalog(false)
     }
-  }, [refreshCatalog])
+  }, [refreshCatalog, showingGrades])
 
   useEffect(() => {
     setVisibleCount(RESOURCE_PAGE_SIZE)
@@ -649,42 +652,11 @@ export function HekehuiHub(props: {
   }, [catalog.aiNews, aiCategory])
 
   const hasCampusExtras = catalog.announcements.length > 0 || catalog.jobs.length > 0
-  const gpaSummary = useMemo(() => summarizeGpa(gpaCourses), [gpaCourses])
-
-  const handleAddGpaCourse = () => {
-    const name = newCourseName.trim() || `课程 ${gpaCourses.length + 1}`
-    const credits = Number(newCourseCredits)
-    const score = Number(newCourseScore)
-    if (!Number.isFinite(credits) || credits <= 0 || credits > 20) {
-      props.onToast?.('请输入有效学分（0.5 ~ 20）')
-      return
-    }
-    if (!Number.isFinite(score) || score < 0 || score > 100) {
-      props.onToast?.('请输入有效百分制成绩（0 ~ 100）')
-      return
-    }
-    haptic('light')
-    const next = [
-      { id: `gpa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name, credits, score },
-      ...gpaCourses
-    ]
-    setGpaCourses(next)
-    writeGpaCourses(next)
-    setNewCourseName('')
-  }
-
-  const handleRemoveGpaCourse = (id: string) => {
-    haptic('light')
-    const next = gpaCourses.filter((c) => c.id !== id)
-    setGpaCourses(next)
-    writeGpaCourses(next)
-  }
-
   const hubOptions: { value: HubTab; label: string }[] = [
     { value: 'resources', label: `资料 (${catalog.resources.length})` },
-    { value: 'ai', label: `AI (${catalog.aiNews.length})` },
-    { value: 'gpa', label: 'GPA' },
-    ...(hasCampusExtras ? [{ value: 'campus' as const, label: '资讯' }] : [])
+    { value: 'ai', label: 'AI 资讯' },
+    { value: 'gpa', label: '成绩与绩点' },
+    ...(hasCampusExtras ? [{ value: 'campus' as const, label: '校园' }] : [])
   ]
 
   return (
@@ -696,31 +668,31 @@ export function HekehuiHub(props: {
           options={hubOptions}
           value={hubTab}
           onChange={(v) => {
-            setHubTab(v)
+            props.onChangeTab(v)
+            if (v === 'gpa') trackAppEvent('hk_gpa')
             if (v === 'ai') trackAppEvent('hk_ai')
-            else if (v === 'gpa') trackAppEvent('hk_gpa')
           }}
         />
-        <button
-          type="button"
-          className={`iconbtn hk-sync-btn${syncing ? ' spin' : ''}`}
-          aria-label="刷新河科汇目录"
-          disabled={syncing}
-          onClick={() => {
-            haptic('light')
-            void refreshCatalog(true)
-          }}
-        >
-          <Icon name="refresh" />
-        </button>
       </div>
 
-      <div className="hk-status-row">
-        <span>河科汇 · 原生资料与工具</span>
-        <span>
-          {syncNote} · 更新于 {catalog.updatedAt.slice(0, 10)}
-        </span>
-      </div>
+      {showingGrades ? props.gradesPanel : (
+        <>
+          <button className="card hk-ai-entry" type="button" onClick={props.onOpenAI}>
+            <span className="hk-ai-icon"><Icon name="sparkles" /></span>
+            <span><b>AI 对话</b><small>自带密钥 · 发送前预览 · 不保存对话</small></span>
+            <Icon name="arrow" />
+          </button>
+          <div className="hk-status-row">
+            <span>{syncNote} · 更新于 {catalog.updatedAt.slice(0, 10)}</span>
+            <button type="button" className="hk-sync-btn" disabled={syncing} onClick={() => {
+              haptic('light')
+              void refreshCatalog(true)
+            }}>
+              <Icon name="refresh" />{syncing ? '正在刷新' : '刷新目录'}
+            </button>
+          </div>
+        </>
+      )}
 
       {hubTab === 'resources' ? (
         <div className="hk-section">
@@ -946,90 +918,6 @@ export function HekehuiHub(props: {
                     <span>阅读全文 ›</span>
                   </div>
                 </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {hubTab === 'gpa' ? (
-        <div className="hk-section">
-          <div className="hk-gpa-summary">
-            <div className="card hk-gpa-stat">
-              <small>河科大 5.0 绩点</small>
-              <strong>{gpaSummary.gpa5.toFixed(3)}</strong>
-            </div>
-            <div className="card hk-gpa-stat">
-              <small>标准 4.0 绩点</small>
-              <strong>{gpaSummary.gpa4.toFixed(3)}</strong>
-            </div>
-            <div className="card hk-gpa-stat">
-              <small>加权均分 / 学分</small>
-              <strong>
-                {gpaSummary.avgScore.toFixed(1)}
-                <em> / {gpaSummary.totalCredits.toFixed(1)}</em>
-              </strong>
-            </div>
-          </div>
-
-          <div className="card hk-gpa-form">
-            <input
-              type="text"
-              value={newCourseName}
-              onChange={(e) => setNewCourseName(e.target.value)}
-              placeholder="课程名称（如 线性代数）"
-              aria-label="课程名称"
-            />
-            <div className="hk-gpa-row">
-              <label>
-                <span>学分</span>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="20"
-                  value={newCourseCredits}
-                  onChange={(e) => setNewCourseCredits(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>成绩</span>
-                <input
-                  type="number"
-                  step="1"
-                  min="0"
-                  max="100"
-                  value={newCourseScore}
-                  onChange={(e) => setNewCourseScore(e.target.value)}
-                />
-              </label>
-              <button type="button" className="primary hk-gpa-add" onClick={handleAddGpaCourse}>
-                添加
-              </button>
-            </div>
-          </div>
-
-          {gpaCourses.length === 0 ? (
-            <Empty title="还没有课程记录" sub="在上方输入课程学分与百分制成绩即可实时试算绩点。" icon="cap" />
-          ) : (
-            <div className="hk-card-list">
-              {gpaCourses.map((c) => (
-                <div key={c.id} className="card hk-gpa-item">
-                  <div className="hk-gpa-item-main">
-                    <b>{c.name}</b>
-                    <small>
-                      {c.credits} 学分 · {c.score} 分 · 5.0 绩点 {scoreToGpa5(c.score).toFixed(2)}
-                    </small>
-                  </div>
-                  <button
-                    type="button"
-                    className="iconbtn"
-                    aria-label={`删除 ${c.name}`}
-                    onClick={() => handleRemoveGpaCourse(c.id)}
-                  >
-                    <Icon name="close" />
-                  </button>
-                </div>
               ))}
             </div>
           )}

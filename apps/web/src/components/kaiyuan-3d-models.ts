@@ -93,6 +93,7 @@ export function createKaiyuan3DLayer(options: {
   onFallbackError: (err: unknown) => void
 }): Kaiyuan3DLayerHandle {
   let darkMode = options.dark
+  const ownedMaterials = new Set<THREE.Material>()
   let disposed = false
   let coreReady = false
   let mapInstance: MapLibreMap | null = null
@@ -190,6 +191,7 @@ export function createKaiyuan3DLayer(options: {
         if (!mesh.isMesh) return
         const cloneMat = (m: THREE.Material) => {
           const copy = m.clone() as THREE.MeshStandardMaterial
+          ownedMaterials.add(copy)
           if (copy.color) {
             copy.color.setHex(darkMode ? 0x165173 : 0x52a8ca)
             copy.roughness = 0.45
@@ -314,6 +316,8 @@ export function createKaiyuan3DLayer(options: {
       disposed = true
       map.off('zoom', onMapZoom)
       map.off('zoomend', onMapZoomEnd)
+      ownedMaterials.forEach(material => material.dispose())
+      ownedMaterials.clear()
       rootGroup.clear()
       mountedGroups.clear()
       loadingPackages.clear()
@@ -337,6 +341,8 @@ export function createKaiyuan3DLayer(options: {
         mapInstance.off('zoom', onMapZoom)
         mapInstance.off('zoomend', onMapZoomEnd)
       }
+      ownedMaterials.forEach(material => material.dispose())
+      ownedMaterials.clear()
       rootGroup.clear()
       mountedGroups.clear()
       loadingPackages.clear()

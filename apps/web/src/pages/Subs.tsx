@@ -298,7 +298,7 @@ export function CardPage(props: {
   )
 }
 
-export function ExamPage(props: { exams: Exam[]; refreshing: boolean; onRefresh: () => void; onBack: () => void }) {
+export function ExamPage(props: { onLocate: (room: string) => void; exams: Exam[]; refreshing: boolean; onRefresh: () => void; onBack: () => void }) {
   return (
     <SubShell
       title="考试安排"
@@ -319,6 +319,8 @@ export function ExamPage(props: { exams: Exam[]; refreshing: boolean; onRefresh:
                   <small style={{ display: 'block', marginTop: 4 }}>
                     {openAtLabel(e)} {e.time} · {e.room}
                     {e.seat ? ` · 座位 ${e.seat}` : ''}
+                    {e.room?.trim() && !/待定|未安排|线上|待通知|^[-—]+$/.test(e.room) &&
+                      <button className="demo-banner-btn" onClick={() => props.onLocate(e.room)}>定位考场</button>}
                   </small>
                 </div>
                 <span className="due" style={{ flexShrink: 0, color: days != null && days <= 14 ? 'var(--danger)' : 'var(--muted)' }}>

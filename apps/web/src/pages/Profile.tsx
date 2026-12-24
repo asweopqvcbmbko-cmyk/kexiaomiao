@@ -190,7 +190,11 @@ const privacySections = [
   },
   {
     title: '3. 联网访问范围说明',
-    body: '应用仅在必要时访问以下合法域名：学校官方教务/通知/统一认证/统一支付平台（*.haust.edu.cn）、校园电控平台（17wanxiao.com）、超星学习通官方接口（*.chaoxing.com）、充电桩聚合接口（charge.qianze.top，匿名设备凭证与校园账号完全隔离）、河科汇公开资料库（files.luoyangcampus.cn）、可关闭的匿名统计（cloud.umami.is）以及 GitHub / jsDelivr 云端版本更新清单。'
+    body: '应用仅在必要时访问以下合法域名：学校官方教务/通知/统一认证/统一支付平台（*.haust.edu.cn）、校园电控平台（17wanxiao.com）、超星学习通官方接口（*.chaoxing.com）、充电桩聚合接口（charge.qianze.top，匿名设备凭证与校园账号完全隔离）、河科汇公开资料库（files.luoyangcampus.cn）、用户确认的 AI 服务接口、可关闭的匿名统计（cloud.umami.is）以及 GitHub / jsDelivr 云端版本更新清单。'
+  },
+  {
+    title: 'AI 对话与密钥',
+    body: '应用不收集 AI 提问和回复，不做 AI 行为统计。密钥仅在本机加密保存，可在 AI 对话页删除。连接测试与对话须先确认，内容直接发送给所选服务商，对方可能计费并留存。对话不写入磁盘，离开页面后清空。'
   },
   {
     title: '4. 权限最小化原则',

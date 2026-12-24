@@ -26,12 +26,13 @@ function dispatchAndroidBack(): boolean {
 }
 
 /** 原生 MainActivity 会把 Android 返回键转到 window.__haustBack；按 LIFO 栈分发，返回 true 表示已消费 */
-export function useAndroidBack(handler: () => boolean) {
+export function useAndroidBack(handler: () => boolean, fallback = false) {
   const ref = useRef(handler)
   ref.current = handler
   useEffect(() => {
     const entry = () => ref.current()
-    backHandlers.push(entry)
+    if (fallback) backHandlers.unshift(entry)
+    else backHandlers.push(entry)
     ;(window as any).__haustBack = dispatchAndroidBack
     return () => {
       const idx = backHandlers.lastIndexOf(entry)
@@ -40,5 +41,5 @@ export function useAndroidBack(handler: () => boolean) {
         delete (window as any).__haustBack
       }
     }
-  }, [])
+  }, [fallback])
 }

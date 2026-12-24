@@ -1,3 +1,4 @@
+import { useAndroidBack } from '../hooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { data } from '../api'
@@ -57,6 +58,12 @@ export function ClassroomsPage({
   const [selectedSlots, setSelectedSlots] = useState<number[]>(() => [getDefaultSlotIndex()])
   const [onlyLongFree, setOnlyLongFree] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  useAndroidBack(() => {
+    if (!pickerOpen) return false
+    setPickerOpen(false)
+    return true
+  })
+
 
   // SWR 秒开：优先同步读本地缓存
   const cachedInitMeta = useMemo(() => readCachedClassroomMeta(initialCampus), [initialCampus])

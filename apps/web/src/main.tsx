@@ -2,17 +2,32 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { Capacitor } from '@capacitor/core'
 import App from './App'
+import { diagLog } from './lib/diagnostics'
 import { notifyNativeFirstPaint } from './theme'
 import './styles/liquid-glass-tw.css'
 import './styles/tokens.css'
 import './styles/app-glass-kit.css'
 import './app.css'
 
-/**
- * 启动：在 Capacitor（安卓）里先把 window.haust 挂上，再渲染界面。
- * 桌面版走 Electron preload 注入的 window.haust，不需要这一步；
- * 浏览器里两者都没有，界面会显示「暂无数据」。
- */
+class ErrorBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch() { diagLog('ui', 'render failed', 'error') }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <main className="card" role="alert" style={{ margin: '15vh auto', maxWidth: 420, padding: 24 }}>
+      <h2>页面暂时无法显示</h2>
+      <p>请重新加载。未发送页面内容或错误详情。</p>
+      <button className="primary" onClick={() => location.reload()}>重新加载</button>
+    </main>
+  }
+}
+
+// Only record fixed local categories. Exception messages may contain personal data.
+window.addEventListener('error', () => diagLog('ui', 'runtime error', 'error'))
+window.addEventListener('unhandledrejection', () => diagLog('ui', 'async failure', 'error'))
+
+// Android 先注入数据适配器，Electron 由 preload 提供。
 async function boot() {
   try {
     if (Capacitor.isNativePlatform()) {
@@ -27,7 +42,7 @@ async function boot() {
   }
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <App />
+      <ErrorBoundary><App /></ErrorBoundary>
     </React.StrictMode>
   )
   requestAnimationFrame(() => {
