@@ -75,7 +75,7 @@ export const CONTRIBUTORS: readonly ContributorProfile[] = [
     github: 'yanm50408-ctrl',
     tagline: '资料整理、西苑 3D 建模与河科汇维护',
     supportNote:
-      '河科汇资料库、在线文档预览、绩点计算器与西苑校区 3D 建模由 未名 独立整理与维护。如果这些资料与功能帮到了你，欢迎请作者喝杯奶茶。',
+      '河科汇资料库、在线文档预览与西苑校区 3D 建模由 未名 独立整理与维护。如果这些资料与功能帮到了你，欢迎请作者喝杯奶茶。',
     qrImage: findContributorQr('hekehui'),
     qrFilePrefix: 'Hekehui-Reward-QR',
     expectedAssetName: 'reward-qr-hekehui.jpg'

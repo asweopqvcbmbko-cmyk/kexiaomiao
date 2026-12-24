@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from './icons'
 import { AboutModal, ConflictModal, CourseModal, ThemeModal } from './components/InfoModals'
 import { ScheduleEditModal, type ScheduleEditDraft } from './components/ScheduleEditModal'
+import type { HubTab } from './components/HekehuiHub'
 import { Empty, Modal, PageHeader } from './components/ui'
 import { NativeLogin } from './components/NativeLogin'
 import { PullToRefresh } from './components/PullToRefresh'
@@ -162,7 +163,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'grades' | 'fitness' | 'ai'
+type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'fitness' | 'ai'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -495,6 +496,11 @@ export default function App() {
 
   /* ---------------- 基础状态（恢复退出前 Tab 与快照） ---------------- */
   const [tab, setTab] = useState<Tab>(boot.savedTab)
+  const [hubTab, setHubTab] = useState<HubTab>('resources')
+  const gradesActive = tab === 'resources' && hubTab === 'gpa'
+  useEffect(() => {
+    if (tab !== 'resources') setHubTab('resources')
+  }, [tab])
   const [sub, setSub] = useState<Sub>(null)
   const [theme, setTheme] = useState<Theme>(() => readTheme())
   const [refreshing, setRefreshing] = useState(false)
@@ -510,6 +516,7 @@ export default function App() {
   const [exams, setExams] = useState<Exam[]>(() => initialDemo?.exams ?? boot.snapshot?.exams ?? [])
   const [gradesData, setGradesData] = useState<GradesResult | null>(null)
   const [gradesRefreshing, setGradesRefreshing] = useState(false)
+  const gradeRequestSession = useRef<number | null>(null)
   const [fitnessData, setFitnessData] = useState<FitnessResult | null>(() => readCachedFitness())
   const [fitnessSyncing, setFitnessSyncing] = useState(false)
   const [notices, setNotices] = useState<NoticeItem[]>(() => initialDemo?.notices ?? boot.snapshot?.notices ?? [])
@@ -1225,6 +1232,10 @@ export default function App() {
       window.scrollTo({ top: 0 })
       return true
     }
+    if (gradesActive) {
+      setHubTab('resources')
+      return true
+    }
     if (tab === 'profile' && profileSubPage !== 'root') {
       setProfileSubPage(profileSubPage === 'privacy' ? 'about' : 'root')
       window.scrollTo({ top: 0 })
@@ -1243,7 +1254,7 @@ export default function App() {
     window.scrollTo({ top: 0 })
     const el = document.getElementById('content')
     if (el) el.scrollTop = 0
-  }, [tab, sub, chargerOpenKey])
+  }, [tab, sub, chargerOpenKey, gradesActive])
 
   /* ---------------- 充电数据独立同步 ----------------
    * 充电桩走自建后端 + 匿名设备凭证，不依赖校园登录，也不受演示模式阻断：
@@ -1457,6 +1468,7 @@ export default function App() {
     airconRequest.current += 1
     dormRequest.current += 1
     setSub(null)
+    setHubTab('resources')
     setTable(null)
     setExams([])
     setGradesData(null)
@@ -2876,49 +2888,44 @@ export default function App() {
   ))
 
   function openGrades() {
-    setSub('grades')
-    if (gradesData || !status?.loggedIn || gradesRefreshing) return
-    const session = schoolSession.current
-    setGradesRefreshing(true)
-    void data.grades().then(res => {
-      if (res && session === schoolSession.current) setGradesData(res)
-    }).finally(() => { if (session === schoolSession.current) setGradesRefreshing(false) })
+    go('resources')
+    setHubTab('gpa')
   }
+
+  const refreshGrades = useCallback(async (manual = true) => {
+    if (demoMode) {
+      if (manual) toast('演示模式不连接教务系统')
+      return
+    }
+    if (!status?.loggedIn) {
+      if (manual) onLoginTap()
+      return
+    }
+    const session = schoolSession.current
+    if (gradeRequestSession.current === session) return
+    gradeRequestSession.current = session
+    setGradesRefreshing(true)
+    try {
+      const result = await data.grades()
+      if (session !== schoolSession.current) return
+      if (result) setGradesData(result)
+      if (manual) toast(result ? '已同步 ' + result.grades.length + ' 门课程成绩' : '暂未读取到教务成绩，请确认已登录教务账号')
+    } catch {
+      if (session === schoolSession.current) toast('成绩同步失败，请稍后重试')
+    } finally {
+      if (gradeRequestSession.current === session) {
+        gradeRequestSession.current = null
+        setGradesRefreshing(false)
+      }
+    }
+  }, [demoMode, status?.loggedIn, onLoginTap, toast])
+
+  useEffect(() => {
+    if (gradesActive && !gradesData) void refreshGrades(false)
+  }, [gradesActive, gradesData, refreshGrades])
 
   const body = (() => {
     if (sub === 'ai') return <AIPage onBack={() => setSub(null)} studentName={status?.studentName} />
-    if (sub === 'grades')
-      return (
-        <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载成绩与绩点…</div>}>
-          <GradesPage
-            demo={demoMode}
-            key={effectiveTable?.term || 'unbound'}
-            data={gradesData}
-            table={effectiveTable}
-            loggedIn={!!status?.loggedIn}
-            refreshing={gradesRefreshing}
-            onRefresh={() => {
-              if (gradesRefreshing) return
-              const session = schoolSession.current
-              setGradesRefreshing(true)
-              void data
-                .grades()
-                .then((res) => {
-                  if (session !== schoolSession.current) return
-                  if (res) {
-                    setGradesData(res)
-                    toast(`已同步 ${res.grades.length} 门课程成绩`)
-                  } else {
-                    toast('暂未读取到教务成绩，请确认已登录教务账号')
-                  }
-                })
-                .finally(() => { if (session === schoolSession.current) setGradesRefreshing(false) })
-            }}
-            onLogin={onLoginTap}
-            onBack={() => setSub(null)}
-          />
-        </Suspense>
-      )
     if (sub === 'fitness')
       return (
         <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载体质测试…</div>}>
@@ -3006,15 +3013,30 @@ export default function App() {
         <div className="dashboard">
           <PageHeader
             title="资料"
-            sub="河科汇 · 由 未名 维护"
+            sub={gradesActive ? '河科汇 · 教务成绩' : '河科汇 · 由 未名 维护'}
             eyebrow="HEKEHUI HUB"
-            refreshing={refreshing}
-            onRefresh={manualRefresh}
+            refreshing={gradesActive ? gradesRefreshing : refreshing}
+            onRefresh={gradesActive ? () => void refreshGrades() : manualRefresh}
             extra={<ContributorHeaderPill contributorId="hekehui" onToast={toast} />}
           />
           <HekehuiHub
             onOpenAI={() => setSub('ai')}
-            onOpenGrades={openGrades}
+            hubTab={hubTab}
+            onChangeTab={setHubTab}
+            gradesPanel={
+              <Suspense fallback={<div className="empty">正在加载成绩与绩点…</div>}>
+                <GradesPage
+                  demo={demoMode}
+                  key={effectiveTable?.term || 'unbound'}
+                  data={gradesData}
+                  table={effectiveTable}
+                  loggedIn={!!status?.loggedIn}
+                  refreshing={gradesRefreshing}
+                  onRefresh={() => void refreshGrades()}
+                  onLogin={onLoginTap}
+                />
+              </Suspense>
+            }
             onToast={toast}
             exams={exams}
             chaoxingExams={chaoxingDash?.exams || []}
@@ -3489,8 +3511,8 @@ export default function App() {
         >
           <PullToRefresh
             disabled={!!modal || !!sub || tab === 'profile' || tab === 'home'}
-            refreshing={tab === 'dashboard' ? chaoxingLoading : refreshing}
-            onRefresh={() => (tab === 'dashboard' ? refreshChaoxing({ force: true }) : manualRefresh())}
+            refreshing={gradesActive ? gradesRefreshing : tab === 'dashboard' ? chaoxingLoading : refreshing}
+            onRefresh={() => gradesActive ? refreshGrades() : tab === 'dashboard' ? refreshChaoxing({ force: true }) : manualRefresh()}
           >
             <div
               className={`page${sub ? ' page-push-enter' : tabSlideDir === 'left' ? ' page-slide-left' : tabSlideDir === 'right' ? ' page-slide-right' : ''}`}

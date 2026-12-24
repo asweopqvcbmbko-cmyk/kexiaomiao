@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createChatReader, endpoint, presets, redactAI } from '../src/lib/ai.ts'
+import { readAIProfiles, writeAIProfiles } from '../src/lib/ai-profiles.ts'
 import { readGradeDraft, saveGradeDraft, clearGradeDraft } from '../src/lib/grade-draft.ts'
 import registerAI from '../../desktop/src/lib/ai.js'
 
@@ -83,20 +84,48 @@ test('desktop bridge binds destination, refuses redirects, aborts and never stor
   }
 })
 
-test('grade drafts are term scoped and removed with previous identity', () => {
+function withLocalStorage(run: (storage: Map<string, string>) => void) {
   const storage = new Map()
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     setItem: (k, v) => storage.set(k, v), getItem: k => storage.get(k), removeItem: k => storage.delete(k)
   } })
   try {
-    saveGradeDraft('A', [], '3.80')
-    assert.equal(readGradeDraft('A')?.target, '3.80')
-    assert.equal(readGradeDraft('B'), null)
-    clearGradeDraft()
-    assert.equal(readGradeDraft('A'), null)
+    run(storage)
   } finally {
     if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
     else Reflect.deleteProperty(globalThis, 'localStorage')
   }
+}
+
+test('AI profiles restore the last selection locally without credentials or conversations', () => {
+  withLocalStorage(storage => {
+    const first = { id: 'a', name: 'A', model: 'first', url: endpoint('https://example.org/v1') }
+    const second = { ...first, id: 'b', model: 'second' }
+    const form = { ...second, key: 'private', messages: ['private'], draft: 'private' }
+    writeAIProfiles([form, first])
+    assert.deepEqual(readAIProfiles(), [second, first])
+    assert.doesNotMatch([...storage.values()].join(''), /private/)
+    writeAIProfiles([first, second])
+    assert.equal(readAIProfiles()[0].id, 'a')
+    writeAIProfiles([])
+    assert.equal(storage.size, 0)
+  })
+})
+
+test('grade drafts are term scoped and removed with previous identity', () => {
+  withLocalStorage(storage => {
+    storage.set('hekehui:gpa:courses:v1', JSON.stringify([{ id: 'old', name: '课程', credits: 2, score: 88 }]))
+    const migrated = readGradeDraft('A')!
+    assert.equal(migrated.rows[0].id, 'fc-manual-old')
+    assert.equal(migrated.rows[0].enabled, false)
+    assert.equal(migrated.rows[0].scoreText, '88')
+    saveGradeDraft('A', migrated.rows, '3.80')
+    assert.equal(storage.has('hekehui:gpa:courses:v1'), false)
+    assert.equal(readGradeDraft('A')?.legacy, false)
+    assert.equal(readGradeDraft('A')?.target, '3.80')
+    assert.equal(readGradeDraft('B'), null)
+    clearGradeDraft()
+    assert.equal(readGradeDraft('A'), null)
+  })
 })

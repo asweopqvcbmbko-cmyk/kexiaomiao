@@ -15,13 +15,16 @@ export function readGradeDraft(term: string) {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null')
     if (saved && saved.term && term && term !== saved.term) return null
     const rows = saved?.rows ?? JSON.parse(localStorage.getItem(LEGACY) || 'null')
+    // Legacy manual rows have no term or category. Require opt-in before including them.
+    const legacy = !saved?.rows
     if (!Array.isArray(rows)) return null
     const valid: ForecastRow[] = rows.filter(c => c && typeof c.id === 'string' && typeof c.name === 'string'
       && Number.isFinite(c.credits) && Number.isFinite(c.score)).map(c => ({
-        ...c, factor: c.factor === 1.2 ? 1.2 : 1,
+        ...c, id: legacy ? 'fc-manual-' + c.id : c.id,
+        enabled: !legacy && c.enabled !== false, factor: c.factor === 1.2 ? 1.2 : 1,
         creditsText: String(c.creditsText ?? c.credits), scoreText: String(c.scoreText ?? c.score)
       }))
-    return { rows: valid, target: String(saved?.target ?? '3.50'), term: saved?.term || term }
+    return { rows: valid, legacy, target: String(saved?.target ?? '3.50'), term: saved?.term || term }
   } catch { return null }
 }
 

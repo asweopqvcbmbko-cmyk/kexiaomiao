@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Empty, PageHeader } from '../components/ui'
+import { Empty } from '../components/ui'
 import { haptic } from '../haptics'
 import { Icon } from '../icons'
 import {
@@ -21,9 +21,8 @@ export function GradesPage(props: {
   refreshing: boolean
   onRefresh: () => void
   onLogin: () => void
-  onBack: () => void
 }) {
-  const grades = props.data?.grades || []
+  const grades = useMemo(() => props.data?.grades ?? [], [props.data])
   const [pageTab, setPageTab] = useState<PageTab>('history')
   const [selectedTerm, setSelectedTerm] = useState<string>('all')
   const [simMode, setSimMode] = useState(false)
@@ -43,7 +42,7 @@ export function GradesPage(props: {
 
   useEffect(() => {
     const courses = props.table?.courses || []
-    if (!courses.length || saved) return
+    if (!courses.length || (saved && !saved.legacy)) return
     const existingNames = new Set(
       grades
         .filter((g) => !props.table?.term || g.term === props.table.term)
@@ -69,7 +68,10 @@ export function GradesPage(props: {
       })
     }
     if (built.length > 0) {
-      setForecastList((prev) => (prev.length > 0 ? prev : built))
+      setForecastList((prev) => {
+        if (saved?.legacy && prev.every(row => row.id.startsWith('fc-manual-'))) return [...built, ...prev]
+        return prev.length > 0 ? prev : built
+      })
     }
   }, [props.table, grades, saved])
 
@@ -180,37 +182,19 @@ export function GradesPage(props: {
   }, [targetGpa, forecastList, baseAllSummary])
 
   return (
-    <div className="subpage" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <PageHeader
-        title="成绩与绩点"
-        sub={syncTime ? `更新于 ${syncTime}` : '河科大算法（必修 ×1.2）'}
-        refreshing={props.refreshing}
-        onRefresh={props.onRefresh}
-        onBack={props.onBack}
-      />
-
-      {/* 隐私安全承诺提示 */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '8px 12px',
-          borderRadius: 12,
-          background: 'var(--ik-iris-tint, rgba(85, 72, 217, 0.08))',
-          color: 'var(--ik-iris, var(--brand))',
-          fontSize: 12,
-          fontWeight: 600
-        }}
-      >
+    <div className="grades-panel">
+      <div className="grades-privacy">
         <Icon name="shield" />
-        <span>成绩与绩点仅在本地直连教务计算，绝不上传服务器，退出登录自动清空。</span>
+        <span>直连教务 · 本机计算 · 退出登录后清空</span>
+        {syncTime && <small>更新于 {syncTime}</small>}
       </div>
 
       {/* 顶部模式切换：历年成绩与GPA / 本学期期末推算 */}
       <div className="sheet-seg-2" role="tablist" aria-label="成绩视图切换">
         <button
           type="button"
+          role="tab"
+          aria-selected={pageTab === 'history'}
           className={`sheet-seg-btn${pageTab === 'history' ? ' is-on' : ''}`}
           onClick={() => {
             haptic('light')
@@ -221,6 +205,8 @@ export function GradesPage(props: {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={pageTab === 'forecast'}
           className={`sheet-seg-btn${pageTab === 'forecast' ? ' is-on' : ''}`}
           onClick={() => {
             haptic('light')
@@ -249,14 +235,14 @@ export function GradesPage(props: {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
                 <div style={{ fontSize: 12, opacity: 0.88, fontWeight: 600 }}>
-                  本学期预计河科大 GPA（必修 ×1.2）
+                  本学期预计 GPA
                 </div>
                 <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: '-1px', lineHeight: 1.12, marginTop: 4 }}>
                   {termForecastSummary.haustGpa.toFixed(3)}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11, opacity: 0.85 }}>推算后累计总 GPA</div>
+                <div style={{ fontSize: 11, opacity: 0.85 }}>预计累计 GPA</div>
                 <div style={{ fontSize: 22, fontWeight: 800, marginTop: 2 }}>
                   {combinedForecastSummary.haustGpa.toFixed(3)}
                 </div>
@@ -270,19 +256,19 @@ export function GradesPage(props: {
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
               <div style={{ padding: '7px 9px', borderRadius: 12, background: 'rgba(255,255,255,0.15)' }}>
-                <div style={{ fontSize: 10.5, opacity: 0.85 }}>本学期总学分绩点</div>
+                <div style={{ fontSize: 10.5, opacity: 0.85 }}>总学分绩点</div>
                 <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>
                   {termForecastSummary.totalCreditPoints.toFixed(2)}
                 </div>
               </div>
               <div style={{ padding: '7px 9px', borderRadius: 12, background: 'rgba(255,255,255,0.15)' }}>
-                <div style={{ fontSize: 10.5, opacity: 0.85 }}>参与推算学分</div>
+                <div style={{ fontSize: 10.5, opacity: 0.85 }}>推算学分</div>
                 <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>
                   {termForecastSummary.totalCredits}
                 </div>
               </div>
               <div style={{ padding: '7px 9px', borderRadius: 12, background: 'rgba(255,255,255,0.15)' }}>
-                <div style={{ fontSize: 10.5, opacity: 0.85 }}>预计加权均分</div>
+                <div style={{ fontSize: 10.5, opacity: 0.85 }}>加权均分</div>
                 <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>
                   {termForecastSummary.weightedScore.toFixed(1)}
                 </div>
@@ -344,16 +330,17 @@ export function GradesPage(props: {
           </section>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="small muted">已自动带入本学期未出分课表，可直接改分数或切换 ×1.2</span>
-            <button type="button" className="home-tools-reset-btn" onClick={addManualForecastCourse}>
+            <span className="small muted">勾选课程，修改学分与预计分数</span>
+            <button type="button" className="home-tools-reset-btn grades-add" onClick={addManualForecastCourse}>
               + 手动加课
             </button>
           </div>
 
           {forecastList.length === 0 ? (
             <Empty
+              icon="cap"
               title="暂无待推算课程"
-              sub="点击右上角「+ 手动加课」填入本学期考试科目与预计分数即可实时推算"
+              sub="添加课程、学分与预计分数，即可推算绩点。"
             >
               <button type="button" className="sheet-btn sheet-btn-primary" onClick={addManualForecastCourse}>
                 添加一门课程
@@ -380,6 +367,7 @@ export function GradesPage(props: {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <input
                         type="checkbox"
+                        aria-label={'计入试算 ' + item.name}
                         checked={item.enabled !== false}
                         onChange={(e) => {
                           const checked = e.target.checked
@@ -390,6 +378,7 @@ export function GradesPage(props: {
                       />
                       <input
                         type="text"
+                        aria-label="课程名称"
                         value={item.name}
                         onChange={(e) => {
                           const val = e.target.value
@@ -423,8 +412,14 @@ export function GradesPage(props: {
                       >
                         {item.factor === 1.2 ? '必修 ×1.2' : '选修 ×1.0'}
                       </button>
+                      {item.id.startsWith('fc-manual-') && (
+                        <button type="button" className="grades-remove" aria-label={'移除课程 ' + item.name}
+                          onClick={() => setForecastList(prev => prev.filter(row => row.id !== item.id))}>
+                          <Icon name="trash" />
+                        </button>
+                      )}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, fontSize: 12 }}>
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--ik-slate)' }}>
                         <span>学分</span>
                         <input
@@ -489,8 +484,9 @@ export function GradesPage(props: {
         </>
       ) : !props.loggedIn && grades.length === 0 ? (
         <Empty
+          icon="cap"
           title="登录教务后查看成绩与绩点"
-          sub="按河科大官方规则（必修 ×1.2、选修/公选 ×1.0）精准核算平均学分绩点"
+          sub="必修课按 1.2 倍加权，选修和公选课按 1 倍计算。"
         >
           <button type="button" className="sheet-btn sheet-btn-primary" onClick={props.onLogin}>
             登录教务账号
@@ -498,17 +494,19 @@ export function GradesPage(props: {
         </Empty>
       ) : grades.length === 0 ? (
         <Empty
+          icon="cap"
           title={props.refreshing ? '正在从教务系统读取成绩…' : '暂未读取到成绩记录'}
-          sub="点击下方按钮或右上角刷新，从教务系统同步你的历年成绩表"
+          sub={props.demo ? "演示模式可切换到期末推算，体验课程试算。" : "从教务系统同步历年成绩，按学期查看绩点。"}
         >
-          <button
-            type="button"
-            className="sheet-btn sheet-btn-primary"
-            disabled={props.refreshing}
-            onClick={props.onRefresh}
-          >
-            {props.refreshing ? '同步中…' : '立即同步成绩'}
-          </button>
+          {props.demo ? (
+            <button type="button" className="sheet-btn sheet-btn-primary" onClick={() => setPageTab('forecast')}>
+              体验期末推算
+            </button>
+          ) : (
+            <button type="button" className="sheet-btn sheet-btn-primary" disabled={props.refreshing} onClick={props.onRefresh}>
+              {props.refreshing ? '同步中…' : '立即同步成绩'}
+            </button>
+          )}
         </Empty>
       ) : (
         <>

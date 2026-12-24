@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { Empty, Modal } from './ui'
 import { LiquidSegmented } from './LiquidSegmented'
@@ -39,7 +39,7 @@ import { HekehuiUgcModal, type UgcPrefill } from './HekehuiUgcModal'
 import { ExamResourcePinSection } from './ExamResourcePinSection'
 import type { ChaoxingCourse, ChaoxingExam, Course, Exam } from '../types'
 
-type HubTab = 'resources' | 'ai' | 'gpa' | 'campus'
+export type HubTab = 'resources' | 'ai' | 'gpa' | 'campus'
 
 const AI_CATEGORIES: AiCategory[] = ['全部', '模型动态', '科研效率', '编程工具', '校园实践']
 const RESOURCE_PAGE_SIZE = 24
@@ -472,7 +472,9 @@ function DocumentPreviewModal(props: {
 
 export function HekehuiHub(props: {
   onOpenAI: () => void
-  onOpenGrades: () => void
+  hubTab: HubTab
+  onChangeTab: (tab: HubTab) => void
+  gradesPanel: ReactNode
   onToast?: (msg: string) => void
   exams?: Exam[]
   chaoxingExams?: ChaoxingExam[]
@@ -485,7 +487,8 @@ export function HekehuiHub(props: {
   const [catalog, setCatalog] = useState<CampusCatalog>(initialCache.catalog)
   const [syncing, setSyncing] = useState(false)
   const [syncNote, setSyncNote] = useState<string>(initialCache.hasLocalCache ? '本地缓存' : '内置目录')
-  const [hubTab, setHubTab] = useState<HubTab>('resources')
+  const { hubTab } = props
+  const showingGrades = hubTab === 'gpa'
 
   // 资料库状态
   const [query, setQuery] = useState('')
@@ -526,10 +529,10 @@ export function HekehuiHub(props: {
   }, [onToast])
 
   useEffect(() => {
-    if (shouldAutoSyncHekehui()) {
+    if (!showingGrades && shouldAutoSyncHekehui()) {
       void refreshCatalog(false)
     }
-  }, [refreshCatalog])
+  }, [refreshCatalog, showingGrades])
 
   useEffect(() => {
     setVisibleCount(RESOURCE_PAGE_SIZE)
@@ -651,9 +654,9 @@ export function HekehuiHub(props: {
   const hasCampusExtras = catalog.announcements.length > 0 || catalog.jobs.length > 0
   const hubOptions: { value: HubTab; label: string }[] = [
     { value: 'resources', label: `资料 (${catalog.resources.length})` },
-    { value: 'ai', label: `AI (${catalog.aiNews.length})` },
+    { value: 'ai', label: 'AI 资讯' },
     { value: 'gpa', label: '成绩与绩点' },
-    ...(hasCampusExtras ? [{ value: 'campus' as const, label: '资讯' }] : [])
+    ...(hasCampusExtras ? [{ value: 'campus' as const, label: '校园' }] : [])
   ]
 
   return (
@@ -665,38 +668,31 @@ export function HekehuiHub(props: {
           options={hubOptions}
           value={hubTab}
           onChange={(v) => {
-            if (v === 'gpa') {
-              trackAppEvent('hk_gpa')
-              props.onOpenGrades()
-              return
-            }
-            setHubTab(v)
+            props.onChangeTab(v)
+            if (v === 'gpa') trackAppEvent('hk_gpa')
             if (v === 'ai') trackAppEvent('hk_ai')
           }}
         />
-        <button
-          type="button"
-          className={`iconbtn hk-sync-btn${syncing ? ' spin' : ''}`}
-          aria-label="刷新河科汇目录"
-          disabled={syncing}
-          onClick={() => {
-            haptic('light')
-            void refreshCatalog(true)
-          }}
-        >
-          <Icon name="refresh" />
-        </button>
       </div>
 
-      <button className="card hk-ai-card" type="button" onClick={props.onOpenAI}>
-        <b>AI 对话</b><small>自带密钥 · 发送前预览 · 不保存聊天记录</small>
-      </button>
-      <div className="hk-status-row">
-        <span>河科汇 · 原生资料与工具</span>
-        <span>
-          {syncNote} · 更新于 {catalog.updatedAt.slice(0, 10)}
-        </span>
-      </div>
+      {showingGrades ? props.gradesPanel : (
+        <>
+          <button className="card hk-ai-entry" type="button" onClick={props.onOpenAI}>
+            <span className="hk-ai-icon"><Icon name="sparkles" /></span>
+            <span><b>AI 对话</b><small>自带密钥 · 发送前预览 · 不保存对话</small></span>
+            <Icon name="arrow" />
+          </button>
+          <div className="hk-status-row">
+            <span>{syncNote} · 更新于 {catalog.updatedAt.slice(0, 10)}</span>
+            <button type="button" className="hk-sync-btn" disabled={syncing} onClick={() => {
+              haptic('light')
+              void refreshCatalog(true)
+            }}>
+              <Icon name="refresh" />{syncing ? '正在刷新' : '刷新目录'}
+            </button>
+          </div>
+        </>
+      )}
 
       {hubTab === 'resources' ? (
         <div className="hk-section">
