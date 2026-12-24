@@ -2036,6 +2036,7 @@ export default function App() {
         if (wasDemo) {
           exitDemoState()
         } else if (options?.username || (prevName && st.studentName && prevName !== st.studentName)) {
+          airconRequest.current += 1
           dormRequest.current += 1
           setTable(null)
           setExams([])
@@ -2043,8 +2044,13 @@ export default function App() {
           setFitnessData(null)
           clearCachedFitness()
           setCard(null)
+          setAirconResult(null)
           setDormResult(null)
+          syncTimesRef.current.academic = 0
+          syncTimesRef.current.card = 0
+          syncTimesRef.current.aircon = 0
           syncTimesRef.current.dorm = 0
+          fpRef.current = {}
           setCourseError('')
         }
         setStatus(st)

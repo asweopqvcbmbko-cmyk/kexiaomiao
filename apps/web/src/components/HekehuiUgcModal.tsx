@@ -416,7 +416,6 @@ function HekehuiUgcModalInner(props: {
     setProgressText(newImages.length ? `正在上传 ${newImages.length} 张新增图片并保存…` : '正在保存修改…')
     haptic('light')
     writeSavedContributor(contributor)
-    writeSavedTrustCode(trustCode)
     try {
       const updated = await editUgcViaWorker(
         {
@@ -436,6 +435,7 @@ function HekehuiUgcModalInner(props: {
         },
         newImages.map((i) => i.file)
       )
+      if (!trustCode.trim()) writeSavedTrustCode('')
       upsertLocalUgcResource(updated)
       const nextHistory = updateUgcSubmissionRecord(editingRecord.id, {
         course: updated.course,
@@ -469,7 +469,6 @@ function HekehuiUgcModalInner(props: {
     if (!payload) return
     setSubmitting(true)
     haptic('light')
-    writeSavedTrustCode(trustCode)
     writeSavedContributor(contributor)
 
     try {
@@ -485,6 +484,12 @@ function HekehuiUgcModalInner(props: {
               : '正在上传并自动审核…'
         )
         const res = await submitUgcViaWorker(payload, singleDoc, uploadImgs)
+        // 仅在免审口令实际验证通过时才持久化保存，避免失败/误输的敏感字符串落盘明文
+        if (res.reviewMode === 'trust-code' && trustCode.trim()) {
+          writeSavedTrustCode(trustCode)
+        } else if (!trustCode.trim()) {
+          writeSavedTrustCode('')
+        }
         recordSubmission(
           {
             ...payload,

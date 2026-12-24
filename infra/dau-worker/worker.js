@@ -16,6 +16,30 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 const VID_RE = /^[a-zA-Z0-9_-]{8,64}$/
 const VER_RE = /^[0-9A-Za-z._-]{1,24}$/
 const KV_TTL_SECONDS = 90 * 24 * 3600
+const MAX_INGEST_BYTES = 8192
+const RATE_WINDOW_MS = 10 * 60 * 1000
+const INGEST_LIMIT_PER_WINDOW = 20
+const AUTH_FAIL_LIMIT_PER_WINDOW = 10
+const rateBuckets = new Map()
+
+function allowRate(bucketKey, limit) {
+  const now = Date.now()
+  if (rateBuckets.size > 1000) {
+    for (const [k, list] of rateBuckets) {
+      const alive = list.filter((ts) => now - ts < RATE_WINDOW_MS)
+      if (alive.length === 0) rateBuckets.delete(k)
+      else rateBuckets.set(k, alive)
+    }
+  }
+  const hits = (rateBuckets.get(bucketKey) || []).filter((ts) => now - ts < RATE_WINDOW_MS)
+  if (hits.length >= limit) {
+    rateBuckets.set(bucketKey, hits)
+    return false
+  }
+  hits.push(now)
+  rateBuckets.set(bucketKey, hits)
+  return true
+}
 
 const ALLOWED_EVENTS = {
   tab_home: '首页地图',
@@ -38,22 +62,45 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type'
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization'
   }
 }
 
-function json(data, status = 200) {
+function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      ...corsHeaders()
+      'X-Content-Type-Options': 'nosniff',
+      ...corsHeaders(),
+      ...extraHeaders
     }
   })
 }
 
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
 function todayCN() {
   const now = new Date(Date.now() + 8 * 3600 * 1000)
+  return now.toISOString().slice(0, 10)
+}
+
+function yesterdayCN() {
+  const now = new Date(Date.now() + 8 * 3600 * 1000 - 86400 * 1000)
   return now.toISOString().slice(0, 10)
 }
 
@@ -106,14 +153,30 @@ async function recordActivity(env, { day, vid, ver, platform, events }) {
 }
 
 async function handleIngest(request, env, allowEvents) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown'
+  if (!allowRate(`ingest:${ip}`, INGEST_LIMIT_PER_WINDOW)) {
+    return json({ ok: false, error: 'rate limited' }, 429, { 'Retry-After': '600' })
+  }
+  const contentLen = Number(request.headers.get('Content-Length') || 0)
+  if (Number.isFinite(contentLen) && contentLen > MAX_INGEST_BYTES) {
+    return json({ ok: false, error: 'payload too large' }, 413)
+  }
   let body = null
   try {
-    body = await request.json()
+    const rawText = await request.text()
+    if (rawText.length > MAX_INGEST_BYTES) {
+      return json({ ok: false, error: 'payload too large' }, 413)
+    }
+    body = JSON.parse(rawText)
   } catch {
     return json({ ok: false, error: 'invalid json' }, 400)
   }
 
-  const day = typeof body?.day === 'string' && DAY_RE.test(body.day) ? body.day : todayCN()
+  const today = todayCN()
+  const yesterday = yesterdayCN()
+  const rawDay = typeof body?.day === 'string' && DAY_RE.test(body.day) ? body.day : today
+  // 仅接受服务器中国时区今日或昨日，防止客户端伪造任意未来/历史日期污染 KV
+  const day = rawDay === today || rawDay === yesterday ? rawDay : today
   const vid = typeof body?.vid === 'string' ? body.vid.trim() : ''
   const ver = typeof body?.ver === 'string' && VER_RE.test(body.ver) ? body.ver : 'unknown'
   const platform = typeof body?.platform === 'string' && VER_RE.test(body.platform) ? body.platform : 'android'
@@ -187,7 +250,7 @@ function renderDashboardHtml(items) {
 
   const versionRows = versions.length
     ? versions
-        .map(([v, cnt]) => `<div class="ver-row"><span>v${v}</span><strong>${cnt} 人</strong></div>`)
+        .map(([v, cnt]) => `<div class="ver-row"><span>v${escapeHtml(v)}</span><strong>${Number(cnt) || 0} 人</strong></div>`)
         .join('')
     : '<p class="muted">今日暂无版本上报记录</p>'
 
@@ -273,18 +336,32 @@ export default {
     }
 
     if (url.pathname === '/stats' || url.pathname === '/api/stats') {
+      const ip = request.headers.get('CF-Connecting-IP') || 'unknown'
+      const failKey = `stats-auth-fail:${ip}`
+      const now = Date.now()
+      const recentFails = (rateBuckets.get(failKey) || []).filter((ts) => now - ts < RATE_WINDOW_MS)
+      if (recentFails.length >= AUTH_FAIL_LIMIT_PER_WINDOW) {
+        return new Response('Too Many Requests', { status: 429, headers: { 'Retry-After': '600' } })
+      }
       const secret = env.STATS_KEY || ''
-      const provided = url.searchParams.get('key') || ''
-      if (!secret || provided !== secret) {
+      const authHeader = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim()
+      const provided = authHeader || url.searchParams.get('key') || ''
+      if (!secret || !constantTimeEqual(provided, secret)) {
+        allowRate(failKey, AUTH_FAIL_LIMIT_PER_WINDOW)
         return new Response('Unauthorized', { status: 401 })
       }
       const days = Number(url.searchParams.get('days')) || 30
       const items = await loadStats(env, days)
       if (url.pathname === '/api/stats') {
-        return json({ ok: true, items })
+        return json({ ok: true, items }, 200, { 'Cache-Control': 'no-store' })
       }
       return new Response(renderDashboardHtml(items), {
-        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
+        }
       })
     }
 

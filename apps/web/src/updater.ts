@@ -96,19 +96,31 @@ const AppUpdaterNative = registerPlugin<AppUpdaterNativePlugin>('AppUpdater')
 
 let cachedCloudChangelog: ChangelogEntry[] | null = null
 
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i
+
+export function isValidSha256Hex(value?: string | null): boolean {
+  return SHA256_HEX_RE.test(String(value || '').trim())
+}
+
+function isBetaEntry(entry: Pick<ChangelogEntry, 'channel' | 'versionName'>): boolean {
+  return entry.channel === 'beta' || /-beta/i.test(entry.versionName || '')
+}
+
 export function filterAndSortChangelog(entries: ChangelogEntry[], includeBeta: boolean): ChangelogEntry[] {
   const seen = new Set<string>()
   return entries
     .filter((entry) => {
       if (!entry?.versionName || !entry?.notes) return false
-      const isBeta = entry.channel === 'beta' || /-beta/i.test(entry.versionName)
-      if (!includeBeta && isBeta) return false
+      if (!includeBeta && isBetaEntry(entry)) return false
       const key = `${entry.versionCode}:${entry.versionName}`
       if (seen.has(key)) return false
       seen.add(key)
       return true
     })
-    .sort((a, b) => (b.versionCode || 0) - (a.versionCode || 0))
+    .sort((a, b) => {
+      const codeDiff = (b.versionCode || 0) - (a.versionCode || 0)
+      return codeDiff !== 0 ? codeDiff : compareSemver(b.versionName, a.versionName)
+    })
 }
 
 export async function fetchChangelogHistory(options: {
@@ -166,16 +178,26 @@ type ParsedSemver = {
 }
 
 export function parseSemver(version: string): ParsedSemver | null {
-  const clean = (version || '').trim().replace(/^v/i, '')
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(clean)
+  const clean = (version || '').trim().replace(/^v/i, '').split('+')[0]
+  const match = /^(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$/.exec(clean)
   if (!match) return null
-  const pre = match[4]
-    ? match[4].split('.').map((part) => (/^\d+$/.test(part) ? Number(part) : part.toLowerCase()))
-    : []
+  const pre: Array<number | string> = []
+  if (match[4]) {
+    for (const part of match[4].split('.')) {
+      if (/^\d+$/.test(part)) {
+        pre.push(Number(part))
+      } else {
+        // 拆分字母与数字粘连段（如 beta10 -> ['beta', 10]），避免字典序判 beta10 < beta2
+        for (const tok of part.match(/[A-Za-z-]+|\d+/g) || [part]) {
+          pre.push(/^\d+$/.test(tok) ? Number(tok) : tok.toLowerCase())
+        }
+      }
+    }
+  }
   return {
     major: Number(match[1]),
     minor: Number(match[2]),
-    patch: Number(match[3]),
+    patch: Number(match[3] ?? 0),
     pre
   }
 }
@@ -229,7 +251,7 @@ export function aggregateChangelogNotes(
   const entries = Array.isArray(manifest?.changelog) ? manifest.changelog : []
   const matched = entries
     .filter((entry) => entry && entry.versionName && entry.notes && entry.notes.trim())
-    .filter((entry) => includeBeta || entry.channel !== 'beta')
+    .filter((entry) => includeBeta || !isBetaEntry(entry))
     .filter((entry) => isNewerRelease(entry, current))
     .filter((entry) => {
       const cmp = compareSemver(entry.versionName, target.versionName)
@@ -422,6 +444,9 @@ export async function downloadAndInstallRelease(
     return { status: 'installed', filePath: 'preview://update.apk' }
   }
 
+  if (!isValidSha256Hex(release.sha256)) {
+    throw new Error('更新清单缺少合法的安装包 SHA256 校验值，已拒绝下载')
+  }
   const urls = buildApkDownloadUrls(release.apkUrl, release.mirrors)
   const listener = await AppUpdaterNative.addListener('downloadProgress', onProgress)
   try {

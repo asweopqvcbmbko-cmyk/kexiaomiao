@@ -168,11 +168,33 @@ async function fetchList(engine) {
   return { fetchedAt: new Date().toISOString(), items: items }
 }
 
+function assertSafeHaustNoticeUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error('无效的通知链接')
+  }
+  const u = new URL(rawUrl.trim())
+  if (u.protocol !== 'https:' || u.username || u.password) {
+    throw new Error('仅允许访问校内 HTTPS 通知链接')
+  }
+  if (u.port && u.port !== '443') {
+    throw new Error('不允许的非标准端口')
+  }
+  const h = u.hostname.toLowerCase()
+  if (h !== 'haust.edu.cn' && !h.endsWith('.haust.edu.cn')) {
+    throw new Error('禁止访问非校内域名')
+  }
+  return u.toString()
+}
+
 async function fetchBody(engine, item) {
+  if (!item || typeof item !== 'object') {
+    return { text: '', error: '通知参数无效', failure: 'network' }
+  }
   const primary = item.source === 'school' || item.source === 'news' ? withAlias(item.url) : item.url
 
   const tryOnce = async (target) => {
     try {
+      target = assertSafeHaustNoticeUrl(target)
       noticeLanding(await engine.load(target, 10000))
       const raw = await engine.run(BODY_JS)
       const data = typeof raw === 'string' ? JSON.parse(raw) : raw

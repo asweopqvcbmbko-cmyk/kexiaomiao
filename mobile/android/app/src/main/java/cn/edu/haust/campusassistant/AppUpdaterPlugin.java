@@ -1,8 +1,11 @@
 package cn.edu.haust.campusassistant;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -16,6 +19,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONObject;
+
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -26,8 +31,10 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,6 +51,7 @@ public class AppUpdaterPlugin extends Plugin {
     private static final String UA = "KeXiaoMiao-Updater/1.0 (Android)";
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final AtomicBoolean downloadCancelled = new AtomicBoolean(false);
+    private final AtomicBoolean downloading = new AtomicBoolean(false);
 
     @Override
     public void load() {
@@ -120,6 +128,17 @@ public class AppUpdaterPlugin extends Plugin {
                             out.write(buf, 0, n);
                         }
                         String body = out.toString(StandardCharsets.UTF_8.name());
+                        String trimmed = body.trim();
+                        if (!trimmed.startsWith("{")) {
+                            lastError = "更新源返回非 JSON 响应";
+                            continue;
+                        }
+                        try {
+                            new JSONObject(trimmed);
+                        } catch (Exception jsonErr) {
+                            lastError = "更新清单 JSON 格式无效";
+                            continue;
+                        }
                         JSObject ret = new JSObject();
                         ret.put("body", body);
                         ret.put("url", urlStr);
@@ -155,11 +174,20 @@ public class AppUpdaterPlugin extends Plugin {
             call.reject("urls required");
             return;
         }
+        if (!expectedSha256.matches("^[0-9a-f]{64}$")) {
+            call.reject("缺少合法的安装包 SHA256 校验值，已拒绝下载");
+            return;
+        }
+        if (!downloading.compareAndSet(false, true)) {
+            call.reject("已有下载任务正在进行中");
+            return;
+        }
 
         downloadCancelled.set(false);
         final String finalFileName = safeName;
 
         executor.execute(() -> {
+            try {
             File dir = new File(getContext().getCacheDir(), "updates");
             if (!dir.exists() && !dir.mkdirs()) {
                 call.reject("无法创建更新缓存目录");
@@ -220,8 +248,8 @@ public class AppUpdaterPlugin extends Plugin {
                             long now = System.currentTimeMillis();
                             long elapsedMs = Math.max(1L, now - startedAt);
                             long speedBps = downloaded * 1000L / elapsedMs;
-                            // 若还有备用节点，且 3 秒后平均速率仍低于 150 KB/s，主动熔断切换更快节点
-                            if (hasFallback && elapsedMs >= 3000L && speedBps < 150L * 1024L && downloaded < totalBytes * 8L / 10L) {
+                            // 若还有备用节点，且 3 秒后平均速率仍低于 150 KB/s，主动熔断切换更快节点（兼容无 Content-Length 的分块传输）
+                            if (hasFallback && elapsedMs >= 3000L && speedBps < 150L * 1024L && (totalBytes <= 0L || downloaded < totalBytes * 8L / 10L)) {
                                 tooSlow = true;
                                 break;
                             }
@@ -242,7 +270,7 @@ public class AppUpdaterPlugin extends Plugin {
                     long finalElapsed = Math.max(1L, System.currentTimeMillis() - startedAt);
                     emitProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded, i, downloaded * 1000L / finalElapsed);
                     String actualSha = toHex(digest.digest());
-                    if (!expectedSha256.isEmpty() && !expectedSha256.equals(actualSha)) {
+                    if (!expectedSha256.equals(actualSha)) {
                         cleanupFile(part);
                         lastError = "安装包校验失败（SHA256 不匹配）";
                         continue;
@@ -269,6 +297,9 @@ public class AppUpdaterPlugin extends Plugin {
                 }
             }
             call.reject("下载失败：" + lastError);
+            } finally {
+                downloading.set(false);
+            }
         });
     }
 
@@ -285,10 +316,15 @@ public class AppUpdaterPlugin extends Plugin {
     public void openInstallSettings(PluginCall call) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Activity activity = getActivity();
+                if (activity == null) {
+                    call.reject("当前页面不可用");
+                    return;
+                }
                 Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getContext().getPackageName()));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                getActivity().startActivity(intent);
+                activity.startActivity(intent);
             }
             JSObject ret = new JSObject();
             ret.put("opened", true);
@@ -312,19 +348,46 @@ public class AppUpdaterPlugin extends Plugin {
                 call.reject("安装包文件无效或已过期");
                 return;
             }
-            android.content.pm.PackageInfo archiveInfo =
-                    getContext().getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
+            PackageManager pm = getContext().getPackageManager();
+            int sigFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? PackageManager.GET_SIGNING_CERTIFICATES
+                    : PackageManager.GET_SIGNATURES;
+            PackageInfo archiveInfo = pm.getPackageArchiveInfo(file.getAbsolutePath(), sigFlag);
+            PackageInfo currentInfo = pm.getPackageInfo(getContext().getPackageName(), sigFlag);
             if (archiveInfo == null || !getContext().getPackageName().equals(archiveInfo.packageName)) {
-                try { file.delete(); } catch (Exception ignored) {}
-                call.reject("安装包签名或包名校验失败，已取消安装");
+                cleanupFile(file);
+                call.reject("安装包包名校验失败，已取消安装");
+                return;
+            }
+            Set<String> archiveSigs = extractSigningSha256Set(archiveInfo);
+            Set<String> currentSigs = extractSigningSha256Set(currentInfo);
+            if (archiveSigs.isEmpty() || currentSigs.isEmpty() || !currentSigs.equals(archiveSigs)) {
+                cleanupFile(file);
+                call.reject("安装包签名证书校验失败，已取消安装");
+                return;
+            }
+            long archiveCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? archiveInfo.getLongVersionCode()
+                    : archiveInfo.versionCode;
+            long currentCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? currentInfo.getLongVersionCode()
+                    : currentInfo.versionCode;
+            if (archiveCode <= currentCode) {
+                cleanupFile(file);
+                call.reject("不允许降级或重复安装旧版本（versionCode=" + archiveCode + "）");
                 return;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                    && !pm.canRequestPackageInstalls()) {
                 JSObject ret = new JSObject();
                 ret.put("launched", false);
                 ret.put("needsPermission", true);
                 call.resolve(ret);
+                return;
+            }
+            Activity activity = getActivity();
+            if (activity == null) {
+                call.reject("当前页面不可用");
                 return;
             }
             Uri contentUri = FileProvider.getUriForFile(
@@ -335,7 +398,7 @@ public class AppUpdaterPlugin extends Plugin {
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(contentUri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            getActivity().startActivity(intent);
+            activity.startActivity(intent);
 
             JSObject ret = new JSObject();
             ret.put("launched", true);
@@ -357,12 +420,56 @@ public class AppUpdaterPlugin extends Plugin {
         notifyListeners("downloadProgress", data);
     }
 
+    private boolean isTrustedUpdateHost(String host) {
+        if (host == null || host.isEmpty()) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return "github.com".equals(h)
+                || h.endsWith(".githubusercontent.com")
+                || "cdn.jsdelivr.net".equals(h)
+                || "edgeone.gh-proxy.com".equals(h)
+                || "gh-proxy.com".equals(h)
+                || "ghfast.top".equals(h)
+                || "files.luoyangcampus.cn".equals(h)
+                || "charge.qianze.top".equals(h);
+    }
+
+    @SuppressWarnings("deprecation")
+    private Set<String> extractSigningSha256Set(PackageInfo info) {
+        Set<String> out = new HashSet<>();
+        if (info == null) return out;
+        try {
+            Signature[] sigs = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                SigningInfo si = info.signingInfo;
+                if (si != null) {
+                    sigs = si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+                    if (sigs == null || sigs.length == 0) sigs = si.getApkContentsSigners();
+                }
+            }
+            if (sigs == null || sigs.length == 0) {
+                sigs = info.signatures;
+            }
+            if (sigs == null) return out;
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            for (Signature sig : sigs) {
+                if (sig != null) {
+                    out.add(toHex(md.digest(sig.toByteArray())));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     private HttpURLConnection openConnection(String urlStr, int connectMs, int readMs) throws Exception {
         String current = urlStr;
         for (int hops = 0; hops < 6; hops++) {
             URL url = new URL(current);
             if (!"https".equalsIgnoreCase(url.getProtocol())) {
                 throw new IllegalArgumentException("仅允许 HTTPS 更新源");
+            }
+            if (!isTrustedUpdateHost(url.getHost())) {
+                throw new IllegalArgumentException("不受信任的更新源域名：" + url.getHost());
             }
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setInstanceFollowRedirects(false);
@@ -389,7 +496,13 @@ public class AppUpdaterPlugin extends Plugin {
         try {
             for (int i = 0; i < array.length(); i++) {
                 String u = array.optString(i, "").trim();
-                if (u.startsWith("https://")) out.add(u);
+                if (!u.startsWith("https://")) continue;
+                try {
+                    URL parsed = new URL(u);
+                    if ("https".equalsIgnoreCase(parsed.getProtocol()) && isTrustedUpdateHost(parsed.getHost())) {
+                        out.add(u);
+                    }
+                } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {
         }

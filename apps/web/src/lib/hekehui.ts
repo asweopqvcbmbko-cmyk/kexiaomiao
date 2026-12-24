@@ -1,5 +1,5 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
-import fallbackCatalogRaw from '../../../hekehui/data/catalog.json'
+import fallbackCatalogRaw from '../../../hekehui/data/catalog.json' with { type: 'json' }
 
 export const HEKEHUI_CATALOG_ENDPOINT = 'https://files.luoyangcampus.cn/catalog.json'
 export const HEKEHUI_UGC_CATALOG_ENDPOINT = 'https://files.luoyangcampus.cn/ugc-catalog.json'
@@ -331,29 +331,69 @@ export interface HekehuiSyncResult {
   error?: string
 }
 
+/** 严格校验河科汇文件直链：仅允许 https://files.luoyangcampus.cn/uploads/ 下的规范路径，阻断外站跳转、隔离区直链、userinfo 伪装与路径穿越 */
+export function isTrustedHekehuiFileUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  if (!trimmed) return false
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:') return false
+    if (parsed.hostname.toLowerCase() !== 'files.luoyangcampus.cn') return false
+    if (parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) return false
+    const path = parsed.pathname
+    if (!path.startsWith('/uploads/')) return false
+    const lowerPath = path.toLowerCase()
+    if (
+      lowerPath.includes('..') ||
+      lowerPath.includes('\\') ||
+      lowerPath.includes('%2e') ||
+      lowerPath.includes('%5c') ||
+      lowerPath.includes('/pending/') ||
+      lowerPath.includes('/quarantine/')
+    ) {
+      return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 校验公告/资讯等外链必须为标准 HTTPS 地址，防止 javascript:/file:/userinfo 钓鱼注入 */
+export function isSafeExternalHttpsUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  try {
+    const parsed = new URL(raw.trim())
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password
+  } catch {
+    return false
+  }
+}
+
 export function mergeOfficialAndUgcCatalog(
   official: CampusCatalog,
   ugcResources: ResourceItem[],
   ugcUpdatedAt?: string
 ): CampusCatalog {
-  if (!ugcResources.length) return official
-  const officialIds = new Set(official.resources.map((r) => r.id))
-  const cleanUgc = ugcResources.filter(
-    (r) =>
-      r &&
-      typeof r.id === 'string' &&
-      typeof r.title === 'string' &&
-      typeof r.r2Url === 'string' &&
-      /^https:\/\/files\.luoyangcampus\.cn\/uploads\//i.test(r.r2Url) &&
-      !officialIds.has(r.id)
-  )
-  if (!cleanUgc.length) return official
+  const officialResources = official.resources.filter((r) => r && r.sourceType !== 'ugc')
+  const officialIds = new Set(officialResources.map((r) => r.id))
+  const cleanUgc: ResourceItem[] = ugcResources
+    .filter(
+      (r) =>
+        r &&
+        typeof r.id === 'string' &&
+        typeof r.title === 'string' &&
+        isTrustedHekehuiFileUrl(r.r2Url) &&
+        !officialIds.has(r.id)
+    )
+    .map((r) => ({ ...r, sourceType: 'ugc' as const }))
   const mergedUpdatedAt =
     ugcUpdatedAt && ugcUpdatedAt > official.updatedAt ? ugcUpdatedAt : official.updatedAt
   return {
     ...official,
-    updatedAt: mergedUpdatedAt,
-    resources: [...cleanUgc, ...official.resources]
+    updatedAt: cleanUgc.length ? mergedUpdatedAt : official.updatedAt,
+    resources: [...cleanUgc, ...officialResources]
   }
 }
 
@@ -401,11 +441,15 @@ async function fetchRemoteUgcCatalog(): Promise<{ ok: boolean; resources: Resour
 
 export function upsertLocalUgcResource(resource: ResourceItem): CampusCatalog {
   const cached = readCachedHekehuiCatalog()
+  if (!isTrustedHekehuiFileUrl(resource?.r2Url)) {
+    return cached.catalog
+  }
   const nowIso = new Date().toISOString()
+  const normalized: ResourceItem = { ...resource, sourceType: 'ugc' }
   const nextCatalog: CampusCatalog = {
     ...cached.catalog,
     updatedAt: nowIso,
-    resources: [resource, ...cached.catalog.resources.filter((r) => r.id !== resource.id)]
+    resources: [normalized, ...cached.catalog.resources.filter((r) => r.id !== normalized.id)]
   }
   saveCatalogCache(nextCatalog, cached.etag, nowIso)
   return nextCatalog
@@ -497,7 +541,7 @@ export async function syncHekehuiCatalog(force = false): Promise<HekehuiSyncResu
 
 /** 拉取远程文档二进制（优先 fetch，Android WebView 如遇 CORS 限制自动回退 CapacitorHttp） */
 export async function fetchDocumentArrayBuffer(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
-  if (!/^https:\/\/files\.luoyangcampus\.cn\//i.test(url)) {
+  if (!isTrustedHekehuiFileUrl(url)) {
     throw new Error('不支持的文档来源地址')
   }
   try {
@@ -798,10 +842,9 @@ export async function extractSampleTextForAiReview(file: File): Promise<string> 
       return String(res.value || '').replace(/\s+/g, ' ').trim().slice(0, 1200)
     }
     if (ext === 'pdf') {
-      const pdfjs = await import('pdfjs-dist')
-      const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-      pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default
-      const doc = await pdfjs.getDocument({ data: buf }).promise
+      const { loadPdfjs, pdfDocumentParams } = await import('./pdfjs-loader')
+      const pdfjs = await loadPdfjs()
+      const doc = await pdfjs.getDocument(pdfDocumentParams(buf)).promise
       try {
         const chunks: string[] = []
         const maxPages = Math.min(2, doc.numPages)

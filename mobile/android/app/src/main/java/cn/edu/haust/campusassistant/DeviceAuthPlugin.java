@@ -17,6 +17,7 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.ProviderException;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -52,10 +53,21 @@ public class DeviceAuthPlugin extends Plugin {
         return store;
     }
 
-    private static SecretKey key() throws Exception {
+    private static SecretKey existingKey() throws Exception {
         KeyStore store = keyStore();
-        SecretKey key = (SecretKey) store.getKey(KEY_ALIAS, null);
-        if (key != null) return key;
+        return (SecretKey) store.getKey(KEY_ALIAS, null);
+    }
+
+    private static SecretKey getOrCreateKey(boolean reset) throws Exception {
+        KeyStore store = keyStore();
+        if (reset) {
+            try {
+                store.deleteEntry(KEY_ALIAS);
+            } catch (Exception ignored) {}
+        } else {
+            SecretKey key = (SecretKey) store.getKey(KEY_ALIAS, null);
+            if (key != null) return key;
+        }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
         generator.init(new KeyGenParameterSpec.Builder(
                 KEY_ALIAS,
@@ -69,10 +81,23 @@ public class DeviceAuthPlugin extends Plugin {
     }
 
     static boolean saveRawValue(Context ctx, String slotKey, String value) throws Exception {
+        if (slotKey == null || slotKey.trim().isEmpty()) {
+            throw new IllegalArgumentException("slotKey required");
+        }
         synchronized (AUTH_LOCK) {
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, key());
-            byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            byte[] plainBytes = value.getBytes(StandardCharsets.UTF_8);
+            Cipher cipher;
+            byte[] encrypted;
+            try {
+                cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(false));
+                encrypted = cipher.doFinal(plainBytes);
+            } catch (GeneralSecurityException | ProviderException brokenKey) {
+                preferences(ctx).edit().clear().commit();
+                cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(true));
+                encrypted = cipher.doFinal(plainBytes);
+            }
             return preferences(ctx).edit()
                     .putString(KEY_DATA, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                     .putString(KEY_IV, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
@@ -82,19 +107,28 @@ public class DeviceAuthPlugin extends Plugin {
     }
 
     static String loadRawValue(Context ctx, String slotKey) {
+        if (slotKey == null || slotKey.trim().isEmpty()) return null;
         synchronized (AUTH_LOCK) {
+            SharedPreferences prefs = preferences(ctx);
             try {
-                SharedPreferences prefs = preferences(ctx);
                 String data = prefs.getString(KEY_DATA, null);
                 String iv = prefs.getString(KEY_IV, null);
                 String slot = prefs.getString("slot", null);
-                if (data == null || iv == null || (slotKey != null && slot != null && !slotKey.equals(slot))) {
+                if (data == null || iv == null || slot == null || !slotKey.equals(slot)) {
+                    return null;
+                }
+                SecretKey key = existingKey();
+                if (key == null) {
+                    prefs.edit().clear().commit();
                     return null;
                 }
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
+                cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
                 byte[] plain = cipher.doFinal(Base64.decode(data, Base64.NO_WRAP));
                 return new String(plain, StandardCharsets.UTF_8);
+            } catch (GeneralSecurityException | IllegalArgumentException | ProviderException e) {
+                prefs.edit().clear().commit();
+                return null;
             } catch (Exception e) {
                 return null;
             }
@@ -151,6 +185,10 @@ public class DeviceAuthPlugin extends Plugin {
     @PluginMethod
     public void load(PluginCall call) {
         String key = call.getString("key");
+        if (key == null || key.trim().isEmpty()) {
+            call.reject("缺少 key");
+            return;
+        }
         JSObject result = new JSObject();
         String plain = loadRawValue(getContext(), key);
         if (plain != null) {

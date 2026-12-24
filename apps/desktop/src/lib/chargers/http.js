@@ -49,8 +49,8 @@ function postJson(url, body, opt = {}) {
           port: u.port || 443,
           path: u.pathname + u.search,
           headers: Object.assign({ 'Content-Length': payload.length }, headers),
-          // 对齐参考实现的 CERT_NONE
-          rejectUnauthorized: opt.insecure === false,
+          // 默认严格校验 TLS 证书，仅在显式传 opt.insecure === true 时放行
+          rejectUnauthorized: opt.insecure !== true,
           timeout: timeoutMs
         },
         (res) => {
