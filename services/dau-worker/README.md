@@ -7,7 +7,7 @@
 1. 前往 [https://dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up) 免费注册 Cloudflare 账号（无需绑卡）。
 2. 在本目录打开终端，登录并创建 KV 命名空间：
    ```powershell
-   cd infra/dau-worker
+   cd services/dau-worker
    npx wrangler login
    npx wrangler kv namespace create DAU_KV
    ```
