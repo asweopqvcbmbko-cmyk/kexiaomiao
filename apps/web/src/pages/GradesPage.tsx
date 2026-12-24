@@ -6,19 +6,15 @@ import {
   getCourseWeightFactor,
   gradeScoreToGpa5,
   isElectiveCategory,
-  summarizeGrades,
-  type ProjectedCourseInput
+  summarizeGrades
 } from '../lib/grades'
+import { readGradeDraft, saveGradeDraft, type ForecastRow } from '../lib/grade-draft'
 import type { CourseTable, GradeRecord, GradesResult } from '../types'
 
 type PageTab = 'history' | 'forecast'
 
-type ForecastRow = ProjectedCourseInput & {
-  creditsText: string
-  scoreText: string
-}
-
 export function GradesPage(props: {
+  demo?: boolean
   data: GradesResult | null
   table?: CourseTable | null
   loggedIn: boolean
@@ -36,12 +32,18 @@ export function GradesPage(props: {
   const [query, setQuery] = useState('')
 
   // 本学期期末推算列表（默认自动从本学期课表带出未出分课程）
-  const [forecastList, setForecastList] = useState<ForecastRow[]>([])
-  const [targetGpa, setTargetGpa] = useState<string>('3.50')
+  const [saved] = useState(() => props.demo ? null : readGradeDraft(props.table?.term || ''))
+  const [forecastList, setForecastList] = useState<ForecastRow[]>(saved?.rows ?? [])
+  const [targetGpa, setTargetGpa] = useState(saved?.target ?? '3.50')
+  const [storageError, setStorageError] = useState(false)
+  useEffect(() => {
+    if (props.demo || (!saved && !forecastList.length && pageTab !== 'forecast')) return
+    setStorageError(!saveGradeDraft(props.table?.term || saved?.term || '', forecastList, targetGpa))
+  }, [forecastList, targetGpa, props.demo, props.table?.term, saved, pageTab])
 
   useEffect(() => {
     const courses = props.table?.courses || []
-    if (!courses.length) return
+    if (!courses.length || saved) return
     const existingNames = new Set(
       grades
         .filter((g) => !props.table?.term || g.term === props.table.term)
@@ -69,7 +71,7 @@ export function GradesPage(props: {
     if (built.length > 0) {
       setForecastList((prev) => (prev.length > 0 ? prev : built))
     }
-  }, [props.table, grades])
+  }, [props.table, grades, saved])
 
   const terms = useMemo(() => {
     const set = new Set<string>()
@@ -231,7 +233,7 @@ export function GradesPage(props: {
 
       {pageTab === 'forecast' ? (
         <>
-          {/* 本学期推算结果主卡 */}
+          <small>{props.demo ? '演示模式不保存' : storageError ? '本机存储不可用，试算未保存' : '试算与目标绩点仅保存在本机，切换账号时清除。'}</small>
           <section
             className="card"
             style={{

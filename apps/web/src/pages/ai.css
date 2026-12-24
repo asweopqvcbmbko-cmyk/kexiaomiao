@@ -1,0 +1,14 @@
+.campus-ai { display:grid; gap:14px; min-width:0; overflow-wrap:anywhere; }
+.campus-ai .card,.campus-ai fieldset { display:grid; gap:12px; min-width:0; }
+.campus-ai .card { padding:16px; }
+.campus-ai fieldset { margin:0; padding:0; border:0; }
+.campus-ai label { font-size:13px; font-weight:600; }
+.campus-ai :is(select,textarea,input:not([type=checkbox])) { display:block; margin-top:6px; padding:12px; min-width:0; width:100%; box-sizing:border-box; color:var(--ik-ink); background:var(--card); border:1px solid var(--line); border-radius:12px; font:inherit; font-size:15px; }
+.campus-ai .ai-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.campus-ai .ai-row select { flex:1 1 150px; margin:0; }
+.campus-ai :is(section,fieldset,.ai-row) button:not(.primary) { background:var(--ik-iris-tint,#818cf820); color:var(--ik-iris); padding:11px 13px; border-radius:12px; }
+.campus-ai article { white-space:pre-wrap; line-height:1.65; }
+.campus-ai article.user { background:var(--ik-iris-tint,#818cf820); margin-left:8%; }
+.campus-ai small,.campus-ai details { display:block; color:var(--muted); font-size:13px; line-height:1.6; }
+.campus-ai summary { cursor:pointer; }
+.campus-ai button:disabled { opacity:.5; }

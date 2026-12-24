@@ -65,6 +65,7 @@ public class MainActivity extends BridgeActivity {
 
         // 数据层要用的「隐藏浏览器」插件，必须在 super.onCreate 之前注册
         registerPlugin(SchoolBrowserPlugin.class);
+        registerPlugin(CampusAIPlugin.class);
         registerPlugin(SchoolCredentialsPlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(DeviceAuthPlugin.class);

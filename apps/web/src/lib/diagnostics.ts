@@ -21,9 +21,10 @@ export function sanitizeDiagnosticText(raw: string): string {
   text = text.replace(/https?:\/\/[^\s"'<>]+/gi, (m) => sanitizeDiagnosticUrl(m))
   // 抹除裸 JWT（如 idToken / Bearer 载荷片段）
   text = text.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[JWT]')
+  text = text.replace(/(?:Bearer\s+|sk-|AIza)[\w./+=-]+/gi, '[REDACTED]')
   // 抹除敏感键值对
   text = text.replace(
-    /(password|passwd|pwd|cookie|token|secret|authorization|jsessionid|ticket|fid|uid)\s*[:=]\s*[^\s;,&"']+/gi,
+    /(api[_-]?key|stuenc|password|passwd|pwd|cookie|token|secret|authorization|jsessionid|ticket|fid|uid)\s*[:=]\s*[^\s;,&"']+/gi,
     '$1=[REDACTED]'
   )
   // 抹除中国大陆手机号

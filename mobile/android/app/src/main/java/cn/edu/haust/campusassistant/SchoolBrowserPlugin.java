@@ -253,6 +253,17 @@ public class SchoolBrowserPlugin extends Plugin {
                     bar.addView(back);
                 }
                 bar.addView(tv);
+                Button mode = new Button(getContext());
+                mode.setVisibility(View.GONE);
+                mode.setText("桌面原版");
+                mode.setOnClickListener(v -> {
+                    boolean desktop = !mode.isSelected();
+                    mode.setSelected(desktop);
+                    mode.setText(desktop ? "手机适配" : "桌面原版");
+                    wv.getSettings().setUserAgentString(desktop ? UA : null);
+                    wv.reload();
+                });
+                bar.addView(mode);
                 bar.addView(done);
 
                 wv.setBackgroundColor(Color.WHITE);
@@ -270,6 +281,7 @@ public class SchoolBrowserPlugin extends Plugin {
                     @Override
                     public void onPageStarted(WebView view, String u, Bitmap f) {
                         overlayUrl = u != null ? u : "";
+                        mode.setVisibility(View.GONE);
                     }
 
                     @Override
@@ -277,6 +289,11 @@ public class SchoolBrowserPlugin extends Plugin {
                         if (u != null && u.equals(view.getUrl()) && !overlayUrl.startsWith("load-error:")) overlayUrl = u;
                         // 仅对非静默阅读窗口（学习通详情、学院师资官网等）注入自适应与精读样式，排除登录/认证/支付页以防干扰表单和验证码
                         if (!silent && view != null) {
+                            String host = u == null ? null : android.net.Uri.parse(u).getHost();
+                            boolean coursePage = host != null && host.endsWith(".chaoxing.com")
+                                    && !host.startsWith("passport") && !u.contains("/login");
+                            mode.setVisibility(coursePage ? View.VISIBLE : View.GONE);
+                            if (mode.isSelected()) return;
                             String injectJs =
                                 "(function(){" +
                                 "try{" +
@@ -284,6 +301,12 @@ public class SchoolBrowserPlugin extends Plugin {
                                 "var path=(location.pathname||'').toLowerCase();" +
                                 "var isAuthOrPay=/^(cas|vpn|jwgl|cwpay|i|passport2)[.-]|cas\\.haust\\.edu\\.cn|vpn\\.haust\\.edu\\.cn|cwpay\\.haust\\.edu\\.cn|passport2\\.chaoxing\\.com|authserver/.test(host)||/login|cas\\/|oauth|authorize/.test(path);" +
                                 "if(isAuthOrPay)return;" +
+                                "if(host.endsWith('.chaoxing.com')){" +
+                                "var vp=document.querySelector('meta[name=viewport]')||document.createElement('meta');" +
+                                "vp.name='viewport';if(!vp.parentNode)document.head.appendChild(vp);" +
+                                "var width=Math.max(document.documentElement.scrollWidth,document.body.scrollWidth,window.innerWidth);" +
+                                "vp.content='width='+width+',maximum-scale=5,user-scalable=yes';" +
+                                "document.documentElement.style.overflowX='auto';document.body.style.overflowX='auto';return;}" +
                                 "var m=document.querySelector('meta[name=viewport]');" +
                                 "if(!m){m=document.createElement('meta');m.name='viewport';document.head&&document.head.appendChild(m);}" +
                                 "if(m)m.setAttribute('content','width=device-width,initial-scale=1.0,maximum-scale=5.0,user-scalable=yes');" +

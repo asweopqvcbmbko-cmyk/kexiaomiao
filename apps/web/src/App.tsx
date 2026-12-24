@@ -27,7 +27,8 @@ import { DormBinding } from './components/DormBinding'
 import { DormElecBinding } from './components/DormElecBinding'
 import { ImmersiveUpdateView } from './components/ImmersiveUpdateView'
 import { Onboarding, type OnboardingRevealAction } from './components/Onboarding'
-import { HekehuiHub } from './components/HekehuiHub'
+const HekehuiHub = lazy(() => import('./components/HekehuiHub').then(m => ({ default: m.HekehuiHub })))
+const AIPage = lazy(() => import('./pages/AIPage').then(m => ({ default: m.AIPage })))
 const MentorsPage = lazy(() => import('./pages/MentorsPage').then((m) => ({ default: m.MentorsPage })))
 const FoodPickerPage = lazy(() => import('./pages/FoodPickerPage').then((m) => ({ default: m.FoodPickerPage })))
 const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })))
@@ -37,6 +38,7 @@ import { readDauEnabled, setDauAppVersion, startDailyActiveReporter, subscribeDa
 import { clearDiagnosticLogs } from './lib/diagnostics'
 import { clearCachedFitness, readCachedFitness } from './lib/grades'
 import type { FitnessResult, GradesResult } from './types'
+import { clearGradeDraft } from './lib/grade-draft'
 import { clearExamResourcePrefs } from './lib/exam-resource-match'
 import {
   applyScheduleEdits,
@@ -87,9 +89,9 @@ import {
   type NativePushRoute,
   type NativePushScheduleItem
 } from './android/lib/native-push'
-import { Schedule } from './pages/Schedule'
+const Schedule = lazy(() => import('./pages/Schedule').then(m => ({ default: m.Schedule })))
 import { Profile, type ProfileSubPage } from './pages/Profile'
-import { ClassroomsPage } from './pages/Classrooms'
+const ClassroomsPage = lazy(() => import('./pages/Classrooms').then(m => ({ default: m.ClassroomsPage })))
 import { CardPage, ExamPage, NoticesPage } from './pages/Subs'
 import { ChargersPage } from './pages/ChargersPage'
 import {
@@ -160,7 +162,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'grades' | 'fitness'
+type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'grades' | 'fitness' | 'ai'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -1118,7 +1120,7 @@ export default function App() {
     }
 
     await Promise.allSettled(tasks)
-    if (didAny) setLastSync(clock())
+    if (didAny && session === schoolSession.current) setLastSync(clock())
   }, [toast, updateFingerprint])
 
   /**
@@ -1234,7 +1236,7 @@ export default function App() {
       return true
     }
     return false
-  })
+  }, true)
 
   /* 切换 tab / 进出子页时回到顶部 */
   useEffect(() => {
@@ -1448,16 +1450,47 @@ export default function App() {
   }, [toast])
 
   /* ---------------- 真实模式冷启动初始化与会话监听 ---------------- */
+  const lastAccountName = useRef(status?.studentName || '')
+  const resetSchool = useCallback(() => {
+    schoolSession.current += 1
+    pendingRefreshOptsRef.current = null
+    airconRequest.current += 1
+    dormRequest.current += 1
+    setSub(null)
+    setTable(null)
+    setExams([])
+    setGradesData(null)
+    setGradesRefreshing(false)
+    setFitnessData(null)
+    setFitnessSyncing(false)
+    setScheduleEdits(clearScheduleEdits())
+    setCard(null)
+    setAirconResult(null)
+    setDormResult(null)
+    setCourseError('')
+    setLastSync('')
+    setMapFocusRoom(null)
+    setModal(m => m?.kind === 'schoolLogin' ? m : null)
+    setSwrCards(prev => ({ ...prev, aircon: false, dorm: false }))
+    Object.assign(syncTimesRef.current, { academic: 0, card: 0, aircon: 0, dorm: 0 })
+    clearCachedFitness()
+    clearHomeSnapshot()
+    clearExamResourcePrefs()
+    clearGradeDraft()
+    try { localStorage.removeItem('haust:fitness:lastUrl') } catch { /* disabled */ }
+  }, [])
   const didInitReal = useRef(false)
   const suppressInitRefreshRef = useRef(false)
   useEffect(() => {
     if (onboardingOpen || demoMode) return
     if (didInitReal.current) return
-    didInitReal.current = true
+    const session = schoolSession.current
     let alive = true
     ;(async () => {
       const cached = await Promise.race([data.cached(), new Promise<null>((r) => setTimeout(() => r(null), 1200))])
       if (!alive || demoModeRef.current) return
+      if (session !== schoolSession.current) return
+      didInitReal.current = true
       applyCached(cached)
       const now = Date.now()
       // 有本地快照时仅按分层 TTL 静默重验证；空调/宿舍电费仅在已绑定或未拉取过房间配置时检查
@@ -1477,46 +1510,28 @@ export default function App() {
       }
       await refreshAll({ force: true })
     })()
-    const offSession = events.onSession((st) => {
+    return () => { alive = false }
+  }, [onboardingOpen, demoMode, applyCached, refreshAll, refreshAircon, refreshDorm, boot.snapshot])
+
+  // StrictMode 会先卸载再重新挂载，订阅不能共用一次性初始化的标记。
+  useEffect(() => {
+    if (onboardingOpen || demoMode) return
+    window.addEventListener('haust-school-reset', resetSchool)
+    const offSession = events.onSession(st => {
       if (demoModeRef.current) return
-      if (!st.loggedIn && loginRunning.current) {
-        schoolSession.current += 1
-        dormRequest.current += 1
-        setTable(null)
-        setExams([])
-        setGradesData(null)
-        setFitnessData(null)
-        clearCachedFitness()
-        setCard(null)
-        setDormResult(null)
-        syncTimesRef.current.dorm = 0
-        setCourseError('')
-        clearHomeSnapshot()
-      }
-      setStatus((prev) => {
-        if (prev?.studentName && st.studentName && prev.studentName !== st.studentName) {
-          dormRequest.current += 1
-          setTable(null)
-          setExams([])
-          setGradesData(null)
-          setFitnessData(null)
-          clearCachedFitness()
-          setCard(null)
-          setDormResult(null)
-          syncTimesRef.current.dorm = 0
-          setCourseError('')
-        }
-        return st
-      })
-      if (st.loggedIn && !loginRunning.current && !refreshingRef.current) {
-        void refreshAll({ force: true })
+      const changed = !!(st.studentName && lastAccountName.current && st.studentName !== lastAccountName.current)
+      if (changed) resetSchool()
+      if (st.studentName) lastAccountName.current = st.studentName
+      setStatus(st)
+      if (st.loggedIn && !loginRunning.current && (!refreshingRef.current || changed)) {
+        void refreshAll({ force: true, knownStatus: st })
       }
     })
     return () => {
-      alive = false
+      window.removeEventListener('haust-school-reset', resetSchool)
       offSession()
     }
-  }, [onboardingOpen, demoMode, applyCached, refreshAll, refreshAircon, boot.snapshot])
+  }, [onboardingOpen, demoMode, refreshAll, resetSchool])
 
   /* 切回前台 & 断网恢复联网：按分层 SWR 静默重验证（不遮挡旧数据，1.5s 防抖避免瞬时双刷） */
   const resumeTimerRef = useRef<number | null>(null)
@@ -2003,6 +2018,7 @@ export default function App() {
     const prevName = wasDemo ? '' : (status?.studentName || '')
     toast('正在验证登录，完成后会自动同步')
     try {
+      if (!wasDemo && !isNativePlatform()) resetSchool()
       const st = await data.login(options)
       if (st?.loggedIn) {
         if (wasDemo) {
@@ -2859,21 +2875,36 @@ export default function App() {
     </button>
   ))
 
+  function openGrades() {
+    setSub('grades')
+    if (gradesData || !status?.loggedIn || gradesRefreshing) return
+    const session = schoolSession.current
+    setGradesRefreshing(true)
+    void data.grades().then(res => {
+      if (res && session === schoolSession.current) setGradesData(res)
+    }).finally(() => { if (session === schoolSession.current) setGradesRefreshing(false) })
+  }
+
   const body = (() => {
+    if (sub === 'ai') return <AIPage onBack={() => setSub(null)} studentName={status?.studentName} />
     if (sub === 'grades')
       return (
         <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载成绩与绩点…</div>}>
           <GradesPage
+            demo={demoMode}
+            key={effectiveTable?.term || 'unbound'}
             data={gradesData}
             table={effectiveTable}
             loggedIn={!!status?.loggedIn}
             refreshing={gradesRefreshing}
             onRefresh={() => {
               if (gradesRefreshing) return
+              const session = schoolSession.current
               setGradesRefreshing(true)
               void data
                 .grades()
                 .then((res) => {
+                  if (session !== schoolSession.current) return
                   if (res) {
                     setGradesData(res)
                     toast(`已同步 ${res.grades.length} 门课程成绩`)
@@ -2881,7 +2912,7 @@ export default function App() {
                     toast('暂未读取到教务成绩，请确认已登录教务账号')
                   }
                 })
-                .finally(() => setGradesRefreshing(false))
+                .finally(() => { if (session === schoolSession.current) setGradesRefreshing(false) })
             }}
             onLogin={onLoginTap}
             onBack={() => setSub(null)}
@@ -2896,10 +2927,12 @@ export default function App() {
             syncing={fitnessSyncing}
             onSync={() => {
               if (fitnessSyncing) return
+              const session = schoolSession.current
               setFitnessSyncing(true)
               void data
                 .syncFitness()
                 .then((res) => {
+                  if (session !== schoolSession.current) return
                   if (res.data) setFitnessData(res.data)
                   if (res.ok && res.data?.records.length) {
                     toast(`已同步 ${res.data.records.length} 条体测记录`)
@@ -2907,11 +2940,13 @@ export default function App() {
                     toast('请先点击「打开官方体测网」登录，再回来点同步成绩')
                   }
                 })
-                .finally(() => setFitnessSyncing(false))
+                .finally(() => { if (session === schoolSession.current) setFitnessSyncing(false) })
             }}
             onOpenPortal={(url, title) => {
+              const session = schoolSession.current
               if (isNativePlatform()) {
                 void data.openFitnessPortal(url, title).then((res) => {
+                  if (session !== schoolSession.current) return
                   if (res.data) setFitnessData(res.data)
                   if (res.ok && res.data?.records.length) {
                     toast(`已自动同步 ${res.data.records.length} 条体测记录`)
@@ -2978,6 +3013,8 @@ export default function App() {
             extra={<ContributorHeaderPill contributorId="hekehui" onToast={toast} />}
           />
           <HekehuiHub
+            onOpenAI={() => setSub('ai')}
+            onOpenGrades={openGrades}
             onToast={toast}
             exams={exams}
             chaoxingExams={chaoxingDash?.exams || []}
@@ -3053,7 +3090,11 @@ export default function App() {
     if (sub === 'card')
       return <CardPage view={cdView} refreshing={refreshing} onRefresh={manualRefresh} onBack={() => setSub(null)} />
     if (sub === 'exam')
-      return <ExamPage exams={examList} refreshing={refreshing} onRefresh={manualRefresh} onBack={() => setSub(null)} />
+      return <ExamPage onLocate={room => {
+        setMapFocusRoom(room)
+        setSub(null)
+        setTab('home')
+      }} exams={examList} refreshing={refreshing} onRefresh={manualRefresh} onBack={() => setSub(null)} />
     if (sub === 'schedule')
       return (
         <Schedule
@@ -3192,18 +3233,7 @@ export default function App() {
           onOpenFood={() => setSub('food')}
           gradesData={gradesData}
           fitnessData={fitnessData}
-          onOpenGrades={() => {
-            setSub('grades')
-            if (!gradesData && status?.loggedIn && !gradesRefreshing) {
-              setGradesRefreshing(true)
-              void data
-                .grades()
-                .then((res) => {
-                  if (res) setGradesData(res)
-                })
-                .finally(() => setGradesRefreshing(false))
-            }
-          }}
+          onOpenGrades={openGrades}
           onOpenFitness={() => setSub('fitness')}
           onOpenChargers={() => {
             setSub(null)
@@ -3316,21 +3346,13 @@ export default function App() {
           })
         }}
         onClearCache={async () => {
+          resetSchool()
           await data.clearCache()
           clearChaoxingState()
           clearDiagnosticLogs()
-          clearHomeSnapshot()
-          clearExamResourcePrefs()
           if (!demoMode) {
-            setTable(null)
-            setExams([])
-            setGradesData(null)
-            setFitnessData(null)
-            clearCachedFitness()
             setNotices([])
             setChargers(null)
-            setCard(null)
-            setCourseError('')
           }
           toast('已清除本地业务缓存')
         }}
@@ -3339,25 +3361,13 @@ export default function App() {
             toast('清除登录凭据失败，请重试')
             return
           }
-          schoolSession.current += 1
-          dormRequest.current += 1
+          resetSchool()
           await data.clearCache()
           await cancelAllNativePush(true)
           setPushScheduledCount(0)
           setPushNextItem(null)
           clearChaoxingState()
           clearDiagnosticLogs()
-          clearHomeSnapshot()
-          clearExamResourcePrefs()
-          setTable(null)
-          setExams([])
-          setGradesData(null)
-          setFitnessData(null)
-          clearCachedFitness()
-          setCard(null)
-          setDormResult(null)
-          syncTimesRef.current.dorm = 0
-          setCourseError('')
           setStatus(null)
           toast('已清除登录凭据与账号缓存')
         }}
@@ -3486,7 +3496,7 @@ export default function App() {
               className={`page${sub ? ' page-push-enter' : tabSlideDir === 'left' ? ' page-slide-left' : tabSlideDir === 'right' ? ' page-slide-right' : ''}`}
               key={sub || tab}
             >
-              {body}
+              <Suspense fallback={<div className="empty">正在加载…</div>}>{body}</Suspense>
             </div>
           </PullToRefresh>
         </main>

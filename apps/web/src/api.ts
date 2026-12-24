@@ -82,6 +82,7 @@ function chargeMethod<K extends keyof Haust>(key: K) {
 }
 
 export const data = {
+  ai: () => haust()?.ai,
   nativeAuth: (request: AuthRequest, options: AuthOptions): Promise<AuthResult> => {
     const authenticate = haust()?.nativeAuth
     if (!authenticate) return Promise.resolve({ ok: false, reason: 'unsupported', message: '当前客户端不支持此登录方式' })

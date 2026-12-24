@@ -1,6 +1,7 @@
 declare global {
   interface Window {
     haust?: {
+      ai?: import('./lib/ai').AIService
       nativeAuth?: (request: import('./types').AuthRequest, options: import('./types').AuthOptions) => Promise<import('./types').AuthResult>
       saveImageToGallery?: (dataUrl: string, filename?: string) => Promise<import('./types').GalleryResult>
       chaoxingLogin?: () => Promise<{ loggedIn: boolean }>

@@ -98,7 +98,7 @@ function ensureSession(interactive = true) {
       sessionState = st
       sessionPromise = null
       if (st.loggedIn) store.write('session', st)
-      log('session ' + JSON.stringify(st))
+      log('session loggedIn=' + !!st.loggedIn)
       broadcast()
       return st
     })
@@ -146,6 +146,7 @@ function getAirconSession() {
 }
 
 function registerIpc() {
+  require('./lib/ai')(() => mainWin, WEB_DIST)
   ipcMain.handle('haust:airconRequest', async (_event, input) => {
     if (typeof input !== 'string' || input.length > 800) throw new Error('Invalid electricity query')
     const url = new URL(input)
@@ -173,6 +174,10 @@ function registerIpc() {
   })
 
   ipcMain.handle('haust:login', async () => {
+    await withEngine(() => {
+      for (const key of ['courses', 'grades', 'exams', 'card', 'session']) fs.rmSync(store.file(key), { force: true })
+      classrooms.resetClassroomCache()
+    })
     sessionState = { loggedIn: false, url: '', checkedAt: '', studentName: '' }
     return await ensureSession(true)
   })

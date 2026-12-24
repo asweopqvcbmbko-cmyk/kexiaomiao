@@ -1,3 +1,4 @@
+import { useAndroidBack } from '../hooks'
 ﻿import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { haptic } from '../haptics'
@@ -125,6 +126,11 @@ export function FastCodeModal({
   onOpenExternal?: (url: string) => void | Promise<boolean>
   onToast?: (msg: string) => void
 }) {
+  useAndroidBack(() => {
+    if (!open) return false
+    onClose()
+    return true
+  })
   useEffect(() => {
     if (!open) return
     trackAppEvent('open_fastcode')

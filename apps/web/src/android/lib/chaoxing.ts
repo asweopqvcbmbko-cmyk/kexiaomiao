@@ -916,8 +916,8 @@ export async function fetchChaoxingProgress(engine: Engine, ignoredCourses: stri
   for (const [index, course] of selected.entries()) {
     if (index > 0) await sleep(delayMs)
     const params = progressParams(course)
-    const url = courseUrl(STATS_ORIGIN, '/study-data/index', params)
-    await loadCoursePage(engine, course.enc ? url + '&' + new URLSearchParams({ stuenc: course.enc }) : url)
+    const url = courseUrl(STATS_ORIGIN, '/study-data/index', course.enc ? { ...params, stuenc: course.enc } : params)
+    await loadCoursePage(engine, url)
     const result = await engine.run(READ_PROGRESS_JS)
     const page = typeof result === 'string' ? JSON.parse(result) : null
     if (page?.login) throw new ChaoxingAuthError()
@@ -1149,10 +1149,9 @@ export async function fetchChaoxingProgressFast(
   const cookie = selected.length ? await http.getCookies?.(STATS_ORIGIN + '/') : undefined
   const progress = await runConcurrentBatches(selected, async (course, checkActive) => {
     const params = progressParams(course)
-    const url = courseUrl(STATS_ORIGIN, '/study-data/index', params)
+    const url = courseUrl(STATS_ORIGIN, '/study-data/index', course.enc ? { ...params, stuenc: course.enc } : params)
     const fetchFreshPenc = async () => {
-      const indexUrl = course.enc ? url + '&' + new URLSearchParams({ stuenc: course.enc }) : url
-      const page = readProgressPage(await getChaoxingText(http, indexUrl, cookie))
+      const page = readProgressPage(await getChaoxingText(http, url, cookie))
       if (page.counts) return { counts: page.counts, pEnc: '' }
       if (page.pEnc) setCachedPenc(course.courseId, course.clazzId, page.pEnc)
       return { counts: undefined, pEnc: page.pEnc || '' }
