@@ -12,6 +12,8 @@ import {
   formatBytes,
   formatResourceAttribution,
   getConfiguredUgcWorkerUrl,
+  isSafeExternalHttpsUrl,
+  isTrustedHekehuiFileUrl,
   readCachedHekehuiCatalog,
   readHekehuiFavorites,
   removeLocalUgcResource,
@@ -49,8 +51,10 @@ const SAFE_DOCX_TAGS = new Set([
   'STRONG', 'B', 'EM', 'I', 'U', 'S', 'DEL', 'SUP', 'SUB',
   'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE', 'HR',
   'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD',
-  'SPAN', 'DIV', 'A'
+  'SPAN', 'DIV', 'A', 'IMG'
 ])
+
+const SAFE_DOCX_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i
 
 /** 使用 DOMParser 白名单过滤 mammoth 转出的 DOCX HTML，彻底杜绝脚本/事件/危险协议注入 */
 function sanitizeDocxHtml(raw: string): string {
@@ -84,11 +88,27 @@ function sanitizeDocxHtml(raw: string): string {
             } else {
               el.removeAttribute('href')
             }
+          } else if (tag === 'IMG' && name === 'src') {
+            const src = attr.value.trim()
+            if (!SAFE_DOCX_DATA_IMAGE_RE.test(src)) {
+              el.removeAttribute('src')
+            } else {
+              el.setAttribute('loading', 'lazy')
+              el.setAttribute('style', 'max-width:100%;height:auto')
+            }
+          } else if (tag === 'IMG' && (name === 'alt' || name === 'loading' || name === 'style')) {
+            if (name === 'style' && attr.value !== 'max-width:100%;height:auto') {
+              el.removeAttribute('style')
+            }
           } else if ((tag === 'TD' || tag === 'TH') && (name === 'colspan' || name === 'rowspan')) {
             if (!/^\d{1,2}$/.test(attr.value.trim())) el.removeAttribute(attr.name)
           } else {
             el.removeAttribute(attr.name)
           }
+        }
+        if (tag === 'IMG' && !el.getAttribute('src')) {
+          el.remove()
+          continue
         }
         walk(el)
       } else if (child.nodeType === Node.COMMENT_NODE) {
@@ -120,14 +140,14 @@ function DocumentPreviewModal(props: {
   const [reportOpen, setReportOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
   const pdfDocRef = useRef<any>(null)
-  const pdfTask = useRef<import('pdfjs-dist').PDFDocumentLoadingTask | null>(null)
+  const pdfTask = useRef<import('pdfjs-dist/legacy/build/pdf.mjs').PDFDocumentLoadingTask | null>(null)
 
   const galleryImages = useMemo(() => {
     if (!resource) return []
     if (resource.images && resource.images.length > 0) {
-      return resource.images.filter((img) => /^https:\/\/files\.luoyangcampus\.cn\/uploads\//i.test(img.url))
+      return resource.images.filter((img) => isTrustedHekehuiFileUrl(img.url))
     }
-    if (resource.fileType === 'image' && /^https:\/\/files\.luoyangcampus\.cn\/uploads\//i.test(resource.r2Url)) {
+    if (resource.fileType === 'image' && isTrustedHekehuiFileUrl(resource.r2Url)) {
       return [{ url: resource.r2Url }]
     }
     return []
@@ -184,6 +204,11 @@ function DocumentPreviewModal(props: {
     setPreviewMode('doc')
 
     if (resource.fileType !== 'pdf' && resource.fileType !== 'docx') {
+      pdfDocRef.current?.destroy?.().catch(() => {})
+      pdfDocRef.current = null
+      setDocxHtml('')
+      setPdfPageDataUrl('')
+      setPdfTotalPages(0)
       setLoading(false)
       setErrorMsg(`${resource.fileType.toUpperCase()} 格式暂不支持应用内直接渲染，请点击下方「应用内打开」或「下载原文件」查看`)
       return
@@ -210,11 +235,10 @@ function DocumentPreviewModal(props: {
             setDocxHtml(sanitizeDocxHtml(result.value || '<p>文档内容为空</p>'))
           }
         } else {
-          const pdfjs = await import('pdfjs-dist')
-          const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-          pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default
+          const { loadPdfjs, pdfDocumentParams } = await import('../lib/pdfjs-loader')
+          const pdfjs = await loadPdfjs()
           if (cancelled) return
-          pdfTask.current = pdfjs.getDocument({ data: buffer })
+          pdfTask.current = pdfjs.getDocument(pdfDocumentParams(buffer))
           const doc = await pdfTask.current.promise
           if (cancelled) return
           pdfDocRef.current?.destroy?.().catch(() => {})
@@ -417,6 +441,10 @@ function DocumentPreviewModal(props: {
           className="softbtn"
           onClick={() => {
             haptic('light')
+            if (!isTrustedHekehuiFileUrl(resource.r2Url)) {
+              props.onToast?.('资料来源地址不受信任，已安全拦截')
+              return
+            }
             void data.openInApp(resource.r2Url, resource.title, '河科汇').then((ok) => {
               if (!ok) {
                 void data.openExternal(resource.r2Url)
@@ -433,6 +461,10 @@ function DocumentPreviewModal(props: {
           className="primary"
           onClick={() => {
             haptic('light')
+            if (!isTrustedHekehuiFileUrl(resource.r2Url)) {
+              props.onToast?.('资料来源地址不受信任，已安全拦截')
+              return
+            }
             void data.openExternal(resource.r2Url)
           }}
         >
@@ -1013,7 +1045,7 @@ export function HekehuiHub(props: {
               <p key={idx}>{para}</p>
             ))}
           </div>
-          {openAiItem.sourceUrl ? (
+          {isSafeExternalHttpsUrl(openAiItem.sourceUrl) ? (
             <div className="hk-preview-actions">
               <button
                 type="button"
@@ -1040,7 +1072,7 @@ export function HekehuiHub(props: {
               <p key={idx}>{p}</p>
             ))}
           </div>
-          {openNotice.sourceUrl ? (
+          {isSafeExternalHttpsUrl(openNotice.sourceUrl) ? (
             <div className="hk-preview-actions">
               <button type="button" className="primary" onClick={() => void data.openExternal(openNotice.sourceUrl!)}>
                 <Icon name="external" /> 打开原文链接

@@ -697,22 +697,35 @@ public final class KeychainCredentialStore: DeviceCredentialStore, @unchecked Se
     }
 
     public func save(_ value: DeviceCredential) throws {
+        lock.lock(); defer { lock.unlock() }
         let data = try JSONEncoder().encode(value)
-        try deleteSilently()
-        let attrs: [String: Any] = [
+        let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: account
+        ]
+        let update: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
-        let status = SecItemAdd(attrs as CFDictionary, nil)
+        var status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            let attrs: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: account,
+                kSecValueData as String: data,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            ]
+            status = SecItemAdd(attrs as CFDictionary, nil)
+        }
         guard status == errSecSuccess else {
             throw ChargeAPIError("保存设备凭证失败（\(status)）", status: 500, code: "KEYCHAIN_WRITE")
         }
     }
 
     public func clear() throws {
+        lock.lock(); defer { lock.unlock() }
         try deleteSilently()
     }
 

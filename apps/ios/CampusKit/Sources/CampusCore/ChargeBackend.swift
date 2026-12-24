@@ -177,7 +177,7 @@ public final class ChargeBackend: @unchecked Sendable {
     }
 
     public func deviceState() async -> DeviceState {
-        await ensureLoaded()
+        try? await ensureLoaded()
         await waitPending()
         lock.lock(); defer { lock.unlock() }
         return DeviceState(activated: credential != nil && !revoked,
@@ -187,36 +187,55 @@ public final class ChargeBackend: @unchecked Sendable {
     }
 
     public func currentCredential() async -> DeviceCredential? {
-        await ensureLoaded()
+        try? await ensureLoaded()
         await waitPending()
         lock.lock(); defer { lock.unlock() }
         return credential
     }
 
-    private func ensureLoaded() async {
+    private func ensureLoaded() async throws {
+        let task: Task<Void, Error>
         lock.lock()
-        if loaded { lock.unlock(); return }
-        let existing = loadTask
-        lock.unlock()
-        if let existing { _ = try? await existing.value; return }
-        let task = Task<Void, Error> { [weak self] in
-            guard let self else { return }
-            if let saved = try self.store.load() {
-                self.lock.lock()
-                if saved.revoked { self.revoked = true } else { self.credential = saved }
-                self.loaded = true
-                self.lock.unlock()
-            } else {
-                self.lock.lock(); self.loaded = true; self.lock.unlock()
-            }
+        if loaded {
+            lock.unlock()
+            return
         }
-        lock.lock(); loadTask = task; lock.unlock()
-        _ = try? await task.value
+        if let existing = loadTask {
+            task = existing
+            lock.unlock()
+        } else {
+            let created = Task<Void, Error> { [weak self] in
+                guard let self else { return }
+                do {
+                    let saved = try self.store.load()
+                    self.lock.lock()
+                    if let saved {
+                        if saved.revoked { self.revoked = true } else { self.credential = saved }
+                    }
+                    self.loaded = true
+                    self.loadTask = nil
+                    self.lock.unlock()
+                } catch {
+                    // 读取 Keychain 失败时不缓存失败任务，也绝不置 loaded = true，避免误判未注册覆盖已有凭证
+                    self.lock.lock()
+                    self.loadTask = nil
+                    self.lock.unlock()
+                    throw error
+                }
+            }
+            loadTask = created
+            task = created
+            lock.unlock()
+        }
+        try await task.value
     }
 
     private func waitPending() async {
-        lock.lock(); let p = pendingChange; lock.unlock()
-        if let p { _ = try? await p.value }
+        while true {
+            lock.lock(); let p = pendingChange; lock.unlock()
+            guard let p else { return }
+            _ = try? await p.value
+        }
     }
 
     private func checkState() throws {
@@ -228,20 +247,27 @@ public final class ChargeBackend: @unchecked Sendable {
         }
     }
 
-    /// Serializes device mutations. Concurrent callers wait for the in-flight
-    /// operation instead of failing with 409 (two screens can trigger registration
-    /// on first launch: Root `loadIfNeeded` + Profile `syncActions`).
+    /// 严格串行化所有设备写操作：等待前序变更结束后再执行本次 op，避免并发注销/轮换被静默跳过。
     private func runChange(_ op: @escaping () async throws -> Void) async throws {
-        lock.lock()
-        if let p = pendingChange {
+        let task: Task<Void, Error>
+        while true {
+            lock.lock()
+            if let p = pendingChange {
+                lock.unlock()
+                _ = try? await p.value
+                continue
+            }
+            let created = Task<Void, Error> { try await op() }
+            pendingChange = created
+            task = created
             lock.unlock()
-            try await p.value
-            return
+            break
         }
-        let task = Task<Void, Error> { try await op() }
-        pendingChange = task
-        lock.unlock()
-        defer { lock.lock(); pendingChange = nil; lock.unlock() }
+        defer {
+            lock.lock()
+            if pendingChange == task { pendingChange = nil }
+            lock.unlock()
+        }
         try await task.value
     }
 
@@ -385,7 +411,7 @@ public final class ChargeBackend: @unchecked Sendable {
     /// Runs `body` with device auth; on `DEVICE_TOKEN_REQUIRED` / `DEVICE_INVALID`
     /// clears the token, registers a new device and retries **once**.
     private func authed<T>(_ body: () async throws -> T) async throws -> T {
-        await ensureLoaded()
+        try await ensureLoaded()
         try checkState()
         await waitPending()
         try await ensureRegistered()
@@ -397,6 +423,8 @@ public final class ChargeBackend: @unchecked Sendable {
             let stillCurrent: Bool = { lock.lock(); defer { lock.unlock() }; return credential?.token == sentToken && !revoked }()
             guard retryable, stillCurrent else { throw e }
             try await runChange {
+                let recheck: Bool = { self.lock.lock(); defer { self.lock.unlock() }; return self.credential?.token == sentToken && !self.revoked }()
+                guard recheck else { return }
                 self.lock.lock()
                 self.credential = nil
                 self.lock.unlock()
@@ -417,7 +445,7 @@ public final class ChargeBackend: @unchecked Sendable {
     }
 
     public func rotateDeviceToken() async throws {
-        await ensureLoaded()
+        try await ensureLoaded()
         try await runChange {
             try self.checkState()
             let uid: String = { self.lock.lock(); defer { self.lock.unlock() }; return self.credential?.uid ?? "" }()
@@ -428,7 +456,7 @@ public final class ChargeBackend: @unchecked Sendable {
     }
 
     public func revokeDevice() async throws {
-        await ensureLoaded()
+        try await ensureLoaded()
         try await runChange {
             let result = try await self.request("DELETE", "/devices/current")
             if let obj = result as? [String: Any], let ok = obj["ok"] as? Bool, ok == false {

@@ -122,9 +122,22 @@ async function createMainWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   })
+  mainWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  const allowMainNav = (event, targetUrl) => {
+    try {
+      const parsed = new URL(targetUrl)
+      if (parsed.protocol === 'file:' && path.resolve(parsed.pathname.replace(/^\/([A-Za-z]:)/, '$1')) === path.resolve(WEB_DIST)) {
+        return
+      }
+    } catch (_) {}
+    event.preventDefault()
+  }
+  mainWin.webContents.on('will-navigate', allowMainNav)
+  mainWin.webContents.on('will-redirect', allowMainNav)
   await mainWin.loadFile(WEB_DIST)
   boot('createMainWindow 页面已加载')
   return mainWin
@@ -373,14 +386,27 @@ function registerIpc() {
   })
 
   ipcMain.handle('haust:clearCred', async () => {
-    classrooms.resetClassroomCache()
-    store.clear()
-    try {
-      const ses = electronSession.fromPartition('persist:haust')
-      await ses.clearStorageData()
-      await ses.clearCache()
-    } catch (_) {}
-    return credentials.clear()
+    return await withEngine(async () => {
+      classrooms.resetClassroomCache()
+      store.clear()
+      try {
+        if (engine.win) await engine.win.loadURL('about:blank')
+      } catch (_) {}
+      try {
+        const ses = electronSession.fromPartition('persist:haust')
+        await ses.clearStorageData()
+        await ses.clearCache()
+      } catch (_) {}
+      try {
+        if (airconSession) {
+          const s = await airconSession
+          if (s && typeof s.reset === 'function') await s.reset()
+        }
+      } catch (_) {}
+      sessionState = { loggedIn: false, verified: true, checkedAt: new Date().toISOString() }
+      broadcast()
+      return credentials.clear()
+    })
   })
 
   ipcMain.handle('haust:clearCache', async () => {
@@ -390,11 +416,16 @@ function registerIpc() {
   })
 
   ipcMain.handle('haust:openExternal', async (_e, url) => {
-    if (url && /^https?:\/\//.test(url)) {
-      shell.openExternal(url)
+    if (typeof url !== 'string') return false
+    try {
+      const parsed = new URL(url.trim())
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false
+      if (parsed.username || parsed.password) return false
+      await shell.openExternal(parsed.toString())
       return true
+    } catch (_) {
+      return false
     }
-    return false
   })
 
   ipcMain.handle('haust:cached', async () => {

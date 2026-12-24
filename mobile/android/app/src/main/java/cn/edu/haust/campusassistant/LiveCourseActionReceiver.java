@@ -33,17 +33,10 @@ public class LiveCourseActionReceiver extends BroadcastReceiver {
                             intent.getLongExtra(LiveCourseController.EXTRA_BEDTIME_TRIGGER, 0L))
             );
         } else if (DailyNoticeDigestController.ACTION_DAILY_NOTICE_DIGEST.equals(action)) {
-            final PendingResult pending = goAsync();
             final Context appCtx = context.getApplicationContext();
-            new Thread(() -> {
-                try {
-                    NativePushReceiver.withShortWakeLock(appCtx, "notice_digest", 15_000L, () ->
-                            DailyNoticeDigestController.runDigestSync(appCtx, false)
-                    );
-                } finally {
-                    pending.finish();
-                }
-            }).start();
+            // 立即锁定次日午报闹钟并交由 WorkManager 在联网后异步执行，彻底避免广播 10s+ ANR 与断链
+            DailyNoticeDigestController.scheduleNext(appCtx);
+            DailyNoticeDigestWorker.enqueueOneShot(appCtx);
         }
     }
 }

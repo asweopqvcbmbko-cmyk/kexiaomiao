@@ -1,9 +1,9 @@
 {
   "appId": "cn.edu.haust.campusassistant",
-  "appName": "河科大校园助手",
+  "appName": "科小喵",
   "webDir": "../apps/web/dist",
   "android": {
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "webContentsDebuggingEnabled": false,
     "loggingBehavior": "none"
   },

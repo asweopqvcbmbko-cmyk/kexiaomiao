@@ -53,6 +53,8 @@ const DAU_LAST_DAY_KEY = 'haust:dau_last_day_v2'
 const DAU_ENABLED_KEY = 'haust:dau_enabled_v1'
 const DAU_EVENTS_DAY_KEY = 'haust:dau_events_day_v1'
 const DAU_CACHE_TOKEN_KEY = 'haust:dau_umami_cache_v1'
+const CHARGE_VISITOR_ID_KEY = 'haust.charge.visitor.v1'
+const CHARGE_TRACK_QUEUE_KEY = 'haust.charge.track.queue.v1'
 const RETRY_COOLDOWN_MS = 60 * 1000
 const REQUEST_TIMEOUT_MS = 8000
 
@@ -66,6 +68,7 @@ let inFlightPing: Promise<boolean> | null = null
 let lastPingAttemptAt = 0
 let trackedEventsDay = ''
 const trackedEventsInSession = new Set<AppEventName>()
+const eventFailCooldown = new Map<AppEventName, number>()
 const enabledListeners = new Set<(enabled: boolean) => void>()
 
 export function setDauAppVersion(version: string): void {
@@ -169,11 +172,15 @@ export function writeDauEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(DAU_ENABLED_KEY, enabled ? '1' : '0')
     if (!enabled) {
+      localStorage.removeItem(DAU_LAST_DAY_KEY)
       localStorage.removeItem(DAU_CACHE_TOKEN_KEY)
       localStorage.removeItem(DAU_EVENTS_DAY_KEY)
+      localStorage.removeItem(CHARGE_VISITOR_ID_KEY)
+      localStorage.removeItem(CHARGE_TRACK_QUEUE_KEY)
       umamiCacheToken = ''
       umamiCacheDay = ''
       trackedEventsInSession.clear()
+      eventFailCooldown.clear()
     }
   } catch {
     // ignore
@@ -232,6 +239,7 @@ async function sendUmami(payload: {
         readTimeout: REQUEST_TIMEOUT_MS
       })
       if (res.status >= 200 && res.status < 300) {
+        if (!readDauEnabled()) return false
         const d = typeof res.data === 'string' ? (() => { try { return JSON.parse(res.data) } catch { return null } })() : res.data
         if (d && typeof d.cache === 'string' && d.cache) writeDailyCacheToken(day, d.cache)
         return true
@@ -251,6 +259,7 @@ async function sendUmami(payload: {
         signal: ctrl.signal
       })
       if (res.ok) {
+        if (!readDauEnabled()) return false
         const d = await res.json().catch(() => null)
         if (d && typeof d.cache === 'string' && d.cache) writeDailyCacheToken(day, d.cache)
         return true
@@ -278,14 +287,21 @@ export function trackAppEvent(name: AppEventName): void {
     }
   }
   if (trackedEventsInSession.has(name)) return
+  const failedAt = eventFailCooldown.get(name) || 0
+  if (failedAt && Date.now() - failedAt < RETRY_COOLDOWN_MS) return
   trackedEventsInSession.add(name)
   void sendUmami({
     url: meta.url,
     title: meta.title,
     name: meta.customEvent
   }).then((ok) => {
-    if (ok) persistDailyTrackedEvent(day, name)
-    else trackedEventsInSession.delete(name)
+    if (ok && readDauEnabled()) {
+      eventFailCooldown.delete(name)
+      persistDailyTrackedEvent(day, name)
+    } else {
+      trackedEventsInSession.delete(name)
+      if (!ok) eventFailCooldown.set(name, Date.now())
+    }
   })
 }
 
@@ -313,7 +329,7 @@ export async function reportDailyActive(appVersion: string): Promise<boolean> {
         title: '应用启动',
         name: '应用启动'
       })
-      if (ok) {
+      if (ok && readDauEnabled()) {
         try {
           localStorage.setItem(DAU_LAST_DAY_KEY, day)
         } catch {

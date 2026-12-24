@@ -572,7 +572,12 @@ public struct ResourcesView: View {
                             if let summary = a.summary, !summary.isEmpty {
                                 Text(summary).font(.campus(12.5)).foregroundStyle(theme.grey).lineLimit(3)
                             }
-                            if let src = a.sourceUrl, let url = URL(string: src) {
+                            if let src = a.sourceUrl,
+                               let url = URL(string: src),
+                               url.scheme?.lowercased() == "https",
+                               url.host != nil,
+                               url.user == nil,
+                               url.password == nil {
                                 Link(destination: url) {
                                     HStack(spacing: 3) {
                                         Text("查看原文").font(.campus(12.5, .semibold)).foregroundStyle(theme.iris)
@@ -620,7 +625,11 @@ private struct CatalogArticleView: View {
                             ?? AttributedString(body)
                         Text(text).font(.campus(14)).foregroundStyle(theme.ink).lineSpacing(4)
                     }
-                    if let url = article.sourceUrl.flatMap(URL.init(string:)), url.scheme == "https" {
+                    if let url = article.sourceUrl.flatMap(URL.init(string:)),
+                       url.scheme?.lowercased() == "https",
+                       url.host != nil,
+                       url.user == nil,
+                       url.password == nil {
                         Link("查看来源", destination: url)
                             .font(.campus(13, .semibold)).foregroundStyle(theme.iris)
                     }

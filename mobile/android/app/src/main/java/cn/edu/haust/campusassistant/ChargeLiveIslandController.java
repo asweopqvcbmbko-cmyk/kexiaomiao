@@ -41,6 +41,7 @@ public final class ChargeLiveIslandController {
     public static final String ACTION_REFRESH_LIVE = "cn.edu.haust.campusassistant.CHARGE_LIVE_REFRESH";
 
     private static final String KEY_LIVE_TARGET = "live_target_json";
+    private static final String KEY_LIVE_GENERATION = "live_target_gen";
     private static final int CAP_MINUTES = 720;
     static final long MAX_WATCH_DURATION_MS = 24L * 60L * 60L * 1000L;
     static final long BACKEND_SYNC_INTERVAL_MS = 5L * 60L * 1000L;
@@ -188,17 +189,28 @@ public final class ChargeLiveIslandController {
         return t;
     }
 
-    public static void saveTarget(Context ctx, LiveTarget target) {
+    public static synchronized void saveTarget(Context ctx, LiveTarget target) {
         SharedPreferences p = ChargeNotifyWorker.prefs(ctx);
+        long nextGen = p.getLong(KEY_LIVE_GENERATION, 0L) + 1L;
         if (target == null || !target.isValid()) {
-            p.edit().remove(KEY_LIVE_TARGET).apply();
+            p.edit().remove(KEY_LIVE_TARGET).putLong(KEY_LIVE_GENERATION, nextGen).apply();
         } else {
-            p.edit().putString(KEY_LIVE_TARGET, target.toJson().toString()).apply();
+            p.edit().putString(KEY_LIVE_TARGET, target.toJson().toString()).putLong(KEY_LIVE_GENERATION, nextGen).apply();
         }
     }
 
-    public static void clearTarget(Context ctx) {
-        ChargeNotifyWorker.prefs(ctx).edit().remove(KEY_LIVE_TARGET).apply();
+    private static synchronized boolean saveTargetIfGenerationMatches(Context ctx, long expectedGen, LiveTarget updated) {
+        SharedPreferences p = ChargeNotifyWorker.prefs(ctx);
+        if (p.getLong(KEY_LIVE_GENERATION, 0L) != expectedGen) return false;
+        if (!p.contains(KEY_LIVE_TARGET)) return false;
+        p.edit().putString(KEY_LIVE_TARGET, updated.toJson().toString()).apply();
+        return true;
+    }
+
+    public static synchronized void clearTarget(Context ctx) {
+        SharedPreferences p = ChargeNotifyWorker.prefs(ctx);
+        long nextGen = p.getLong(KEY_LIVE_GENERATION, 0L) + 1L;
+        p.edit().remove(KEY_LIVE_TARGET).putLong(KEY_LIVE_GENERATION, nextGen).apply();
     }
 
     public static boolean startOrUpdate(Context ctx, LiveTarget target) {
@@ -219,15 +231,9 @@ public final class ChargeLiveIslandController {
     public static void stop(Context ctx) {
         if (ctx == null) return;
         clearTarget(ctx);
-        Intent svc = new Intent(ctx, ChargeLiveIslandService.class)
-                .setAction(ChargeLiveIslandService.ACTION_STOP);
         try {
-            ctx.startService(svc);
-        } catch (Exception ignored) {
-            try {
-                ctx.stopService(new Intent(ctx, ChargeLiveIslandService.class));
-            } catch (Exception ignored2) {}
-        }
+            ctx.stopService(new Intent(ctx, ChargeLiveIslandService.class));
+        } catch (Exception ignored) {}
         try {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm != null) nm.cancel(LIVE_NOTIFICATION_ID);
@@ -239,6 +245,7 @@ public final class ChargeLiveIslandController {
      * 返回 true 表示继续保留灵动岛；返回 false 表示插口已由充电变为可用（已发提醒，应自动停止实况）。
      */
     public static boolean syncTargetFromBackend(Context ctx) {
+        final long genBefore = ChargeNotifyWorker.prefs(ctx).getLong(KEY_LIVE_GENERATION, 0L);
         LiveTarget current = loadTarget(ctx);
         if (current == null || current.stationName.isEmpty()) return current != null;
         String token = DeviceAuthPlugin.loadTokenForWorker(ctx);
@@ -306,8 +313,7 @@ public final class ChargeLiveIslandController {
                             nextPower,
                             now
                     );
-                    saveTarget(ctx, updated);
-                    return true;
+                    return saveTargetIfGenerationMatches(ctx, genBefore, updated);
                 }
             }
         } catch (Exception e) {
@@ -382,6 +388,7 @@ public final class ChargeLiveIslandController {
                 .setContentTitle(title)
                 .setContentText(subtitle)
                 .setContentIntent(contentIntent)
+                .setDeleteIntent(stopPi)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)

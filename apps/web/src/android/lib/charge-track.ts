@@ -362,4 +362,10 @@ export function clearChargeTrackerQueue(): void {
   try {
     activeTracker?.clear()
   } catch (_) {}
+  // 即使 activeTracker 已在之前置空，也必须直接清掉持久化队列，确保关闭隐私开关后零残留
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(TRACK_QUEUE_KEY)
+    }
+  } catch (_) {}
 }

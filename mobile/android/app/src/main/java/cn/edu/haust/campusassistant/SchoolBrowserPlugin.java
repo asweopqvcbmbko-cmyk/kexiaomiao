@@ -198,6 +198,19 @@ public class SchoolBrowserPlugin extends Plugin {
 
     /* ---------------- 可见登录窗 ---------------- */
 
+    private static boolean isValidHttpUrl(String url) {
+        if (url == null || url.trim().isEmpty()) return false;
+        try {
+            Uri parsed = Uri.parse(url.trim());
+            String scheme = parsed.getScheme();
+            String host = parsed.getHost();
+            return ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                    && host != null && !host.trim().isEmpty();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     @PluginMethod
     public void open(PluginCall call) {
         String url = call.getString("url");
@@ -205,8 +218,8 @@ public class SchoolBrowserPlugin extends Plugin {
         String downloadSubDir = call.getString("downloadSubDir", "");
         boolean silent = call.getBoolean("silent", false);
         boolean desktopUa = call.getBoolean("desktopUa", false);
-        if (url == null || url.isEmpty()) {
-            call.reject("url required");
+        if (!isValidHttpUrl(url)) {
+            call.reject("invalid http/https url");
             return;
         }
         getActivity().runOnUiThread(() -> {
@@ -940,6 +953,7 @@ public class SchoolBrowserPlugin extends Plugin {
                 OutputStream out;
                 Uri resultUri;
                 String displayPath;
+                File legacyOutFile = null;
                 boolean scoped = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
                 if (scoped) {
                     ContentValues values = new ContentValues();
@@ -958,8 +972,10 @@ public class SchoolBrowserPlugin extends Plugin {
                     File dir = safeCourseDir.isEmpty() ? new File(baseDir, "科小喵") : new File(new File(baseDir, "科小喵"), safeCourseDir);
                     if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
                     File outFile = new File(dir, finalName);
-                    out = new FileOutputStream(outFile);
+                    // 先校验 FileProvider URI 再打开文件输出流，防止异常时泄漏句柄与 0 字节文件
                     resultUri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", outFile);
+                    out = new FileOutputStream(outFile);
+                    legacyOutFile = outFile;
                     displayPath = outFile.getAbsolutePath();
                 }
 
@@ -987,6 +1003,12 @@ public class SchoolBrowserPlugin extends Plugin {
                         }
                     }
                     output.flush();
+                } catch (Exception writeErr) {
+                    if (legacyOutFile != null && legacyOutFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        legacyOutFile.delete();
+                    }
+                    throw writeErr;
                 }
 
                 if (scoped && insertedUri != null) {
@@ -1166,6 +1188,7 @@ public class SchoolBrowserPlugin extends Plugin {
                 OutputStream out;
                 String displayPath;
                 Uri resultUri;
+                File legacyOutFile = null;
                 boolean scoped = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
                 if (scoped) {
                     ContentValues values = new ContentValues();
@@ -1184,8 +1207,9 @@ public class SchoolBrowserPlugin extends Plugin {
                     File dir = safeCourseDir.isEmpty() ? new File(baseDir, "科小喵") : new File(new File(baseDir, "科小喵"), safeCourseDir);
                     if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
                     File outFile = new File(dir, finalName);
-                    out = new FileOutputStream(outFile);
                     resultUri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", outFile);
+                    out = new FileOutputStream(outFile);
+                    legacyOutFile = outFile;
                     displayPath = outFile.getAbsolutePath();
                 }
 
@@ -1204,6 +1228,12 @@ public class SchoolBrowserPlugin extends Plugin {
                         }
                     }
                     output.flush();
+                } catch (Exception writeErr) {
+                    if (legacyOutFile != null && legacyOutFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        legacyOutFile.delete();
+                    }
+                    throw writeErr;
                 }
 
                 if (scoped && insertedUri != null) {
@@ -1243,14 +1273,39 @@ public class SchoolBrowserPlugin extends Plugin {
             call.resolve(ret);
             return;
         }
-        getActivity().runOnUiThread(() -> {
+        final Uri uri = Uri.parse(uriStr.trim());
+        final String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        final String authority = uri.getAuthority() == null ? "" : uri.getAuthority().toLowerCase(Locale.ROOT);
+        final String uriPath = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        final String normalizedMime = (mime == null || mime.trim().isEmpty()) ? "*/*" : mime.trim().toLowerCase(Locale.ROOT);
+        final String ownFp = (getContext().getPackageName() + ".fileprovider").toLowerCase(Locale.ROOT);
+        boolean allowedMedia = "media".equals(authority) || authority.endsWith(".downloads.documents");
+        boolean allowedOwnDownload = ownFp.equals(authority) && uriPath.startsWith("/course_downloads/");
+        if (!"content".equals(scheme)
+                || (!allowedMedia && !allowedOwnDownload)
+                || "application/vnd.android.package-archive".equals(normalizedMime)
+                || uriPath.endsWith(".apk")) {
+            JSObject ret = new JSObject();
+            ret.put("opened", false);
+            ret.put("message", "仅支持打开已下载的课程学习资料");
+            call.resolve(ret);
+            return;
+        }
+        android.app.Activity activity = getActivity();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            JSObject ret = new JSObject();
+            ret.put("opened", false);
+            ret.put("message", "当前页面不可用");
+            call.resolve(ret);
+            return;
+        }
+        activity.runOnUiThread(() -> {
             JSObject ret = new JSObject();
             try {
-                Uri uri = Uri.parse(uriStr);
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setDataAndType(uri, (mime == null || mime.isEmpty()) ? "*/*" : mime);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                getActivity().startActivity(Intent.createChooser(intent, "选择应用打开资料"));
+                activity.startActivity(Intent.createChooser(intent, "选择应用打开资料"));
                 ret.put("opened", true);
             } catch (Exception e) {
                 ret.put("opened", false);
@@ -2617,7 +2672,7 @@ public class SchoolBrowserPlugin extends Plugin {
         s.setAllowContentAccess(false);
         s.setSaveFormData(false);
         s.setSupportMultipleWindows(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setUserAgentString(UA);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);

@@ -39,7 +39,8 @@ function clear() {
   try {
     fs.unlinkSync(file())
     return true
-  } catch (_) {
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return true
     return false
   }
 }

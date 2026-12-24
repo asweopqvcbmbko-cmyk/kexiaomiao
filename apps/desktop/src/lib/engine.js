@@ -11,6 +11,24 @@ const UA =
  * 未登录时它就是登录窗口（可见）；登录完成后被 hide()，继续在后台充当数据引擎。
  * 关键：全程只用一个窗口，避免二次请求把 WebVPN 的一次性令牌打失效（否则页面报"操作异常"）。
  */
+const ALLOWED_ENGINE_HOST_SUFFIXES = ['.haust.edu.cn', '.chaoxing.com', '.17wanxiao.com']
+const ALLOWED_ENGINE_HOSTS = new Set(['haust.edu.cn', 'chaoxing.com', '17wanxiao.com'])
+
+function isAllowedEngineUrl(rawUrl) {
+  if (rawUrl === 'about:blank') return true
+  if (typeof rawUrl !== 'string') return false
+  try {
+    const u = new URL(rawUrl.trim())
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
+    if (u.username || u.password) return false
+    const h = u.hostname.toLowerCase()
+    if (ALLOWED_ENGINE_HOSTS.has(h)) return true
+    return ALLOWED_ENGINE_HOST_SUFFIXES.some((s) => h.endsWith(s))
+  } catch (_) {
+    return false
+  }
+}
+
 class Engine {
   constructor(opts = {}) {
     // 默认仍是学校那套登录态分区；学习通另起一个持久分区，互不污染
@@ -34,10 +52,17 @@ class Engine {
       webPreferences: {
         partition: this.partition,
         contextIsolation: true,
-        nodeIntegration: false
+        nodeIntegration: false,
+        sandbox: true
       }
     })
     win.webContents.setUserAgent(UA)
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    const guardNav = (event, targetUrl) => {
+      if (!isAllowedEngineUrl(targetUrl)) event.preventDefault()
+    }
+    win.webContents.on('will-navigate', guardNav)
+    win.webContents.on('will-redirect', guardNav)
 
     // 学校的 CAS / 门户是 Vue SPA：v-cloak 没被摘掉时整页 display:none，用户会看到白屏。
     // 每次加载后尝试摘掉它（带 40 秒内的重试，SPA 晚渲染也能兜住）。
@@ -80,6 +105,9 @@ class Engine {
   }
 
   async load(url, timeoutMs = 45000) {
+    if (!isAllowedEngineUrl(url)) {
+      return 'load-error:disallowed url'
+    }
     const win = await this.ensureWindow(false)
     let timer
     try {
