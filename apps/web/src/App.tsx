@@ -100,6 +100,8 @@ import {
   hasSeenReleaseWelcome,
   markReleaseWelcomeSeen
 } from './components/ReleaseWelcomeModal'
+import { markNewYear2027Seen, shouldAutoShowNewYear2027 } from './lib/newyear2027'
+const NewYear2027Splash = lazy(() => import('./components/NewYear2027Splash'))
 import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsChargeBackend, supportsDormElectricity, supportsNativeAuth } from './api'
 import { createChargeNotifyPoller, createNativeNotifier } from './android/lib/charge-notify-poller'
 import { shouldRefreshChargersOnFocus, shouldRunChargerPollTimer } from './android/lib/chargers'
@@ -644,6 +646,9 @@ export default function App() {
   }))
   const [immersiveUpdateOpen, setImmersiveUpdateOpen] = useState(false)
   const [releaseWelcomeOpen, setReleaseWelcomeOpen] = useState(false)
+  const [newYearSplashMode, setNewYearSplashMode] = useState<'off' | 'auto' | 'preview'>(() =>
+    shouldAutoShowNewYear2027() ? 'auto' : 'off'
+  )
   const immersiveUpdateOpenRef = useRef(immersiveUpdateOpen)
   immersiveUpdateOpenRef.current = immersiveUpdateOpen
   const immersiveUpdateBackRef = useRef<(() => boolean) | null>(null)
@@ -1210,6 +1215,11 @@ export default function App() {
         return immersiveUpdateBackRef.current()
       }
       setImmersiveUpdateOpen(false)
+      return true
+    }
+    if (newYearSplashMode !== 'off') {
+      if (newYearSplashMode === 'auto') markNewYear2027Seen()
+      setNewYearSplashMode('off')
       return true
     }
     if (releaseWelcomeOpen) {
@@ -3393,6 +3403,7 @@ export default function App() {
         onRefresh={manualRefresh}
         onLogin={onLoginTap}
         onReplayOnboarding={replayOnboarding}
+        onPreviewNewYear={() => setNewYearSplashMode('preview')}
         chaoxingSupported={supportsChaoxing()}
         chaoxingLoggedIn={!!chaoxingDash?.loggedIn && !demoMode}
         onLogoutChaoxing={() => setModal({ kind: 'logoutChaoxing' })}
@@ -3665,6 +3676,17 @@ export default function App() {
         onClose={() => setImmersiveUpdateOpen(false)}
         backHandlerRef={immersiveUpdateBackRef}
       />
+      {newYearSplashMode !== 'off' ? (
+        <Suspense fallback={null}>
+          <NewYear2027Splash
+            previewMode={newYearSplashMode === 'preview'}
+            onFinish={() => {
+              if (newYearSplashMode === 'auto') markNewYear2027Seen()
+              setNewYearSplashMode('off')
+            }}
+          />
+        </Suspense>
+      ) : null}
       {toastMsg ? <div className="toast" role="status" aria-live="polite">{toastMsg}</div> : null}
     </>
   )
