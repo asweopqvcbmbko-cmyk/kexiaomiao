@@ -152,36 +152,40 @@ public struct CampusRootView: View {
         #endif
     }
 
-    private var mainView: some View {
+    private var tabContent: some View {
+        Group {
+            switch tab {
+            case .home:
+                HomeView(controller: controller, onOpenChargers: { switchTab(.chargers) },
+                         onOpenResources: { openResources(.resources) }, onOpenStation: { key in
+                             switchTab(.chargers)
+                             chargerOpenKey = key
+                         }, openCardsRequest: openCardsRequest, portalNoticesAllowed: academic.connected,
+                         openNoticesRequest: openNoticesRequest, notices: notices,
+                         onOpenGrades: { openResources(.gpa) })
+                    .environment(\.academicController, academic)
+                    .environment(\.openAcademic, showAcademic)
+                    .environment(\.campusRoomFocus, classroomFocus)
+            case .study:
+                StudyHomeView(controller: study, academic: academic)
+            case .resources:
+                ResourcesView(controller: controller, catalog: catalog, study: study, academic: academic)
+            case .chargers:
+                ChargersView(controller: controller, openKey: $chargerOpenKey, requestedPort: requestedPort, onRefresh: {})
+            case .profile:
+                ProfileView(controller: controller, updates: updates, studyConnected: study.connected,
+                            study: study, notices: notices, catalog: catalog,
+                            onSubpageChange: { profileSubpage = $0 })
+                    .environment(\.academicController, academic)
+                    .environment(\.openAcademic, showAcademic)
+            }
+        }
+    }
+
+    private var tabStage: some View {
         ZStack(alignment: .bottom) {
             CampusBackground()
-            Group {
-                switch tab {
-                case .home:
-                    HomeView(controller: controller, onOpenChargers: { switchTab(.chargers) },
-                             onOpenResources: { openResources(.resources) }, onOpenStation: { key in
-                                 switchTab(.chargers)
-                                 chargerOpenKey = key
-                             }, openCardsRequest: openCardsRequest, portalNoticesAllowed: academic.connected,
-                             openNoticesRequest: openNoticesRequest, notices: notices,
-                             onOpenGrades: { openResources(.gpa) })
-                        .environment(\.academicController, academic)
-                        .environment(\.openAcademic, showAcademic)
-                        .environment(\.campusRoomFocus, classroomFocus)
-                case .study:
-                    StudyHomeView(controller: study, academic: academic)
-                case .resources:
-                    ResourcesView(controller: controller, catalog: catalog, study: study, academic: academic)
-                case .chargers:
-                    ChargersView(controller: controller, openKey: $chargerOpenKey, requestedPort: requestedPort, onRefresh: {})
-                case .profile:
-                    ProfileView(controller: controller, updates: updates, studyConnected: study.connected,
-                                study: study, notices: notices, catalog: catalog,
-                                onSubpageChange: { profileSubpage = $0 })
-                        .environment(\.academicController, academic)
-                        .environment(\.openAcademic, showAcademic)
-                }
-            }
+            tabContent
             .id(tab)
             .transition(.asymmetric(
                 insertion: .opacity.combined(with: .offset(y: reduceMotion ? 0 : 8)),
@@ -204,6 +208,10 @@ public struct CampusRootView: View {
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
         }
+    }
+
+    private var mainView: some View {
+        tabStage
         .onOpenURL { url in
             #if os(iOS)
             if url == CampusClassActivityAttributes.focusHelpURL {

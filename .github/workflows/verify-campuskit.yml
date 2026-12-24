@@ -1,0 +1,19 @@
+name: Verify CampusKit
+on:
+  push:
+    branches: [feat/ai-campus-upgrades]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          if [ -n "$xcode" ]; then export DEVELOPER_DIR="$xcode/Contents/Developer"; fi
+          swift test
+        working-directory: apps/ios/CampusKit

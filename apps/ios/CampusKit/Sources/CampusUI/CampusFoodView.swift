@@ -494,6 +494,43 @@ struct CampusFoodView: View {
         .buttonStyle(PressScaleButtonStyle())
     }
 
+    private func detailContents(_ item: CampusFood.Item) -> some View {
+        let description = [item.address, item.recommend].compactMap { $0 }
+        let lines = (description + (item.menu ?? []) + (item.reviews ?? [])).filter { !$0.isEmpty }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                detailCover(item)
+                Text(item.name).font(.campus(21, .bold)).foregroundStyle(theme.ink)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        if let area = item.area, !area.isEmpty { ChipLabel("📍 " + area) }
+                        if let price = item.price, !price.isEmpty { ChipLabel(price) }
+                        if let spicy = item.spicy {
+                            ChipLabel(spicy == "mild" ? "不辣" : spicy == "spicy" ? "偏辣" : "微辣可选")
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line).font(.campus(15)).foregroundStyle(theme.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if item.photoURLs.count > 1 {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(item.photoURLs.dropFirst(), id: \.self) { url in
+                                Button { photo = url } label: {
+                                    AsyncImage(url: url) { image in image.resizable().scaledToFill() }
+                                    placeholder: { Color.clear }
+                                        .frame(width: 64, height: 54).clipShape(.rect(cornerRadius: 8))
+                                }.accessibilityLabel("查看实拍照片")
+                            }
+                        }
+                    }.scrollIndicators(.hidden)
+                }
+            }.padding(.horizontal, 18).padding(.bottom, 12)
+        }
+    }
+
     private func detail(_ item: CampusFood.Item) -> some View {
         VStack(spacing: 0) {
             HStack {
@@ -503,39 +540,7 @@ struct CampusFoodView: View {
                 HeaderIconButton(icon: .close, label: "关闭美食详情") { selected = nil }
             }
             .padding(18)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 15) {
-                    detailCover(item)
-                    Text(item.name).font(.campus(21, .bold)).foregroundStyle(theme.ink)
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            if let area = item.area, !area.isEmpty { ChipLabel("📍 " + area) }
-                            if let price = item.price, !price.isEmpty { ChipLabel(price) }
-                            if let spicy = item.spicy {
-                                ChipLabel(spicy == "mild" ? "不辣" : spicy == "spicy" ? "偏辣" : "微辣可选")
-                            }
-                        }
-                    }.scrollIndicators(.hidden)
-                    ForEach(([item.address, item.recommend].compactMap { $0 } + (item.menu ?? []) + (item.reviews ?? []))
-                        .filter { !$0.isEmpty }.enumerated().map { $0 }, id: \.offset) { _, line in
-                        Text(line).font(.campus(15)).foregroundStyle(theme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if item.photoURLs.count > 1 {
-                        ScrollView(.horizontal) {
-                            HStack {
-                                ForEach(item.photoURLs.dropFirst(), id: \.self) { url in
-                                    Button { photo = url } label: {
-                                        AsyncImage(url: url) { image in image.resizable().scaledToFill() }
-                                        placeholder: { Color.clear }
-                                            .frame(width: 64, height: 54).clipShape(.rect(cornerRadius: 8))
-                                    }.accessibilityLabel("查看实拍照片")
-                                }
-                            }
-                        }.scrollIndicators(.hidden)
-                    }
-                }.padding(.horizontal, 18).padding(.bottom, 12)
-            }
+            detailContents(item)
             HStack(spacing: 9) {
                 CampusGlassAction("再转一次", icon: .refresh, fullWidth: true) {
                     rerollAfterDismiss = true
