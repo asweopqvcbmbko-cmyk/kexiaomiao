@@ -108,4 +108,29 @@ async function collect(opts: { backend: import('./charge-backend').ChargeBackend
   }
 }
 
+export interface ChargerPollVisibilityState {
+  onboardingOpen: boolean
+  visible: boolean
+  tab: string
+  sub: string | null
+}
+
+/** 仅在应用前台可见且停留在充电桩主 Tab（无子页面遮挡）时运行 60s 定时轮询。 */
+export function shouldRunChargerPollTimer(state: ChargerPollVisibilityState): boolean {
+  return !state.onboardingOpen && state.visible && !state.sub && state.tab === 'chargers'
+}
+
+export interface ChargerFocusRefreshState extends ChargerPollVisibilityState {
+  lastSyncMs: number
+  nowMs: number
+  minIntervalMs: number
+}
+
+/** 回到前台或切回首页/充电桩主 Tab 且距离上次同步已满周期时立即补刷一次。 */
+export function shouldRefreshChargersOnFocus(state: ChargerFocusRefreshState): boolean {
+  if (state.onboardingOpen || !state.visible || state.sub) return false
+  if (state.tab !== 'chargers' && state.tab !== 'home') return false
+  return state.lastSyncMs <= 0 || state.nowMs - state.lastSyncMs >= state.minIntervalMs
+}
+
 export { collect, aggregate, COVERAGE_NOTE, providerLabel }

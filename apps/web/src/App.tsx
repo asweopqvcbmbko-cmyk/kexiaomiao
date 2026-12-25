@@ -102,6 +102,7 @@ import {
 } from './components/ReleaseWelcomeModal'
 import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsChargeBackend, supportsDormElectricity, supportsNativeAuth } from './api'
 import { createChargeNotifyPoller, createNativeNotifier } from './android/lib/charge-notify-poller'
+import { shouldRefreshChargersOnFocus, shouldRunChargerPollTimer } from './android/lib/chargers'
 import { clearChargeTrackerQueue, createChargeTracker, setChargeTracker } from './android/lib/charge-track'
 import {
   formatChargeLiveSummary,
@@ -1262,6 +1263,7 @@ export default function App() {
    */
   const chargerAliveRef = useRef(true)
   const chargeLaunchedRef = useRef(false)
+  const chargeInitFetchedRef = useRef(false)
   const pullChargersRef = useRef<((force: boolean) => Promise<void>) | null>(null)
   useEffect(() => {
     chargerAliveRef.current = true
@@ -1296,13 +1298,65 @@ export default function App() {
   pullChargersRef.current = pullChargers
 
   useEffect(() => {
-    if (onboardingOpen) return
-    void pullChargers(true)
-    const timer = window.setInterval(() => void pullChargers(false), CHARGER_POLL_MS)
-    return () => {
-      window.clearInterval(timer)
+    if (onboardingOpen) {
+      chargeInitFetchedRef.current = false
+      return
     }
-  }, [onboardingOpen, pullChargers])
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+    const stateNow = () => ({
+      onboardingOpen,
+      visible: isVisible(),
+      tab,
+      sub
+    })
+    const refreshIfStale = () => {
+      if (
+        shouldRefreshChargersOnFocus({
+          ...stateNow(),
+          lastSyncMs: syncTimesRef.current.chargers || 0,
+          nowMs: Date.now(),
+          minIntervalMs: CHARGER_POLL_MS
+        })
+      ) {
+        void pullChargers(false)
+      }
+    }
+
+    if (!chargeInitFetchedRef.current) {
+      chargeInitFetchedRef.current = true
+      if (isVisible()) void pullChargers(true)
+    } else {
+      refreshIfStale()
+    }
+
+    let timer: number | null = null
+    const startTimer = () => {
+      if (timer !== null || !shouldRunChargerPollTimer(stateNow())) return
+      timer = window.setInterval(() => {
+        if (shouldRunChargerPollTimer(stateNow())) void pullChargers(false)
+      }, CHARGER_POLL_MS)
+    }
+    const stopTimer = () => {
+      if (timer === null) return
+      window.clearInterval(timer)
+      timer = null
+    }
+    const onVisibility = () => {
+      if (isVisible()) {
+        refreshIfStale()
+        startTimer()
+      } else {
+        stopTimer()
+      }
+    }
+
+    startTimer()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stopTimer()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [onboardingOpen, tab, sub, pullChargers])
 
   /* ---------------- 充电空闲提醒：仅前台 60s 轮询 ----------------
    * 后台常驻提醒属于 Stage 3，这里只在页面可见时轮询；

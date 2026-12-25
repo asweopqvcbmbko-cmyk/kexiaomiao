@@ -23,7 +23,11 @@ import {
   isUuid4,
   makeDeviceUid
 } from '../src/android/lib/charge-backend.ts'
-import { collect } from '../src/android/lib/chargers.ts'
+import {
+  collect,
+  shouldRefreshChargersOnFocus,
+  shouldRunChargerPollTimer
+} from '../src/android/lib/chargers.ts'
 
 /* ------------------------------------------------------------------ */
 /* 1. 纯函数：插口原号、12h 文案、满载、分组、主键                      */
@@ -679,6 +683,64 @@ async function testSlimETagAndNightAgeWindow() {
   assert.equal(collected.rows[0].total, 10)
 }
 
+function testChargerPollVisibilityPolicy() {
+  // 后台不可见：无论哪个 tab 都不启定时器、不补刷
+  assert.equal(shouldRunChargerPollTimer({ onboardingOpen: false, visible: false, tab: 'chargers', sub: null }), false)
+  assert.equal(shouldRunChargerPollTimer({ onboardingOpen: false, visible: false, tab: 'home', sub: null }), false)
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: false, tab: 'chargers', sub: null, lastSyncMs: 0, nowMs: 90_000, minIntervalMs: 60_000 }),
+    false
+  )
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: false, tab: 'home', sub: null, lastSyncMs: 0, nowMs: 90_000, minIntervalMs: 60_000 }),
+    false
+  )
+
+  // 前台定时器：仅在 chargers 主 Tab 且无子页、非引导态时运行
+  assert.equal(shouldRunChargerPollTimer({ onboardingOpen: false, visible: true, tab: 'chargers', sub: null }), true)
+  assert.equal(shouldRunChargerPollTimer({ onboardingOpen: true, visible: true, tab: 'chargers', sub: null }), false)
+  assert.equal(shouldRunChargerPollTimer({ onboardingOpen: false, visible: true, tab: 'chargers', sub: 'notices' }), false)
+  for (const tab of ['home', 'dashboard', 'resources', 'profile']) {
+    assert.equal(shouldRunChargerPollTimer({ onboardingOpen: false, visible: true, tab, sub: null }), false)
+  }
+
+  // 回到前台或切回 home/chargers 补刷策略
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: true, tab: 'home', sub: null, lastSyncMs: 0, nowMs: 1000, minIntervalMs: 60_000 }),
+    true
+  )
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: true, tab: 'home', sub: null, lastSyncMs: 1000, nowMs: 61_000, minIntervalMs: 60_000 }),
+    true
+  )
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: true, tab: 'chargers', sub: null, lastSyncMs: 1000, nowMs: 61_000, minIntervalMs: 60_000 }),
+    true
+  )
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: true, tab: 'home', sub: null, lastSyncMs: 1000, nowMs: 60_999, minIntervalMs: 60_000 }),
+    false
+  )
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: true, tab: 'chargers', sub: null, lastSyncMs: 1000, nowMs: 30_000, minIntervalMs: 60_000 }),
+    false
+  )
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: true, visible: true, tab: 'home', sub: null, lastSyncMs: 0, nowMs: 120_000, minIntervalMs: 60_000 }),
+    false
+  )
+  assert.equal(
+    shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: true, tab: 'home', sub: 'food', lastSyncMs: 0, nowMs: 120_000, minIntervalMs: 60_000 }),
+    false
+  )
+  for (const tab of ['dashboard', 'resources', 'profile']) {
+    assert.equal(
+      shouldRefreshChargersOnFocus({ onboardingOpen: false, visible: true, tab, sub: null, lastSyncMs: 0, nowMs: 120_000, minIntervalMs: 60_000 }),
+      false
+    )
+  }
+}
+
 async function run() {
   testPureCore()
   testGrouping()
@@ -689,6 +751,7 @@ async function run() {
   await testBackendBoundaries()
   await testStationReadRouting()
   await testSlimETagAndNightAgeWindow()
+  testChargerPollVisibilityPolicy()
   console.log('CHARGE BACKEND TESTS PASSED')
 }
 
