@@ -36,6 +36,10 @@ declare global {
       login: (schoolLogin?: import('./types').SchoolLogin) => Promise<import('./types').SessionStatus>
       refreshCourses: () => Promise<import('./types').CourseTable>
       refreshExams: () => Promise<{ fetchedAt: string; exams: import('./types').Exam[] }>
+      electiveProfiles?: () => Promise<import('./types').ElectiveProfilesResult>
+      electiveData?: (profileId: string) => Promise<import('./types').ElectiveDataResult>
+      electiveOperate?: (profileId: string, lessonId: string, action: import('./types').ElectiveOperateAction) => Promise<import('./types').ElectiveOperateResult>
+      openElectivePortal?: (url?: string) => Promise<boolean>
       refreshGrades?: () => Promise<import('./types').GradesResult>
       syncFitness?: () => Promise<{ ok: boolean; needPortal: boolean; data: import('./types').FitnessResult | null }>
       openFitnessPortal?: (url?: string, title?: string) => Promise<{ ok: boolean; data: import('./types').FitnessResult | null }>

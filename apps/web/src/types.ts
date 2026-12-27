@@ -458,3 +458,5 @@ export type FitnessResult = {
   records: FitnessRecord[]
   stale?: boolean
 }
+
+export * from './types/electives'

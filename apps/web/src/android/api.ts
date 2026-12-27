@@ -8,7 +8,7 @@
  *   store   → localStorage（业务缓存），Android Keystore（教务凭据）
  *   eams / notices / card → 从桌面端逐行移植的解析模块
  */
-import { chaoxing, eams, notices, card, chargers } from './lib/exports'
+import { chaoxing, eams, eamsElectives, notices, card, chargers } from './lib/exports'
 import { clearCachedFitness, parseFitnessHtml, readCachedFitness, writeCachedFitness } from '../lib/grades'
 import { createCapacitorChargeHttp, createChargeBackend, createDeviceStore } from './lib/charge-backend'
 import { getOrCreateVisitorId, type ChargeTrackBatchPayload } from './lib/charge-track'
@@ -42,6 +42,7 @@ import { CHAOXING_LAST_ACCOUNT_KEY, driveChaoxingAuth, isChaoxingDestination, re
 import { HOME_SNAPSHOT_KEY, readChaoxingSnapshot, clearHomeSnapshot, type HomeSnapshot } from '../snapshot'
 import { clearGradeDraft } from '../lib/grade-draft'
 import { clearScheduleEdits } from '../lib/schedule-edits'
+import { clearDismissedExams } from '../lib/exam-dismiss'
 import { clearExamResourcePrefs } from '../lib/exam-resource-match'
 import { readSubscribedColleges } from '../college-notices'
 import { createCloudPaymentSession } from '../../../desktop/src/lib/aircon-session.mjs'
@@ -54,7 +55,7 @@ import {
   saveNoticeBody,
   upsertNotices
 } from '../notice-db'
-import type { AuthOptions, AuthRequest, AuthResult, CaptchaAnswer, ChaoxingActivitiesResult, ChaoxingCourse, ChaoxingCourseMaterialItem, ChaoxingCourseMaterialsResult, ChaoxingDashboard, ChaoxingProgressResult, ChaoxingRecoveryInfo, CourseFileDownloadResult, CourseTable, NoticeBody, NoticeItem, SchoolLogin, SessionStatus } from '../types'
+import type { AuthOptions, AuthRequest, AuthResult, CaptchaAnswer, ChaoxingActivitiesResult, ChaoxingCourse, ChaoxingCourseMaterialItem, ChaoxingCourseMaterialsResult, ChaoxingDashboard, ChaoxingProgressResult, ChaoxingRecoveryInfo, CourseFileDownloadResult, CourseTable, ElectiveOperateAction, NoticeBody, NoticeItem, SchoolLogin, SessionStatus } from '../types'
 
 // Keep this UA aligned with SchoolBrowserPlugin.UA.
 const NOTICE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36'
@@ -324,6 +325,8 @@ function keys(): string[] {
 /** 清理与当前教务账号绑定的缓存（课表/考试/校园卡/会话/空调认证令牌与内存会话/宿舍支付CSRF/教务元数据），保留宿舍房间绑定配置 */
 function clearAccountCache() {
   noticeSessionVersion += 1
+  eamsElectives.resetElectiveMemoryState()
+  clearDismissedExams()
   // 原生登录可能在 React 尚未订阅或正在切换演示模式时完成。
   clearHomeSnapshot()
   clearGradeDraft()
@@ -352,6 +355,7 @@ let schoolSessionChanging = false
 async function changeSchoolSession<T>(change: () => Promise<T>): Promise<T> {
   schoolSessionChanging = true
   noticeSessionVersion += 1
+  eamsElectives.resetElectiveMemoryState()
   try {
     return await change()
   } finally {
@@ -1076,6 +1080,87 @@ function recoverNoticeSession(version: number, priority: EnginePriority = 'low')
     checkSchoolSession(version)
     return session.portalReady === true
   }, priority, key)).catch(() => false)
+}
+
+function electiveTransport(version: number): eamsElectives.ElectiveTransport {
+  const checkSession = () => checkSchoolSession(version)
+  return {
+    checkSession,
+    async request(url, method, body) {
+      const target = eamsElectives.assertElectiveUrl(url)
+      checkSession()
+      const { cookies } = await browser.cookies({ url: target })
+      checkSession()
+      if (!cookies) return { status: 401, body: '' }
+      const headers = {
+        Cookie: cookies, 'User-Agent': NOTICE_UA, Referer: eamsElectives.ELECTIVE_PORTAL_URL,
+        'Cache-Control': 'no-cache, no-store'
+      }
+      const options = {
+        url: target, headers, disableRedirects: true, responseType: 'text' as const,
+        connectTimeout: 8000, readTimeout: 10000
+      }
+      const result = method === 'POST'
+        ? await CapacitorHttp.post({ ...options, headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' }, data: body })
+        : await CapacitorHttp.get(options)
+      checkSession()
+      return { status: result.status, body: typeof result.data === 'string' ? result.data : '', url: result.url, headers: result.headers }
+    },
+    recoverSession: () => withEngine(async () => {
+      checkSession()
+      const recovered = await recoverSession()
+      checkSession()
+      return recovered
+    }, 'normal'),
+    readPortalFallback: (url, signal) => withEngine(async () => {
+      const target = eamsElectives.assertElectiveUrl(url)
+      checkSession()
+      // 同源只读，禁止跟随跳转，也不会导航或注入到教务以外的页面。
+      const current = await engine.url()
+      checkSession()
+      if (!current.startsWith(new URL(target).origin + '/eams/')) return { status: 401, body: '' }
+      signal.throwIfAborted()
+      const key = JSON.stringify('__haustElectiveRead')
+      const origin = JSON.stringify(new URL(target).origin)
+      const pageGuard = `location.origin === ${origin} && location.pathname.startsWith('/eams/')`
+      const start = await engine.run(`(() => {
+        if (!(${pageGuard})) return false;
+        const key = ${key};
+        const controller = new AbortController();
+        const job = { controller, response: '' };
+        window[key] = job;
+        const timer = setTimeout(() => controller.abort(), 8000);
+        fetch(${JSON.stringify(target)}, { credentials: 'same-origin', redirect: 'error',
+          cache: 'no-store', signal: controller.signal })
+          .then(async response => {
+            const body = await response.text();
+            if (window[key] === job) job.response = JSON.stringify({ status: response.status, body, url: response.url });
+          })
+          .catch(() => { if (window[key] === job) job.response = JSON.stringify({ status: 502, body: '' }); })
+          .finally(() => clearTimeout(timer));
+        return true;
+      })()`)
+      try {
+        if (start !== true && start !== 'true') return { status: 401, body: '' }
+        const deadline = Date.now() + 9000
+        while (Date.now() < deadline) {
+          signal.throwIfAborted()
+          checkSession()
+          const result = await engine.run(`(${pageGuard}) ? window[${key}]?.response || '' : ''`)
+          checkSession()
+          if (typeof result === 'string' && result) return JSON.parse(result)
+          await sleep(250)
+        }
+        return { status: 502, body: '' }
+      } finally {
+        await engine.run(`(() => {
+          if (!(${pageGuard})) return;
+          window[${key}]?.controller.abort();
+          delete window[${key}];
+        })()`).catch(() => undefined)
+      }
+    }, 'normal')
+  }
 }
 
 let eamsFastTail: Promise<unknown> = Promise.resolve()
@@ -1894,6 +1979,23 @@ const nativeAI = registerPlugin<import('../lib/ai').AIService & {
 }>('CampusAI')
 
 export const androidApi = {
+  electiveProfiles: () => eamsElectives.fetchElectiveProfiles(electiveTransport(noticeSessionVersion)),
+  electiveData: (profileId: string) => eamsElectives.fetchElectiveData(electiveTransport(noticeSessionVersion), profileId),
+  electiveOperate: (profileId: string, lessonId: string, action: ElectiveOperateAction) =>
+    eamsElectives.operateElective(electiveTransport(noticeSessionVersion), profileId, lessonId, action),
+  openElectivePortal: async (url = eamsElectives.ELECTIVE_PORTAL_URL): Promise<boolean> => {
+    try {
+      const version = noticeSessionVersion
+      const target = eamsElectives.assertElectiveUrl(url)
+      checkSchoolSession(version)
+      const opened = await androidApi.openInApp(target, '教务选课')
+      checkSchoolSession(version)
+      return opened
+    } catch {
+      return false
+    }
+  },
+
   ai: {
     save: input => nativeAI.save(input),
     remove: input => nativeAI.remove(input),

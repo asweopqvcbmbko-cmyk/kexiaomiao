@@ -17,6 +17,10 @@ import type {
   ClassroomQueryResult,
   CourseTable,
   Exam,
+  ElectiveDataResult,
+  ElectiveOperateAction,
+  ElectiveOperateResult,
+  ElectiveProfilesResult,
   FitnessResult,
   GalleryResult,
   GradesResult,
@@ -38,6 +42,10 @@ export type Haust = NonNullable<Window['haust']>
 const haust = (): Partial<Haust> | undefined => (typeof window !== 'undefined' ? window.haust : undefined)
 /** 有没有接上数据服务（Electron 主进程 / 安卓 WebView 注入的 androidApi） */
 export const isConnected = () => !!haust()
+export const supportsCourseSelection = () => {
+  const bridge = haust()
+  return !!(bridge?.electiveProfiles && bridge.electiveData && bridge.electiveOperate && bridge.openElectivePortal)
+}
 export const supportsChaoxing = () => !!haust()?.chaoxingDashboard
 export const supportsNativeAuth = () => !!haust()?.nativeAuth
 export const supportsDormElectricity = () => !!haust()?.dormElectricity
@@ -81,6 +89,10 @@ function chargeMethod<K extends keyof Haust>(key: K) {
   return method
 }
 
+const electivePortal = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/stdElectCourse.action'
+const electiveUnsupported = '当前客户端未接入教务选课'
+const electiveUnavailable = '暂时无法连接教务，请稍后重试'
+
 export const data = {
   ai: () => haust()?.ai,
   nativeAuth: (request: AuthRequest, options: AuthOptions): Promise<AuthResult> => {
@@ -112,6 +124,27 @@ export const data = {
   courses: () => guard<CourseTable | null>(haust()?.refreshCourses, null),
   exams: () => guard<{ fetchedAt: string; exams: Exam[] } | null>(haust()?.refreshExams, null),
   grades: () => guard<GradesResult | null>(haust()?.refreshGrades, null),
+  electiveProfiles: async (): Promise<ElectiveProfilesResult> => {
+    const read = haust()?.electiveProfiles
+    const empty = { fetchedAt: new Date().toISOString(), profiles: [], portalUrl: electivePortal }
+    if (!read) return { ...empty, status: 'unsupported', message: electiveUnsupported }
+    return guard<ElectiveProfilesResult>(read, { ...empty, status: 'error', message: electiveUnavailable })
+  },
+  electiveData: async (profileId: string): Promise<ElectiveDataResult> => {
+    const read = haust()?.electiveData
+    const empty = { fetchedAt: new Date().toISOString(), profileId, courses: [], electedIds: [], captchaRequired: false, portalUrl: electivePortal }
+    if (!read) return { ...empty, status: 'unsupported', message: electiveUnsupported }
+    return guard<ElectiveDataResult>(() => read(profileId), { ...empty, status: 'error', message: electiveUnavailable })
+  },
+  electiveOperate: async (profileId: string, lessonId: string, action: ElectiveOperateAction): Promise<ElectiveOperateResult> => {
+    const operate = haust()?.electiveOperate
+    const result = { ok: false, action, lessonId, portalUrl: electivePortal }
+    if (!operate) return { ...result, status: 'unsupported', message: electiveUnsupported }
+    return guard<ElectiveOperateResult>(() => operate(profileId, lessonId, action), {
+      ...result, status: 'error', message: '未能确认操作结果，请先刷新已选课程'
+    })
+  },
+  openElectivePortal: (url?: string) => guard(() => haust()?.openElectivePortal?.(url) ?? Promise.resolve(false), false),
   syncFitness: () =>
     guard<{ ok: boolean; needPortal: boolean; data: FitnessResult | null }>(
       () => haust()?.syncFitness?.() ?? Promise.resolve({ ok: false, needPortal: true, data: null }),

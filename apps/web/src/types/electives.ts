@@ -1,0 +1,147 @@
+import type { CourseTable, GradesResult, Slot } from '../types'
+
+export type PublicElectiveBucketId = 'humanities_science' | 'arts_pe' | 'career' | 'innovation' | 'mental_health'
+export type PublicElectiveBucketStatus = 'done' | 'in_progress' | 'missing'
+export type PublicElectiveCourseRef = {
+  code: string
+  name: string
+  category: string
+  credits: number
+  term?: string
+  source: 'passed' | 'enrolled'
+}
+export type PublicElectiveBucketProgress = {
+  id: PublicElectiveBucketId
+  label: string
+  shortLabel: string
+  requiredCredits: number
+  earnedCredits: number
+  inProgressCredits: number
+  projectedCredits: number
+  remainingCredits: number
+  remainingEarnedOnly: number
+  status: PublicElectiveBucketStatus
+  passedCourses: PublicElectiveCourseRef[]
+  enrolledCourses: PublicElectiveCourseRef[]
+}
+export type PublicElectiveAudit = {
+  requiredTotal: number
+  earnedCappedTotal: number
+  projectedCappedTotal: number
+  earnedRawTotal: number
+  inProgressRawTotal: number
+  remainingTotal: number
+  buckets: PublicElectiveBucketProgress[]
+  missingBuckets: PublicElectiveBucketProgress[]
+  inProgressBuckets: PublicElectiveBucketProgress[]
+  doneBuckets: PublicElectiveBucketProgress[]
+  hasGradeHistory: boolean
+}
+export type ElectiveProfile = { id: string; name: string; term: string; timeRange: string; notice: string; open: boolean; enterUrl: string }
+export type ElectiveProfilesResult = {
+  fetchedAt: string
+  status: 'ok' | 'not_open' | 'auth_required' | 'rate_limited' | 'unsupported' | 'error'
+  profiles: ElectiveProfile[]
+  portalUrl: string
+  message?: string
+}
+export type ElectiveCourse = {
+  lessonId: string
+  no: string
+  code: string
+  name: string
+  credits: number
+  teachers: string
+  category: string
+  publicBucket: PublicElectiveBucketId | null
+  isPublicElective: boolean
+  campus: string
+  teachClass: string
+  remark: string
+  weeks: string
+  slots: Slot[]
+  scheduleText: string
+  isOnline: boolean
+  onlineLabel?: string
+  limitCount: number | null
+  stdCount: number | null
+  elected: boolean
+}
+export type ElectiveDataResult = {
+  fetchedAt: string
+  profileId: string
+  profileName?: string
+  status: 'ok' | 'not_open' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'unsupported' | 'error'
+  courses: ElectiveCourse[]
+  electedIds: string[]
+  captchaRequired: boolean
+  portalUrl: string
+  message?: string
+}
+export type ElectiveOperateAction = 'elect' | 'drop'
+export type ElectiveOperateResult = {
+  ok: boolean
+  action: ElectiveOperateAction
+  lessonId: string
+  status: 'ok' | 'rejected' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'unsupported' | 'error'
+  message: string
+  portalUrl?: string
+}
+export type ElectiveConflict = {
+  withCourseName: string
+  withCourseCode?: string
+  source: 'timetable' | 'elected'
+  weekday: number
+  overlapWeeks: number[]
+  overlapPeriods: number[]
+  summary: string
+}
+export type ElectiveDuplicateKind = 'none' | 'already_passed' | 'currently_enrolled'
+export type AnnotatedElectiveCourse = ElectiveCourse & {
+  bucketProgress: PublicElectiveBucketProgress | null
+  bucketStatus: PublicElectiveBucketStatus | null
+  fillsMissingBucket: boolean
+  conflicts: ElectiveConflict[]
+  hasConflict: boolean
+  duplicateKind: ElectiveDuplicateKind
+  remainingSeats: number | null
+  isFull: boolean
+  isSelected: boolean
+}
+export type ElectiveTab = 'public' | 'major' | 'enrolled'
+export type ElectiveSortMode = 'online_first' | 'need_first' | 'remain_desc' | 'no_conflict'
+export type ElectiveFilterState = {
+  tab: ElectiveTab
+  bucket: PublicElectiveBucketId | 'all'
+  onlyMissing: boolean
+  onlyOnline: boolean
+  hideConflicts: boolean
+  onlyAvailable: boolean
+  query: string
+  sortMode: ElectiveSortMode
+}
+export type PublicElectiveCardMode = 'compact' | 'expanded' | 'interactive'
+export type PublicElectiveCardProps = {
+  audit: PublicElectiveAudit
+  mode: PublicElectiveCardMode
+  activeBucket?: PublicElectiveBucketId | 'all'
+  onSelectBucket?: (bucket: PublicElectiveBucketId | 'all') => void
+  onOpenCourseSelection?: (initialBucket?: PublicElectiveBucketId) => void
+  onSyncGrades?: () => void
+  syncingGrades?: boolean
+  title?: string
+  defaultExpanded?: boolean
+}
+export type CourseSelectionPageProps = {
+  loggedIn: boolean
+  demoMode?: boolean
+  table: CourseTable | null
+  gradesData: GradesResult | null
+  gradesRefreshing?: boolean
+  initialBucket?: PublicElectiveBucketId | 'all'
+  onBack: () => void
+  onLogin: () => void
+  onRefreshGrades: () => void
+  onRefreshCourses?: () => void
+  onToast?: (msg: string) => void
+}
