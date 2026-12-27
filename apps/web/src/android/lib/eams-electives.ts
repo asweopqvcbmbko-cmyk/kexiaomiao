@@ -143,7 +143,7 @@ function label(value: unknown): string {
 }
 
 const genericActionRe = /^(?:\d+|(?:点击)?(?:进入选课|开始选课|立即选课|进入|选课|查看|开放|未开放|关闭|已结束|已关闭|暂未开放|操作)[>\s»→›!！]*)$/
-const genericNoticeHeadingRe = /^(?:注意事项|选课须知|温馨提示|提示|说明|公告|选课说明)[:：]?$/
+const genericNoticeHeadingRe = /^(?:注意事项|选课须知|温馨提示|提示|说明|公告|选课说明|选课限制|选课时间|开放时间|退课时间|选课范围|选课对象|选课要求|选课规则|面向对象(?:及要求)?|基本信息|选课公告|学生选课|网上选课|我的选课|选课入口|选课列表|开放轮次|轮次列表)[:：]?$/
 const termRe = /\d{4}\s*[-–/]\s*\d{4}(?:\s*(?:学年)?\s*第?\s*[12一二]\s*(?:学期)?|\s*-\s*[12])?/
 const dateRangeRe = /\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[^\r\n<]{0,48}?(?:[~～—–至-]\s*\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[^\r\n<]{0,20}|日[^\r\n<]{0,24})?/
 
@@ -156,6 +156,20 @@ function isGenericNoticeHeading(value: string): boolean {
   return genericNoticeHeadingRe.test(value.replace(/\s+/g, ' ').trim())
 }
 
+function isNoiseTitle(value: string, timeRange: string, term: string): boolean {
+  const s = value.replace(/\s+/g, ' ').trim()
+  return (
+    !s ||
+    s.length > 60 ||
+    isGenericActionLabel(s) ||
+    isGenericNoticeHeading(s) ||
+    s === timeRange ||
+    s === term ||
+    /[:：]$/.test(s) ||
+    /^\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}/.test(s)
+  )
+}
+
 function extractProfileIdFromBlock(block: string): string | undefined {
   const source = decodeEntities(block)
   return source.match(/(?:electionProfile\.id|profileId)\s*=\s*(\d{1,20})(?!\d)/i)?.[1]
@@ -165,44 +179,41 @@ function extractProfileIdFromBlock(block: string): string | undefined {
       .find((attr) => /^(electionProfile\.id|profileId)$/.test(attr.name ?? '') && validId(attr.value))?.value
 }
 
-function pickCardTitle(beforeHtml: string, windowHtml: string, timeRange: string, term: string): string | undefined {
+function pickCardTitle(beforeHtml: string, _windowHtml: string, timeRange: string, term: string): string | undefined {
+  const cardOpenMatches = [
+    ...beforeHtml.matchAll(/<(?:div|section|fieldset|table)\b[^>]*(?:id|class)=["'][^"']*(?:electIndexNotice|ajax_container|elect_?box|profile|panel|card|notice_?box)[^"']*["'][^>]*>|<fieldset\b[^>]*>/gi)
+  ]
+  const cardBefore = cardOpenMatches.length > 0
+    ? beforeHtml.slice(cardOpenMatches[cardOpenMatches.length - 1].index ?? 0)
+    : beforeHtml
+
   const headingMatches = [
-    ...beforeHtml.matchAll(/<(h[1-5]|legend|th)\b[^>]*>([\s\S]*?)<\/\1>/gi),
-    ...beforeHtml.matchAll(/<(div|span|p|b|strong)\b[^>]*class=["'][^"']*(?:title|head|name)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi)
+    ...cardBefore.matchAll(/<(h[1-5]|legend|th)\b[^>]*>([\s\S]*?)<\/\1>/gi),
+    ...cardBefore.matchAll(/<(div|span|p|b|strong)\b[^>]*class=["'][^"']*(?:title|head|name)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi)
   ].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
 
-  for (let i = headingMatches.length - 1; i >= 0; i -= 1) {
-    const candidate = visibleText(headingMatches[i][2])
-    if (candidate && candidate.length <= 60 && !isGenericActionLabel(candidate) && !isGenericNoticeHeading(candidate) && candidate !== timeRange) {
-      return candidate
-    }
-  }
-
-  for (const match of windowHtml.matchAll(/<(b|strong|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+  for (const match of headingMatches) {
     const candidate = visibleText(match[2])
-    if (
-      candidate &&
-      candidate.length <= 60 &&
-      !isGenericActionLabel(candidate) &&
-      !isGenericNoticeHeading(candidate) &&
-      candidate !== timeRange &&
-      candidate !== term &&
-      !/^\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}/.test(candidate)
-    ) {
-      return candidate
-    }
+    if (!isNoiseTitle(candidate, timeRange, term)) return candidate
   }
 
-  const lines = beforeHtml
+  for (const match of cardBefore.matchAll(/<(b|strong|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const candidate = visibleText(match[2])
+    const namedMatch = candidate.match(/^(?:轮次名称|选课名称|选课批次)[:：]\s*(.+)$/)
+    const normalized = namedMatch ? namedMatch[1].trim() : candidate
+    if (!isNoiseTitle(normalized, timeRange, term)) return normalized
+  }
+
+  const lines = cardBefore
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '\n')
     .replace(/<\/?(?:div|p|br|li|tr|td|h[1-6]|legend|fieldset|table)\b[^>]*>/gi, '\n')
     .replace(/<[^>]*>/g, ' ')
     .split(/\r?\n/)
     .map((line) => decodeEntities(line).replace(/\s+/g, ' ').trim())
-    .filter((line) => line && line.length <= 60 && !isGenericActionLabel(line) && !isGenericNoticeHeading(line) && line !== timeRange)
+    .filter((line) => !isNoiseTitle(line, timeRange, term))
 
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (/选课|公选|通识|专业|重修|补退选|正选|预选|体育|轮次|批次/.test(lines[i])) return lines[i]
+  for (const line of lines) {
+    if (/选课|公选|通识|专业|重修|补退选|正选|预选|体育|轮次|批次|学期/.test(line)) return line
   }
   return undefined
 }
@@ -229,7 +240,7 @@ export function parseElectiveProfilesHtml(html: string): ElectiveProfile[] {
     profiles.set(id, { id, name: rawName, term, timeRange, notice, open, enterUrl: urlFor('defaultPage', 'electionProfile.id', id) })
   }
 
-  const standaloneMatches = [...html.matchAll(/<(a|button)\b[^>]*>[\s\S]*?<\/\1>|<input\b[^>]*>/gi)]
+  const standaloneMatches = [...html.matchAll(/<(a|button)\b[^>]*>[\s\S]*?<\/\1>/gi)]
   const anchors: Array<{ id: string; start: number; end: number; block: string }> = []
   for (const match of standaloneMatches) {
     const block = match[0]

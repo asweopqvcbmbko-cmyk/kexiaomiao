@@ -9,7 +9,8 @@ import { Icon } from '../icons'
 import {
   annotateElectiveCourses,
   computePublicElectiveAudit,
-  filterAndSortElectiveCourses
+  filterAndSortElectiveCourses,
+  inferTimetableTerm
 } from '../lib/electives'
 import type {
   AnnotatedElectiveCourse,
@@ -236,17 +237,18 @@ export function CourseSelectionPage(props: CourseSelectionPageProps) {
   const electedInRound = useMemo(() => courses.filter((c) => c.elected), [courses])
 
   // 动态计算公选课 12 学分进度：本轮新选/退选实时反映到进度条；同学期已挂科的课不再计为在修
+  const timetableTerm = useMemo(() => inferTimetableTerm(table, grades), [table, grades])
   const liveAudit = useMemo(
     () =>
       computePublicElectiveAudit(
         grades,
         [
-          ...timetableCourses.map((c) => ({ ...c, term: table?.term })),
+          ...timetableCourses.map((c) => ({ ...c, term: timetableTerm })),
           ...electedInRound.map((c) => ({ ...c, term: activeProfile?.term || '__elective_round__' }))
         ],
         { hasGradeHistory: Boolean(gradesData) }
       ),
-    [grades, timetableCourses, table?.term, electedInRound, activeProfile?.term, gradesData]
+    [grades, timetableCourses, timetableTerm, electedInRound, activeProfile?.term, gradesData]
   )
 
   const annotated = useMemo(
@@ -490,17 +492,21 @@ export function CourseSelectionPage(props: CourseSelectionPageProps) {
 
           {profiles.length > 1 ? (
             <div className="cs-rounds" role="group" aria-label="选择选课轮次">
-              {profiles.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`cs-round-btn${p.id === activeProfileId ? ' is-on' : ''}`}
-                  aria-pressed={p.id === activeProfileId}
-                  onClick={() => handleSelectProfile(p.id)}
-                >
-                  {p.name || p.term || `轮次 ${p.id}`}
-                </button>
-              ))}
+              {profiles.map((p, idx) => {
+                const rawLabel = p.name || p.term || `轮次 ${idx + 1}`
+                const duplicated = profiles.some((other, oIdx) => oIdx !== idx && (other.name || other.term || `轮次 ${oIdx + 1}`) === rawLabel)
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`cs-round-btn${p.id === activeProfileId ? ' is-on' : ''}`}
+                    aria-pressed={p.id === activeProfileId}
+                    onClick={() => handleSelectProfile(p.id)}
+                  >
+                    {duplicated ? `${rawLabel} (${idx + 1})` : rawLabel}
+                  </button>
+                )
+              })}
             </div>
           ) : null}
 

@@ -1,4 +1,4 @@
-import type { Course, GradeRecord, GradesResult, Slot } from '../types.ts'
+import type { Course, CourseTable, GradeRecord, GradesResult, Slot } from '../types.ts'
 import { lookupHaustOnlineElective } from './haust-online-electives.ts'
 import type {
   AnnotatedElectiveCourse, ElectiveConflict, ElectiveCourse, ElectiveDuplicateKind, ElectiveFilterState,
@@ -22,6 +22,37 @@ export function normalizeTermKey(term?: string): string {
     return `${match[1]}-${match[2]}-${semMap[match[3]] ?? match[3]}`
   }
   return s.toLowerCase().replace(/\s+/g, '')
+}
+
+export function inferTimetableTerm(
+  table: Pick<CourseTable, 'term' | 'fetchedAt' | 'courses'> | null | undefined,
+  grades: GradeInput
+): string {
+  if (!table) return ''
+  const explicit = normalizeTermKey(table.term)
+  if (/^20\d{2}-20\d{2}-[123]$/.test(explicit)) return explicit
+
+  const courses = table.courses ?? []
+  if (courses.length > 0) {
+    const matchedTerms = gradeRows(grades)
+      .filter((g) => g.passed === true && courses.some((c) => sameCourse(g, c)))
+      .map((g) => normalizeTermKey(g.term))
+      .filter((t) => /^20\d{2}-20\d{2}-[123]$/.test(t))
+      .sort()
+    if (matchedTerms.length > 0) return matchedTerms[matchedTerms.length - 1]
+  }
+
+  if (table.fetchedAt) {
+    const d = new Date(table.fetchedAt)
+    if (Number.isFinite(d.getTime())) {
+      const y = d.getFullYear()
+      const m = d.getMonth() + 1
+      if (m >= 8) return `${y}-${y + 1}-1`
+      if (m === 1) return `${y - 1}-${y}-1`
+      return `${y - 1}-${y}-2`
+    }
+  }
+  return ''
 }
 
 export function normalizePublicElectiveBucket(category?: string): PublicElectiveBucketId | null {

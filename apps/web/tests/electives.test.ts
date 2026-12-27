@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import {
   annotateElectiveCourses, computePublicElectiveAudit, decodeEamsWeekState, detectDuplicateCourse, detectOnlineCourse,
-  filterAndSortElectiveCourses, findCourseConflicts, normalizePublicElectiveBucket, parseWeeksSet
+  filterAndSortElectiveCourses, findCourseConflicts, inferTimetableTerm, normalizePublicElectiveBucket, parseWeeksSet
 } from '../src/lib/electives.ts'
 import {
   ELECTIVE_PORTAL_URL, assertElectiveUrl, fetchElectiveData, fetchElectiveProfiles, operateElective, parseElectiveCountsScript,
@@ -77,6 +77,34 @@ test('same-term failed course is not counted as in progress, while retake in a l
     [{ code: '6111707', name: '网络空间安全概论', category: '自然科学类', credits: '2', term: '2026-2027 2' }]
   )
   assert.equal(nextTermRetake.inProgressRawTotal, 2)
+
+  // Real device case: table.term is empty (ignoreHead=1), infer from passed courses in the same timetable
+  const inferredGrades = [
+    { ...grade('PROB1', '基础教育课程平台', 2.5, true, '概率论与数理统计D'), term: '2026-2027 1' },
+    failed
+  ]
+  const inferredTable = {
+    term: '',
+    fetchedAt: '2026-12-28T00:30:00+08:00',
+    courses: [
+      { code: 'PROB1', name: '概率论与数理统计D', category: '基础教育课程平台', credits: '2.5' },
+      { code: '6111707', name: '网络空间安全概论', category: '自然科学类', credits: '2' },
+      { code: 'ART1', name: '电影音乐', category: '艺体教育类', credits: '2' }
+    ]
+  }
+  assert.equal(inferTimetableTerm(inferredTable, inferredGrades), '2026-2027-1')
+  const inferredAudit = computePublicElectiveAudit(inferredGrades, inferredTable.courses, {
+    term: inferTimetableTerm(inferredTable, inferredGrades)
+  })
+  assert.equal(inferredAudit.inProgressRawTotal, 2)
+  assert.deepEqual(inferredAudit.inProgressBuckets.map((b) => b.id), ['arts_pe'])
+  assert.equal(inferredAudit.buckets[0].inProgressCredits, 0)
+
+  // Fallback to fetchedAt when no passed grade matches current timetable
+  assert.equal(
+    inferTimetableTerm({ term: '', fetchedAt: '2027-03-01T10:00:00+08:00', courses: [] }, [failed]),
+    '2026-2027-2'
+  )
 })
 
 test('online, hybrid and exact week/day/period intersections', () => {
@@ -144,19 +172,24 @@ test('EAMS parsers use literal data with no execution and reject ambiguous resul
   assert.ok(profile.enterUrl.endsWith('electionProfile.id=7'))
 
   const supwisdomDivHtml = `
+    <input type="hidden" name="electionProfile.id" value="999" />
     <div class="electIndexNotice">
       <h3>2026-2027学年2学期 公共选修课第一轮</h3>
       <p>选课时间：2026-12-28 09:00 ~ 2026-12-30 17:00</p>
+      <h4>选课限制</h4>
+      <p>仅限在校本科生</p>
       <a href="stdElectCourse!defaultPage.action?electionProfile.id=101">进入选课&gt;&gt;&gt;&gt;</a>
     </div>
     <div class="electIndexNotice">
       <h3>2026-2027学年2学期 专业课正选</h3>
       <p>选课时间：2026-12-29 09:00 ~ 2026-12-31 17:00</p>
+      <b>选课限制</b>
       <a href="stdElectCourse!defaultPage.action?electionProfile.id=102">进入选课&gt;&gt;&gt;&gt;</a>
     </div>
     <div class="electIndexNotice">
       <h3>重修选课批次</h3>
       <p>选课时间：2027-01-05 09:00 ~ 2027-01-06 17:00</p>
+      <b>选课限制：</b>
       <a href="stdElectCourse!defaultPage.action?electionProfile.id=103">进入选课&gt;&gt;&gt;&gt;</a>
     </div>
   `
@@ -166,6 +199,7 @@ test('EAMS parsers use literal data with no execution and reject ambiguous resul
     ['102', '2026-2027学年2学期 专业课正选'],
     ['103', '重修选课批次']
   ])
+  assert.ok(divProfiles.every((p) => p.name !== '选课限制' && !p.name.includes('进入选课')))
   const bareProfiles = parseElectiveProfilesHtml(
     '<a href="stdElectCourse!defaultPage.action?electionProfile.id=201">进入选课>>>></a>' +
     '<a href="stdElectCourse!defaultPage.action?electionProfile.id=202">进入选课>>>></a>'

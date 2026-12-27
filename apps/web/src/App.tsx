@@ -83,7 +83,7 @@ import { clearCachedFitness, readCachedFitness } from './lib/grades'
 import type { FitnessResult, GradesResult } from './types'
 import { clearGradeDraft } from './lib/grade-draft'
 import { clearExamResourcePrefs } from './lib/exam-resource-match'
-import { computePublicElectiveAudit } from './lib/electives'
+import { computePublicElectiveAudit, inferTimetableTerm } from './lib/electives'
 import {
   clearDismissedExams,
   dismissAllFinishedExams,
@@ -1833,7 +1833,7 @@ export default function App() {
   const publicElectiveAudit = useMemo(
     () =>
       computePublicElectiveAudit(gradesData?.grades ?? [], effectiveTable?.courses ?? [], {
-        term: effectiveTable?.term,
+        term: inferTimetableTerm(effectiveTable, gradesData),
         hasGradeHistory: Boolean(gradesData)
       }),
     [gradesData, effectiveTable]

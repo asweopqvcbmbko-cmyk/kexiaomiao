@@ -7,6 +7,7 @@ import { AnimatedNumber } from '../components/AnimatedNumber'
 import {
   PUBLIC_ELECTIVE_RULES,
   computePublicElectiveAudit,
+  inferTimetableTerm,
   isPublicElectiveCategory,
   normalizePublicElectiveBucket
 } from '../lib/electives'
@@ -123,7 +124,7 @@ export function GradesPage(props: {
   const publicElectiveAudit = useMemo(
     () =>
       computePublicElectiveAudit(grades, props.table?.courses ?? [], {
-        term: props.table?.term,
+        term: inferTimetableTerm(props.table, grades),
         hasGradeHistory: Boolean(props.data)
       }),
     [grades, props.table, props.data]
