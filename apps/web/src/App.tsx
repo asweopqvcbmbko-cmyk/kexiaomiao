@@ -37,6 +37,7 @@ const FoodPickerPage = lazy(() => import('./pages/FoodPickerPage').then((m) => (
 const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ default: m.GradesPage })))
 const FitnessPage = lazy(() => import('./pages/FitnessPage').then((m) => ({ default: m.FitnessPage })))
 const ParcelsPage = lazy(() => import('./pages/ParcelsPage').then((m) => ({ default: m.ParcelsPage })))
+const CourseSelectionPage = lazy(() => import('./pages/CourseSelectionPage').then((m) => ({ default: m.CourseSelectionPage })))
 import { CourseAlarmModal } from './components/CourseAlarmModal'
 import { DdlAlertModal } from './components/DdlAlertModal'
 import { TermReportModal } from './components/TermReportModal'
@@ -82,6 +83,18 @@ import { clearCachedFitness, readCachedFitness } from './lib/grades'
 import type { FitnessResult, GradesResult } from './types'
 import { clearGradeDraft } from './lib/grade-draft'
 import { clearExamResourcePrefs } from './lib/exam-resource-match'
+import { computePublicElectiveAudit } from './lib/electives'
+import {
+  clearDismissedExams,
+  dismissAllFinishedExams,
+  dismissFinishedExam,
+  examDismissKey,
+  isExamFinished,
+  partitionExams,
+  readDismissedExamKeys,
+  restoreDismissedExam
+} from './lib/exam-dismiss'
+import type { PublicElectiveBucketId } from './types/electives'
 import {
   isStudentRelevantNotice,
   readStudentNoticeFilter,
@@ -212,7 +225,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'fitness' | 'ai' | 'parcels'
+type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'fitness' | 'ai' | 'parcels' | 'electives'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -563,7 +576,10 @@ export default function App() {
   const effectiveTable = useMemo(() => applyScheduleEdits(table, scheduleEdits), [table, scheduleEdits])
   const scheduleEditCount = useMemo(() => countScheduleEdits(scheduleEdits), [scheduleEdits])
   const [exams, setExams] = useState<Exam[]>(() => initialDemo?.exams ?? boot.snapshot?.exams ?? [])
-  const [gradesData, setGradesData] = useState<GradesResult | null>(null)
+  const [dismissedExamKeys, setDismissedExamKeys] = useState<string[]>(() => (boot.demoMode ? [] : readDismissedExamKeys()))
+  const [electiveInitialBucket, setElectiveInitialBucket] = useState<PublicElectiveBucketId | 'all'>('all')
+  const [electiveSessionKey, setElectiveSessionKey] = useState(0)
+  const [gradesData, setGradesData] = useState<GradesResult | null>(() => initialDemo?.grades ?? null)
   const [gradesRefreshing, setGradesRefreshing] = useState(false)
   const gradeRequestSession = useRef<number | null>(null)
   const [fitnessData, setFitnessData] = useState<FitnessResult | null>(() => readCachedFitness())
@@ -1642,6 +1658,9 @@ export default function App() {
     setHubTab('resources')
     setTable(null)
     setExams([])
+    setDismissedExamKeys(clearDismissedExams())
+    setElectiveInitialBucket('all')
+    setElectiveSessionKey((k) => k + 1)
     setGradesData(null)
     setGradesRefreshing(false)
     setFitnessData(null)
@@ -1807,6 +1826,17 @@ export default function App() {
   )
 
   const examList = useMemo(() => examsSorted(exams), [exams])
+  const visibleExamList = useMemo(
+    () => partitionExams(examList, dismissedExamKeys).visible,
+    [examList, dismissedExamKeys]
+  )
+  const publicElectiveAudit = useMemo(
+    () =>
+      computePublicElectiveAudit(gradesData?.grades ?? [], effectiveTable?.courses ?? [], {
+        hasGradeHistory: Boolean(gradesData)
+      }),
+    [gradesData, effectiveTable]
+  )
   const nextExam = (() => {
     const now = new Date()
     for (const ex of examList) {
@@ -2022,6 +2052,8 @@ export default function App() {
     setStatus(demo.status)
     setTable(demo.table)
     setExams(demo.exams)
+    setGradesData(demo.grades)
+    setDismissedExamKeys([])
     setNotices(demo.notices)
     setNoticesStale(false)
     setNoticesAuthRequired(false)
@@ -2040,6 +2072,9 @@ export default function App() {
     setShowDemoTip(false)
     setTable(null)
     setExams([])
+    setDismissedExamKeys(readDismissedExamKeys())
+    setElectiveInitialBucket('all')
+    setElectiveSessionKey((k) => k + 1)
     setGradesData(null)
     setFitnessData(null)
     clearCachedFitness()
@@ -2708,7 +2743,7 @@ export default function App() {
           anchor,
           fromWeek: 1,
           toWeek: 20,
-          exams: examList,
+          exams: visibleExamList,
           todos: (chaoxingDash?.works || [])
             .filter((w) => w.uncommitted && !isChaoxingWorkExpired(w))
             .map((w) => ({
@@ -3124,6 +3159,53 @@ export default function App() {
     if (gradesActive && !gradesData) void refreshGrades(false)
   }, [gradesActive, gradesData, refreshGrades])
 
+  useEffect(() => {
+    if ((sub === 'electives' || sub === 'schedule') && status?.loggedIn && !demoMode && !gradesData && !gradesRefreshing) {
+      void refreshGrades(false)
+    }
+  }, [sub, status?.loggedIn, demoMode, gradesData, gradesRefreshing, refreshGrades])
+
+  const openCourseSelection = useCallback((bucket?: PublicElectiveBucketId) => {
+    setElectiveInitialBucket(bucket ?? 'all')
+    setSub('electives')
+  }, [])
+
+  const handleDismissExam = useCallback(
+    (exam: Exam) => {
+      setDismissedExamKeys((prev) =>
+        demoMode
+          ? isExamFinished(exam)
+            ? [...new Set([...prev, examDismissKey(exam)])]
+            : prev
+          : dismissFinishedExam(exam, prev)
+      )
+      toast('已移除该场已考完考试，可在底部恢复')
+    },
+    [demoMode, toast]
+  )
+
+  const handleDismissAllFinishedExams = useCallback(() => {
+    setDismissedExamKeys((prev) =>
+      demoMode
+        ? [...new Set([...prev, ...examList.filter((e) => isExamFinished(e)).map(examDismissKey)])]
+        : dismissAllFinishedExams(examList, prev)
+    )
+    toast('已清理全部已考完考试，可在底部随时恢复')
+  }, [demoMode, examList, toast])
+
+  const handleRestoreExam = useCallback(
+    (key: string) => {
+      setDismissedExamKeys((prev) => (demoMode ? prev.filter((k) => k !== key) : restoreDismissedExam(key, prev)))
+      toast('已恢复显示该场考试')
+    },
+    [demoMode, toast]
+  )
+
+  const handleRestoreAllExams = useCallback(() => {
+    setDismissedExamKeys(() => (demoMode ? [] : clearDismissedExams()))
+    toast('已恢复显示全部已移除考试')
+  }, [demoMode, toast])
+
   const body = (() => {
     if (sub === 'ai')
       return (
@@ -3195,6 +3277,25 @@ export default function App() {
         </Suspense>
       )
     }
+    if (sub === 'electives')
+      return (
+        <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载选课中心…</div>}>
+          <CourseSelectionPage
+            key={electiveSessionKey}
+            loggedIn={!!status?.loggedIn}
+            demoMode={demoMode}
+            table={effectiveTable}
+            gradesData={gradesData}
+            gradesRefreshing={gradesRefreshing}
+            initialBucket={electiveInitialBucket}
+            onBack={() => setSub(null)}
+            onLogin={onLoginTap}
+            onRefreshGrades={() => void refreshGrades(true)}
+            onRefreshCourses={() => void refreshAll({ force: true })}
+            onToast={toast}
+          />
+        </Suspense>
+      )
     if (sub === 'fitness')
       return (
         <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载体质测试…</div>}>
@@ -3306,6 +3407,7 @@ export default function App() {
                   refreshing={gradesRefreshing}
                   onRefresh={() => void refreshGrades()}
                   onLogin={onLoginTap}
+                  onOpenCourseSelection={openCourseSelection}
                 />
               </Suspense>
             }
@@ -3384,11 +3486,24 @@ export default function App() {
     if (sub === 'card')
       return <CardPage view={cdView} refreshing={refreshing} onRefresh={manualRefresh} onBack={() => setSub(null)} />
     if (sub === 'exam')
-      return <ExamPage onLocate={room => {
-        setMapFocusRoom(room)
-        setSub(null)
-        setTab('home')
-      }} exams={examList} refreshing={refreshing} onRefresh={manualRefresh} onBack={() => setSub(null)} />
+      return (
+        <ExamPage
+          onLocate={(room) => {
+            setMapFocusRoom(room)
+            setSub(null)
+            setTab('home')
+          }}
+          exams={examList}
+          refreshing={refreshing}
+          onRefresh={manualRefresh}
+          onBack={() => setSub(null)}
+          dismissedKeys={dismissedExamKeys}
+          onDismissExam={handleDismissExam}
+          onDismissAllFinished={handleDismissAllFinishedExams}
+          onRestoreExam={handleRestoreExam}
+          onRestoreAllExams={handleRestoreAllExams}
+        />
+      )
     if (sub === 'schedule')
       return (
         <Schedule
@@ -3448,6 +3563,10 @@ export default function App() {
           courseAlarmEnabled={courseAlarmPrefs.enabled}
           onOpenCourseAlarm={() => setCourseAlarmOpen(true)}
           onConflict={() => setModal({ kind: 'conflict' })}
+          publicElectiveAudit={publicElectiveAudit}
+          gradesRefreshing={gradesRefreshing}
+          onSyncGrades={() => void refreshGrades(true)}
+          onOpenCourseSelection={openCourseSelection}
           loggedIn={!!status?.loggedIn}
           hasTable={hasTable}
           courseError={courseError}
@@ -3533,8 +3652,10 @@ export default function App() {
           fitnessData={fitnessData}
           parcelsPendingCount={parcels.filter((p) => !p.pickedUpAt).length}
           parcelsNextCode={parcels.find((p) => !p.pickedUpAt)?.code ?? null}
+          publicElectiveAudit={publicElectiveAudit}
           onOpenGrades={openGrades}
           onOpenFitness={() => setSub('fitness')}
+          onOpenElectives={openCourseSelection}
           onOpenParcels={() => {
             recordFeatureUse('parcels')
             setSub('parcels')

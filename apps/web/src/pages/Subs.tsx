@@ -5,6 +5,7 @@ import { CollegePickerModal } from '../components/CollegePickerModal'
 import { daysUntil, noticeDate, noticeKey, openAtLabel, type chargerView } from '../adapters'
 import { getCollegeById, getSubscribedCollegeSources, readSubscribedColleges, writeSubscribedColleges } from '../college-notices'
 import { haptic } from '../haptics'
+import { examDismissKey, isExamFinished, partitionExams } from '../lib/exam-dismiss'
 import type { Exam, NoticeItem } from '../types'
 
 /** 子页外壳：与主页面同样的 topbar，多一个返回按钮 */
@@ -343,24 +344,74 @@ export function CardPage(props: {
   )
 }
 
-export function ExamPage(props: { onLocate: (room: string) => void; exams: Exam[]; refreshing: boolean; onRefresh: () => void; onBack: () => void }) {
+export function ExamPage(props: {
+  onLocate: (room: string) => void
+  exams: Exam[]
+  refreshing: boolean
+  onRefresh: () => void
+  onBack: () => void
+  dismissedKeys?: string[]
+  onDismissExam?: (exam: Exam) => void
+  onDismissAllFinished?: () => void
+  onRestoreExam?: (key: string) => void
+  onRestoreAllExams?: () => void
+}) {
+  const [showHidden, setShowHidden] = useState(false)
+  const { visible, upcoming, finishedVisible, dismissedFinished } = useMemo(
+    () => partitionExams(props.exams, props.dismissedKeys ?? []),
+    [props.exams, props.dismissedKeys]
+  )
+  const subText = props.exams.length
+    ? `待考 ${upcoming.length} 场 · 共 ${props.exams.length} 场${dismissedFinished.length ? `（已移除 ${dismissedFinished.length} 场）` : ''}`
+    : '暂无数据'
+
   return (
     <SubShell
       title="考试安排"
-      sub={props.exams.length ? `已发布 ${props.exams.length} 场` : '暂无数据'}
+      sub={subText}
       eyebrow="EXAMS"
       refreshing={props.refreshing}
       onRefresh={props.onRefresh}
       onBack={props.onBack}
     >
-      {props.exams.length ? (
+      {finishedVisible.length > 0 && props.onDismissAllFinished ? (
+        <div
+          className="card"
+          style={{
+            padding: '10px 14px',
+            marginBottom: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10
+          }}
+        >
+          <span style={{ fontSize: 12.5, color: 'var(--ik-slate)' }}>
+            有 <b style={{ color: 'var(--ik-ink)' }}>{finishedVisible.length}</b> 场考试已结束
+          </span>
+          <button
+            type="button"
+            className="demo-banner-btn"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            onClick={() => {
+              haptic('light')
+              props.onDismissAllFinished?.()
+            }}
+          >
+            一键移除已考完
+          </button>
+        </div>
+      ) : null}
+
+      {visible.length ? (
         <div className="card">
-          {props.exams.map((e, i) => {
+          {visible.map((e, i) => {
+            const finished = isExamFinished(e)
             const days = daysUntil(e)
             return (
-              <div className="taskrow" key={`${e.code}-${i}`} style={{ alignItems: 'flex-start' }}>
+              <div className="taskrow" key={`${examDismissKey(e)}-${i}`} style={{ alignItems: 'flex-start' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <b style={{ fontSize: 14 }}>{e.name}</b>
+                  <b style={{ fontSize: 14, opacity: finished ? 0.72 : 1 }}>{e.name}</b>
                   <small style={{ display: 'block', marginTop: 4 }}>
                     {openAtLabel(e)} {e.time} · {e.room}
                     {e.seat ? ` · 座位 ${e.seat}` : ''}
@@ -368,17 +419,128 @@ export function ExamPage(props: { onLocate: (room: string) => void; exams: Exam[
                       <button className="demo-banner-btn" onClick={() => props.onLocate(e.room)}>定位考场</button>}
                   </small>
                 </div>
-                <span className="due" style={{ flexShrink: 0, color: days != null && days <= 14 ? 'var(--danger)' : 'var(--muted)' }}>
-                  {days == null ? '—' : days < 0 ? '已结束' : `${days} 天`}
-                </span>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flexShrink: 0 }}>
+                  <span className="due" style={{ color: finished ? 'var(--muted)' : days != null && days <= 14 ? 'var(--danger)' : 'var(--muted)' }}>
+                    {finished ? '已结束' : days == null ? '—' : days <= 0 ? '今天' : `${days} 天`}
+                  </span>
+                  {finished && props.onDismissExam ? (
+                    <button
+                      type="button"
+                      aria-label={`移除已考完考试 ${e.name}`}
+                      onClick={() => {
+                        haptic('light')
+                        props.onDismissExam?.(e)
+                      }}
+                      style={{
+                        padding: '2px 9px',
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 650,
+                        color: 'var(--ik-slate)',
+                        background: 'var(--ik-chip)'
+                      }}
+                    >
+                      移除
+                    </button>
+                  ) : null}
+                </div>
               </div>
             )
           })}
         </div>
+      ) : dismissedFinished.length > 0 ? (
+        <Empty title="已结束的考试已全部移除" sub="需要核对时可在下方随时恢复显示。" icon="check" />
       ) : (
         <Empty title="教务还没发布考试安排" sub="发布后这里会自动出现。" icon="cap" />
       )}
-      <p className="footer-note">数据来自教务系统考试安排</p>
+
+      {dismissedFinished.length > 0 ? (
+        <div className="card" style={{ marginTop: 12, overflow: 'hidden' }}>
+          <div
+            style={{
+              padding: '10px 14px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10
+            }}
+          >
+            <button
+              type="button"
+              aria-expanded={showHidden}
+              onClick={() => {
+                haptic('light')
+                setShowHidden((v) => !v)
+              }}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12.5,
+                fontWeight: 650,
+                color: 'var(--ik-slate)'
+              }}
+            >
+              <span>已移除 {dismissedFinished.length} 场已考完考试</span>
+              <span style={{ fontSize: 11, color: 'var(--ik-grey)' }}>
+                {showHidden ? '收起' : '展开'}
+              </span>
+            </button>
+            {props.onRestoreAllExams ? (
+              <button
+                type="button"
+                className="demo-banner-btn"
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                onClick={() => {
+                  haptic('light')
+                  props.onRestoreAllExams?.()
+                }}
+              >
+                全部恢复
+              </button>
+            ) : null}
+          </div>
+          {showHidden ? (
+            <div style={{ borderTop: '1px solid var(--line)' }}>
+              {dismissedFinished.map((e, i) => {
+                const key = examDismissKey(e)
+                return (
+                  <div className="taskrow" key={`hidden-${key}-${i}`} style={{ alignItems: 'center', opacity: 0.78 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <b style={{ fontSize: 13.5 }}>{e.name}</b>
+                      <small style={{ display: 'block', marginTop: 2 }}>
+                        {openAtLabel(e)} {e.time}
+                      </small>
+                    </div>
+                    {props.onRestoreExam ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic('light')
+                          props.onRestoreExam?.(key)
+                        }}
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 650,
+                          color: 'var(--ik-iris)',
+                          background: 'var(--ik-iris-tint)',
+                          flexShrink: 0
+                        }}
+                      >
+                        恢复
+                      </button>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <p className="footer-note">数据来自教务系统考试安排 · 仅对已结束考试支持本地移除（不上传云端）</p>
     </SubShell>
   )
 }

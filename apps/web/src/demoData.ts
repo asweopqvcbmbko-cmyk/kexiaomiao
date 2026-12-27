@@ -2,7 +2,8 @@
  * 分发隔离用静态演示数据（Demo Mode）。
  * 不含任何个人真实学号、宿舍校验码或会话凭据，供未绑定用户零门槛体验完整界面。
  */
-import type { CardInfo, ChaoxingDashboard, ChargerData, CourseTable, Exam, NoticeBody, NoticeItem, SessionStatus } from './types'
+import type { CardInfo, ChaoxingDashboard, ChargerData, CourseTable, Exam, GradesResult, NoticeBody, NoticeItem, SessionStatus } from './types'
+import type { ElectiveCourse, ElectiveProfile } from './types/electives'
 import type { AirconElectricityResult, AirconRoom } from './types/aircon-electricity'
 
 function todayIsoDate(offsetDays = 0) {
@@ -84,6 +85,18 @@ export function buildDemoBundle() {
   const exams: Exam[] = [
     {
       batch: '期末考试（示例）',
+      code: 'DEMO102',
+      name: '大学英语C(2)',
+      type: '闭卷',
+      date: todayIsoDate(-3),
+      time: '09:00-11:00',
+      room: '开元公教1-204',
+      seat: '11',
+      status: '正常',
+      note: ''
+    },
+    {
+      batch: '期末考试（示例）',
       code: 'DEMO204',
       name: '数据结构与算法',
       type: '闭卷',
@@ -107,6 +120,72 @@ export function buildDemoBundle() {
       note: ''
     }
   ]
+
+  const grades: GradesResult = {
+    fetchedAt: nowIso,
+    grades: [
+      {
+        id: 'demo-g-1',
+        term: '2025-2026 2',
+        code: 'DEMO_PY',
+        name: 'Python程序设计',
+        category: '自然科学类',
+        credits: 2,
+        scoreText: '91',
+        scoreNum: 91,
+        gpa: 4.1,
+        passed: true
+      },
+      {
+        id: 'demo-g-2',
+        term: '2025-2026 2',
+        code: 'DEMO_CX',
+        name: '大学生心理健康与创业心理',
+        category: '创新创业类',
+        credits: 2,
+        scoreText: '良好',
+        scoreNum: 85,
+        gpa: 3.5,
+        passed: true
+      },
+      {
+        id: 'demo-g-3',
+        term: '2025-2026 1',
+        code: 'DEMO_MA',
+        name: '高等数学A(1)',
+        category: '基础教育课程平台',
+        credits: 5,
+        scoreText: '82',
+        scoreNum: 82,
+        gpa: 3.2,
+        passed: true
+      },
+      {
+        id: 'demo-g-4',
+        term: '2025-2026 1',
+        code: 'DEMO_AI',
+        name: '人工智能导论',
+        category: '信息技术',
+        credits: 1,
+        scoreText: '88',
+        scoreNum: 88,
+        gpa: 3.8,
+        passed: true
+      },
+      {
+        id: 'demo-g-5',
+        term: '2025-2026 2',
+        code: 'DEMO_ME',
+        name: '理论力学C',
+        category: '基础教育课程平台',
+        credits: 3,
+        scoreText: '54',
+        scoreNum: 54,
+        gpa: 0,
+        passed: false
+      }
+    ]
+  }
 
   const notices: NoticeItem[] = [
     {
@@ -190,7 +269,204 @@ export function buildDemoBundle() {
     }
   }
 
-  return { status, table, exams, notices, chargers, card, airconRoom, airconResult }
+  return { status, table, exams, grades, notices, chargers, card, airconRoom, airconResult }
+}
+
+export function buildDemoElectiveBundle(): {
+  profiles: ElectiveProfile[]
+  courses: ElectiveCourse[]
+  electedIds: string[]
+} {
+  const wd = todayWeekday()
+  const nextWd = (wd % 7) + 1
+  const profiles: ElectiveProfile[] = [
+    {
+      id: 'demo-round-1',
+      name: '2026-2027学年2学期 公选课第二轮（示例）',
+      term: '2026-2027 2',
+      timeRange: '演示模式 · 模拟选课',
+      notice: '演示数据仅供预览界面与交互流程，不会真实提交教务系统。',
+      open: true,
+      enterUrl: 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/stdElectCourse.action'
+    }
+  ]
+  const courses: ElectiveCourse[] = [
+    {
+      lessonId: 'demo-el-1',
+      no: 'GX001',
+      code: 'DEMO_JY01',
+      name: '职业生涯规划与就业指导',
+      credits: 2,
+      teachers: '周老师',
+      category: '就业指导类',
+      publicBucket: 'career',
+      isPublicElective: true,
+      campus: '线上',
+      teachClass: '全校公选-线上1班',
+      remark: '超星尔雅慕课 · 线上学习考核',
+      weeks: '1-16',
+      slots: [],
+      scheduleText: '线上自主学习（无实体排课）',
+      isOnline: true,
+      onlineLabel: '超星慕课',
+      limitCount: 200,
+      stdCount: 142,
+      elected: false
+    },
+    {
+      lessonId: 'demo-el-2',
+      no: 'GX002',
+      code: 'DEMO_XL01',
+      name: '积极心理学导论',
+      credits: 2,
+      teachers: '林老师',
+      category: '心理健康类',
+      publicBucket: 'mental_health',
+      isPublicElective: true,
+      campus: '线上',
+      teachClass: '全校公选-智慧树1班',
+      remark: '智慧树在线开放课程',
+      weeks: '1-16',
+      slots: [],
+      scheduleText: '线上自主学习（无实体排课）',
+      isOnline: true,
+      onlineLabel: '智慧树',
+      limitCount: 180,
+      stdCount: 118,
+      elected: false
+    },
+    {
+      lessonId: 'demo-el-3',
+      no: 'GX003',
+      code: 'DEMO_RW01',
+      name: '世界文学名著导读',
+      credits: 2,
+      teachers: '陈老师',
+      category: '人文社科类',
+      publicBucket: 'humanities_science',
+      isPublicElective: true,
+      campus: '线上',
+      teachClass: '全校公选-线上2班',
+      remark: '网络教学 · 平时作业+线上考试',
+      weeks: '1-16',
+      slots: [],
+      scheduleText: '线上自主学习（无实体排课）',
+      isOnline: true,
+      onlineLabel: '线上课程',
+      limitCount: 150,
+      stdCount: 96,
+      elected: false
+    },
+    {
+      lessonId: 'demo-el-4',
+      no: 'GX004',
+      code: 'DEMO_YT01',
+      name: '影视艺术赏析',
+      credits: 2,
+      teachers: '吴老师',
+      category: '艺体教育类',
+      publicBucket: 'arts_pe',
+      isPublicElective: true,
+      campus: '线上',
+      teachClass: '全校公选-线上3班',
+      remark: '超星慕课（已预选示例）',
+      weeks: '1-16',
+      slots: [],
+      scheduleText: '线上自主学习（无实体排课）',
+      isOnline: true,
+      onlineLabel: '超星慕课',
+      limitCount: 160,
+      stdCount: 130,
+      elected: true
+    },
+    {
+      lessonId: 'demo-el-5',
+      no: 'GX005',
+      code: 'DEMO_RW02',
+      name: '中国古代建筑鉴赏',
+      credits: 2,
+      teachers: '赵老师',
+      category: '人文社科类',
+      publicBucket: 'humanities_science',
+      isPublicElective: true,
+      campus: '开元校区',
+      teachClass: '开元线下班',
+      remark: '含线下研讨（与示例高数同时间，测试冲突提醒）',
+      weeks: '1-16',
+      slots: [{ weeks: '1-16', weekday: wd, periods: [1, 2], room: '开元公教1-302' }],
+      scheduleText: `1-16周 周${'一二三四五六日'[wd - 1]} 第1-2节 开元公教1-302`,
+      isOnline: false,
+      limitCount: 90,
+      stdCount: 74,
+      elected: false
+    },
+    {
+      lessonId: 'demo-el-6',
+      no: 'GX006',
+      code: 'DEMO_CX02',
+      name: '创业基础实务',
+      credits: 2,
+      teachers: '郑老师',
+      category: '创新创业类',
+      publicBucket: 'innovation',
+      isPublicElective: true,
+      campus: '线上',
+      teachClass: '全校公选-线上4班',
+      remark: '该类别已修满，测试软提醒',
+      weeks: '1-16',
+      slots: [],
+      scheduleText: '线上自主学习（无实体排课）',
+      isOnline: true,
+      onlineLabel: '线上课程',
+      limitCount: 200,
+      stdCount: 105,
+      elected: false
+    },
+    {
+      lessonId: 'demo-el-7',
+      no: 'GX007',
+      code: 'DEMO_PY',
+      name: 'Python程序设计',
+      credits: 2,
+      teachers: '孙老师',
+      category: '自然科学类',
+      publicBucket: 'humanities_science',
+      isPublicElective: true,
+      campus: '线上',
+      teachClass: '全校公选-重复示例班',
+      remark: '与已通过课程同代码，测试重修提醒',
+      weeks: '1-16',
+      slots: [],
+      scheduleText: '线上自主学习（无实体排课）',
+      isOnline: true,
+      onlineLabel: '线上课程',
+      limitCount: 120,
+      stdCount: 88,
+      elected: false
+    },
+    {
+      lessonId: 'demo-el-8',
+      no: 'ZY001',
+      code: 'DEMO_EC01',
+      name: '工程经济学',
+      credits: 2.5,
+      teachers: '刘老师',
+      category: '专业选修',
+      publicBucket: null,
+      isPublicElective: false,
+      campus: '开元校区',
+      teachClass: '专业限选1班',
+      remark: '专业选课标签页示例',
+      weeks: '1-16',
+      slots: [{ weeks: '1-16', weekday: nextWd, periods: [7, 8], room: '工科1-208' }],
+      scheduleText: `1-16周 周${'一二三四五六日'[nextWd - 1]} 第7-8节 工科1-208`,
+      isOnline: false,
+      limitCount: 80,
+      stdCount: 52,
+      elected: false
+    }
+  ]
+  return { profiles, courses, electedIds: ['demo-el-4'] }
 }
 
 export function buildDemoChaoxingDashboard(): ChaoxingDashboard {

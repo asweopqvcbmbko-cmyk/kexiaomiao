@@ -1,8 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Empty } from '../components/ui'
+import { PublicElectiveCard } from '../components/PublicElectiveCard'
 import { haptic } from '../haptics'
 import { Icon } from '../icons'
 import { AnimatedNumber } from '../components/AnimatedNumber'
+import {
+  PUBLIC_ELECTIVE_RULES,
+  computePublicElectiveAudit,
+  isPublicElectiveCategory,
+  normalizePublicElectiveBucket
+} from '../lib/electives'
 import {
   getCourseWeightFactor,
   gradeScoreToGpa5,
@@ -11,6 +18,7 @@ import {
 } from '../lib/grades'
 import { readGradeDraft, saveGradeDraft, type ForecastRow } from '../lib/grade-draft'
 import type { CourseTable, GradeRecord, GradesResult } from '../types'
+import type { PublicElectiveBucketId } from '../types/electives'
 
 type PageTab = 'history' | 'forecast'
 
@@ -22,10 +30,12 @@ export function GradesPage(props: {
   refreshing: boolean
   onRefresh: () => void
   onLogin: () => void
+  onOpenCourseSelection?: (bucket?: PublicElectiveBucketId) => void
 }) {
   const grades = useMemo(() => props.data?.grades ?? [], [props.data])
   const [pageTab, setPageTab] = useState<PageTab>('history')
   const [selectedTerm, setSelectedTerm] = useState<string>('all')
+  const [onlyPublicElective, setOnlyPublicElective] = useState(false)
   const [simMode, setSimMode] = useState(false)
   const [excludedIds, setExcludedIds] = useState<string[]>([])
   const [factorOverrides, setFactorOverrides] = useState<Record<string, 1 | 1.2>>({})
@@ -110,14 +120,28 @@ export function GradesPage(props: {
     [grades, factorOverrides, forecastList]
   )
 
+  const publicElectiveAudit = useMemo(
+    () =>
+      computePublicElectiveAudit(grades, props.table?.courses ?? [], {
+        hasGradeHistory: Boolean(props.data)
+      }),
+    [grades, props.table, props.data]
+  )
+
+  const publicElectiveCount = useMemo(
+    () => grades.filter((g) => isPublicElectiveCategory(g.category)).length,
+    [grades]
+  )
+
   const visibleGrades = useMemo(() => {
     const q = query.trim().toLowerCase()
     return grades.filter((g) => {
       if (selectedTerm !== 'all' && g.term !== selectedTerm) return false
+      if (onlyPublicElective && !isPublicElectiveCategory(g.category)) return false
       if (!q) return true
       return `${g.name} ${g.code} ${g.category} ${g.term}`.toLowerCase().includes(q)
     })
-  }, [grades, selectedTerm, query])
+  }, [grades, selectedTerm, onlyPublicElective, query])
 
   const toggleExclude = (id: string) => {
     haptic('light')
@@ -590,34 +614,53 @@ export function GradesPage(props: {
             ) : null}
           </section>
 
-          {/* 学期筛选胶囊 */}
-          {terms.length > 1 ? (
-            <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}>
-              <button
-                type="button"
-                className={`sheet-chip${selectedTerm === 'all' ? ' is-on' : ''}`}
-                onClick={() => {
-                  haptic('light')
-                  setSelectedTerm('all')
-                }}
-              >
-                全部学期 ({grades.length})
-              </button>
-              {terms.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className={`sheet-chip${selectedTerm === t ? ' is-on' : ''}`}
-                  onClick={() => {
-                    haptic('light')
-                    setSelectedTerm(t)
-                  }}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          {/* 公选课毕业学分进度卡 */}
+          <PublicElectiveCard
+            audit={publicElectiveAudit}
+            mode="compact"
+            onOpenCourseSelection={props.onOpenCourseSelection}
+          />
+
+          {/* 学期与公选筛选胶囊 */}
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}>
+            <button
+              type="button"
+              className={`sheet-chip${selectedTerm === 'all' && !onlyPublicElective ? ' is-on' : ''}`}
+              onClick={() => {
+                haptic('light')
+                setSelectedTerm('all')
+                setOnlyPublicElective(false)
+              }}
+            >
+              全部 ({grades.length})
+            </button>
+            <button
+              type="button"
+              className={`sheet-chip${onlyPublicElective ? ' is-on' : ''}`}
+              aria-pressed={onlyPublicElective}
+              onClick={() => {
+                haptic('light')
+                setOnlyPublicElective((v) => !v)
+              }}
+            >
+              仅看公选 ({publicElectiveCount})
+            </button>
+            {terms.length > 1
+              ? terms.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={`sheet-chip${selectedTerm === t ? ' is-on' : ''}`}
+                    onClick={() => {
+                      haptic('light')
+                      setSelectedTerm(t)
+                    }}
+                  >
+                    {t}
+                  </button>
+                ))
+              : null}
+          </div>
 
           {simMode ? (
             <div
@@ -674,6 +717,8 @@ export function GradesPage(props: {
               const factor = getCourseWeightFactor(g.category, factorOverrides[g.id])
               const gp = g.gpa != null ? g.gpa : g.scoreNum != null ? gradeScoreToGpa5(g.scoreNum) : null
               const cp = gp != null && g.credits > 0 ? Number((g.credits * gp * factor).toFixed(2)) : null
+              const peBucketId = normalizePublicElectiveBucket(g.category)
+              const peBucketLabel = peBucketId ? PUBLIC_ELECTIVE_RULES.find((r) => r.id === peBucketId)?.shortLabel : ''
               return (
                 <div
                   key={g.id}
@@ -717,6 +762,20 @@ export function GradesPage(props: {
                       >
                         ×{factor === 1.2 ? '1.2' : '1.0'}
                       </button>
+                      {peBucketLabel ? (
+                        <span
+                          style={{
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            background: 'var(--ik-iris-tint)',
+                            color: 'var(--ik-iris)',
+                            fontSize: 10.5,
+                            fontWeight: 700
+                          }}
+                        >
+                          {`公选 · ${peBucketLabel}`}
+                        </span>
+                      ) : null}
                     </div>
                     <small style={{ fontSize: 11.5, color: 'var(--ik-slate)' }}>
                       {[

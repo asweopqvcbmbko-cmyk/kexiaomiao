@@ -1,0 +1,428 @@
+/* ── 公选课 12 学分毕业进度卡（Iris Keepsake 风格） ──────────────────── */
+.pec-card {
+  background: var(--ik-card);
+  border-radius: var(--ik-radius-card, 20px);
+  border: 1.2px solid color-mix(in srgb, var(--ik-iris) 22%, transparent);
+  box-shadow: var(--ik-shadow-card);
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pec-card.is-interactive {
+  padding: 11px 12px;
+  border-radius: 18px;
+  gap: 8px;
+}
+
+.pec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pec-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--ik-ink);
+  cursor: pointer;
+}
+
+.pec-title-btn svg {
+  width: 15px;
+  height: 15px;
+  color: var(--ik-grey);
+  transition: transform 0.18s var(--ik-spring);
+}
+
+.pec-title-btn[aria-expanded='true'] svg.pec-chevron {
+  transform: rotate(90deg);
+}
+
+.pec-badge-new {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 750;
+  background: var(--ik-iris-tint);
+  color: var(--ik-iris);
+  flex-shrink: 0;
+}
+
+.pec-link-btn {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ik-iris);
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 2px 4px;
+}
+
+.pec-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ik-slate);
+}
+
+.pec-summary-row strong {
+  color: var(--ik-ink);
+  font-weight: 750;
+}
+
+.pec-summary-row strong.is-done {
+  color: #15804b;
+}
+
+.pec-summary-row strong.is-iris {
+  color: var(--ik-iris);
+}
+
+.pec-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pec-status-pill.is-done {
+  background: #e9f8f0;
+  color: #15804b;
+}
+
+.pec-status-pill.is-inprog {
+  background: var(--ik-iris-tint);
+  color: var(--ik-iris);
+}
+
+.pec-status-pill.is-missing {
+  background: #fdeeef;
+  color: #c2354a;
+}
+
+/* 双色总进度条 */
+.pec-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ik-chip);
+  overflow: hidden;
+  display: flex;
+}
+
+.pec-bar.is-thin {
+  height: 5.5px;
+}
+
+.pec-bar-earned {
+  height: 100%;
+  background: #1ca661;
+  transition: width 0.25s var(--ik-spring);
+}
+
+.pec-bar-inprog {
+  height: 100%;
+  background: var(--ik-iris);
+  transition: width 0.25s var(--ik-spring);
+}
+
+/* 紧凑 2 列 5 桶网格 */
+.pec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.pec-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pec-mini.is-wide {
+  grid-column: span 2;
+}
+
+.pec-mini-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.pec-mini-name {
+  font-weight: 650;
+  color: var(--ik-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pec-mini-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pec-mini-val.is-done {
+  color: #15804b;
+}
+
+.pec-mini-val.is-inprog {
+  color: var(--ik-iris);
+}
+
+.pec-mini-val.is-partial {
+  color: #b46308;
+}
+
+.pec-mini-val.is-missing {
+  color: #c2354a;
+}
+
+.pec-mini-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ik-chip);
+  overflow: hidden;
+  display: flex;
+}
+
+.pec-mini-fill-earned {
+  height: 100%;
+  background: #1ca661;
+}
+
+.pec-mini-fill-earned.is-partial {
+  background: #e6951d;
+}
+
+.pec-mini-fill-inprog {
+  height: 100%;
+  background: var(--ik-iris);
+}
+
+/* 交互筛选胶囊（选课中心） */
+.pec-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pec-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  border: 1.5px solid transparent;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.pec-pill.is-done {
+  background: #e9f8f0;
+  color: #15804b;
+}
+
+.pec-pill.is-partial {
+  background: #fff5e6;
+  color: #b46308;
+}
+
+.pec-pill.is-inprog {
+  background: var(--ik-iris-tint);
+  color: var(--ik-iris);
+}
+
+.pec-pill.is-missing {
+  background: #fdeeef;
+  color: #c2354a;
+}
+
+.pec-pill.is-selected {
+  border-color: var(--ik-iris);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--ik-iris) 26%, transparent);
+}
+
+/* 展开模式两组明细 */
+.pec-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: var(--ik-ground);
+}
+
+.pec-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--ik-ink);
+}
+
+.pec-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pec-bucket-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--ik-card);
+  border: 1px solid var(--ik-hairline);
+}
+
+.pec-bucket-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.pec-bucket-row-top b {
+  color: var(--ik-ink);
+  font-weight: 700;
+}
+
+.pec-course-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pec-course-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--ik-slate);
+  background: var(--ik-chip);
+}
+
+.pec-course-chip.is-enrolled {
+  color: var(--ik-iris);
+  background: var(--ik-iris-tint);
+}
+
+.pec-missing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pec-missing-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #c2354a;
+  background: #fdeeef;
+  border: 1px solid rgba(194, 53, 74, 0.16);
+}
+
+.pec-hint {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ik-iris) 7%, var(--ik-ground));
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ik-slate);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pec-hint-btn {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ik-iris);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pec-cta {
+  width: 100%;
+  height: 38px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--ik-iris-top), var(--ik-iris));
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: var(--ik-shadow-iris);
+}
+
+.pec-cta:disabled {
+  opacity: 0.65;
+}
+
+/* ── 深色模式 ────────────────────────────────────────────────────────── */
+[data-theme='dark'] .pec-status-pill.is-done,
+[data-theme='dark'] .pec-pill.is-done {
+  background: rgba(28, 166, 97, 0.18);
+  color: #5ee6a0;
+}
+
+[data-theme='dark'] .pec-status-pill.is-missing,
+[data-theme='dark'] .pec-pill.is-missing,
+[data-theme='dark'] .pec-missing-btn {
+  background: rgba(242, 131, 140, 0.16);
+  color: #ff9ba3;
+  border-color: rgba(242, 131, 140, 0.25);
+}
+
+[data-theme='dark'] .pec-pill.is-partial {
+  background: rgba(242, 180, 90, 0.16);
+  color: #f7c572;
+}
+
+[data-theme='dark'] .pec-summary-row strong.is-done,
+[data-theme='dark'] .pec-mini-val.is-done {
+  color: #5ee6a0;
+}
+
+[data-theme='dark'] .pec-mini-val.is-partial {
+  color: #f7c572;
+}
+
+[data-theme='dark'] .pec-mini-val.is-missing {
+  color: #ff9ba3;
+}

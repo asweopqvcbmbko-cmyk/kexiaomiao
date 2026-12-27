@@ -2,9 +2,11 @@ import { useAndroidBack } from '../hooks'
 ﻿import { useEffect, useId, useRef, useState, type TouchEvent } from 'react'
 import { Icon } from '../icons'
 import { PageHeader, Empty } from '../components/ui'
+import { PublicElectiveCard } from '../components/PublicElectiveCard'
 import { LiquidSegmented } from '../components/LiquidSegmented'
 import { periodTime, bellTableLabel, weekdayName, type ConflictGroup, type ScheduleExtraItem, type Sess } from '../adapters'
 import { haptic } from '../haptics'
+import type { PublicElectiveAudit, PublicElectiveBucketId } from '../types/electives'
 import './schedule-modern.css'
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7]
@@ -87,6 +89,10 @@ export function Schedule(props: {
   onOpenCalendarSync?: () => void
   courseAlarmEnabled?: boolean
   onOpenCourseAlarm?: () => void
+  publicElectiveAudit?: PublicElectiveAudit | null
+  gradesRefreshing?: boolean
+  onSyncGrades?: () => void
+  onOpenCourseSelection?: (bucket?: PublicElectiveBucketId) => void
 }) {
   const { week, view, day, todayWeekday, isCurrentWeek, dateLabel, dateFull, sessions, conflicts, refreshing } = props
   const extras = props.extras || []
@@ -639,6 +645,19 @@ export function Schedule(props: {
           <Icon name="arrow" />
         </button>
       )}
+
+      {props.publicElectiveAudit && (props.loggedIn || props.hasTable) ? (
+        <div style={{ marginTop: 14 }}>
+          <PublicElectiveCard
+            audit={props.publicElectiveAudit}
+            mode="expanded"
+            title="已修与本学期已选 · 公选课进度"
+            onOpenCourseSelection={props.onOpenCourseSelection}
+            onSyncGrades={props.onSyncGrades}
+            syncingGrades={props.gradesRefreshing}
+          />
+        </div>
+      ) : null}
 
       <p className="sm-footer">
         {view === 'day' && '左右滑动切换日期 · '}作息：{bellTableLabel(now)}（通用参考，非教务下发）

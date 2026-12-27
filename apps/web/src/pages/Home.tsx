@@ -32,6 +32,7 @@ import { haptic } from '../haptics'
 import { mergeFoodCatalog, readCachedRemoteFoodCatalog, readCustomFoodItems } from '../lib/food-catalog'
 import { summarizeGrades } from '../lib/grades'
 import type { Exam, FitnessResult, GradesResult, NoticeItem } from '../types'
+import type { PublicElectiveAudit, PublicElectiveBucketId } from '../types/electives'
 import type { AirconElectricityResult, AirconRoom } from '../types/aircon-electricity'
 import type { DormElectricityResult, DormRoom } from '../types/dorm-electricity'
 import type { CardKey } from '../snapshot'
@@ -65,8 +66,10 @@ type HomeProps = {
   fitnessData?: FitnessResult | null
   parcelsPendingCount?: number
   parcelsNextCode?: string | null
+  publicElectiveAudit?: PublicElectiveAudit | null
   onOpenGrades?: () => void
   onOpenFitness?: () => void
+  onOpenElectives?: (bucket?: PublicElectiveBucketId) => void
   onOpenParcels?: () => void
   onOpenUjing?: () => void
   refreshing: boolean
@@ -130,6 +133,7 @@ type HomeModuleKey =
   | 'fitness'
   | 'parcels'
   | 'ujing'
+  | 'electives'
 type HomeSheetPage = 'common' | 'tools'
 const TOP_CORE_KEYS: HomeModuleKey[] = ['focus', 'exam', 'notices', 'schedule']
 const DEFAULT_PINNED_CARDS: HomeModuleKey[] = ['focus', 'exam', 'notices', 'schedule', 'power', 'chargers', 'card']
@@ -149,7 +153,8 @@ const ALL_MODULE_KEYS: HomeModuleKey[] = [
   'grades',
   'fitness',
   'parcels',
-  'ujing'
+  'ujing',
+  'electives'
 ]
 
 // 会话级记忆抽屉展开与所在页（子页面返回时精准回到原「常用」或「工具」页，不突兀跳回地图）
@@ -2121,6 +2126,20 @@ export function Home(props: HomeProps) {
                         }
                       })
                     }
+                    if (props.onOpenElectives) {
+                      moduleList.push({
+                        key: 'electives',
+                        icon: 'task',
+                        hue: 'hue-indigo',
+                        title: '选课中心',
+                        sub: '直连教务 · 线上优先',
+                        cta: '去选课 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenElectives?.()
+                        }
+                      })
+                    }
 
                     const moduleMap = new Map(moduleList.map((m) => [m.key, m]))
                     const pinnedSet = new Set(pinnedCards)
@@ -2612,6 +2631,33 @@ export function Home(props: HomeProps) {
                                 )
                               }
 
+                              if (mod.key === 'electives') {
+                                const audit = props.publicElectiveAudit
+                                return (
+                                  <button
+                                    key="electives"
+                                    type="button"
+                                    className={`tile home-tool-card${pressingKey === 'electives' ? ' is-pressing' : ''}`}
+                                    onClick={guardTap(mod.onOpen)}
+                                    {...lp}
+                                  >
+                                    <div className="home-fc-head">
+                                      <span className="home-tool-icon hue-indigo" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                                        <Icon name="task" />
+                                      </span>
+                                      <span className="home-fc-chip is-accent">
+                                        {audit ? (audit.remainingTotal > 0 ? `缺${audit.remainingTotal}分` : '已满') : '直连'}
+                                      </span>
+                                    </div>
+                                    <span className="tile-label" style={{ marginTop: 2 }}>选课中心</span>
+                                    <span className="home-fc-highlight">
+                                      {audit ? `公选 ${audit.projectedCappedTotal}/${audit.requiredTotal} 分` : '线上优先 · 公选核查'}
+                                    </span>
+                                    <span className="home-tool-card-cta">去选课 ›</span>
+                                  </button>
+                                )
+                              }
+
                               if (mod.key === 'guide') {
                                 return (
                                   <button
@@ -2907,6 +2953,19 @@ export function Home(props: HomeProps) {
                           }
                         })
                       }
+                      if (props.onOpenElectives) {
+                        allTools.push({
+                          key: 'electives',
+                          icon: 'task',
+                          hue: 'hue-indigo',
+                          title: '选课中心',
+                          sub: '公选核查 · 线上优先',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenElectives?.()
+                          }
+                        })
+                      }
 
                       const pinnedSet = new Set(pinnedCards)
                       const unpinnedTools = allTools.filter((t) => !pinnedSet.has(t.key))
@@ -2972,6 +3031,67 @@ export function Home(props: HomeProps) {
                               </button>
                             </div>
                           )}
+
+                          {props.onOpenElectives && props.publicElectiveAudit ? (() => {
+                            const audit = props.publicElectiveAudit
+                            const req = audit.requiredTotal || 12
+                            const earnedPct = Math.min(100, (audit.earnedCappedTotal / req) * 100)
+                            const inProgPct = Math.min(
+                              Math.max(0, 100 - earnedPct),
+                              (Math.max(0, audit.projectedCappedTotal - audit.earnedCappedTotal) / req) * 100
+                            )
+                            return (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+                                <button
+                                  type="button"
+                                  className="card"
+                                  onClick={guardTap(() => {
+                                    haptic('light')
+                                    props.onOpenElectives?.(audit.missingBuckets[0]?.id)
+                                  })}
+                                  style={{
+                                    width: '100%',
+                                    padding: '13px 14px',
+                                    borderRadius: 20,
+                                    background: 'linear-gradient(135deg, color-mix(in srgb, var(--ik-iris) 10%, var(--ik-card)) 0%, var(--ik-card) 100%)',
+                                    border: '1px solid color-mix(in srgb, var(--ik-iris) 18%, transparent)',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 7
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                    <b style={{ fontSize: 13, color: 'var(--ik-ink)' }}>我的公选课毕业进度</b>
+                                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ik-iris)' }}>去选课 ›</span>
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: 'var(--ik-slate)' }}>
+                                    <span>
+                                      已修 <b style={{ color: 'var(--ik-ink)' }}>{audit.earnedRawTotal}</b>
+                                      {audit.inProgressRawTotal > 0 ? <> + 在修 <b style={{ color: 'var(--ik-iris)' }}>{audit.inProgressRawTotal}</b></> : null}
+                                      {' / '}
+                                      <b>{req} 学分</b>
+                                    </span>
+                                    <span style={{ fontSize: 11, fontWeight: 700, color: audit.missingBuckets.length > 0 ? '#c2354a' : '#15804b' }}>
+                                      {audit.missingBuckets.length > 0 ? `仍缺 ${audit.missingBuckets.length} 类` : '已覆盖'}
+                                    </span>
+                                  </div>
+                                  <div style={{ height: 6, borderRadius: 999, background: 'var(--ik-chip)', overflow: 'hidden', display: 'flex' }}>
+                                    <div style={{ width: `${earnedPct}%`, background: '#1ca661' }} />
+                                    <div style={{ width: `${inProgPct}%`, background: 'var(--ik-iris)' }} />
+                                  </div>
+                                  {audit.missingBuckets.length > 0 ? (
+                                    <small className="muted" style={{ fontSize: 11 }}>
+                                      待补：{audit.missingBuckets.map((b) => `${b.shortLabel}(差${b.remainingCredits}分)`).join(' · ')}
+                                    </small>
+                                  ) : null}
+                                </button>
+                                <div className="card" style={{ padding: '10px 13px', borderRadius: 14, fontSize: 11.5, color: 'var(--ik-grey)', display: 'flex', alignItems: 'center', gap: 7 }}>
+                                  <Icon name="shield" />
+                                  <span>选课数据仅直连校方教务，不存本机、不上传云端</span>
+                                </div>
+                              </div>
+                            )
+                          })() : null}
                         </>
                       )
                     })()}
@@ -3100,6 +3220,13 @@ export function Home(props: HomeProps) {
             title: 'U净洗衣',
             sub: '通过官方精确协议直达支付宝 U净洗衣小程序，免二次扫码',
             onOpen: () => props.onOpenUjing?.()
+          },
+          electives: {
+            icon: 'task',
+            hue: 'hue-indigo',
+            title: '选课中心',
+            sub: '直连教务选课，自动核查 12 学分公选缺口并优先展示线上课程',
+            onOpen: () => props.onOpenElectives?.()
           }
         }
         const meta = metaMap[pinMenuKey]
