@@ -583,7 +583,7 @@ export function Profile(props: ProfileProps) {
       rows: [
         { title: '重新查看新手引导', icon: 'book', tone: 'blue', onClick: props.onReplayOnboarding },
         ...(props.onPreviewNewYear
-          ? [{ title: '预览 2027 应天门跨年开屏', value: '12.31-1.3 自动触发', icon: 'sparkles' as const, tone: 'amber' as const, onClick: props.onPreviewNewYear }]
+          ? [{ title: '预览 2027 应天门跨年开屏', value: '1.1-1.3 自动触发', icon: 'sparkles' as const, tone: 'amber' as const, onClick: props.onPreviewNewYear }]
           : [])
       ]
     }
@@ -1006,7 +1006,7 @@ export function Profile(props: ProfileProps) {
         <SettingsGroup rows={[
           { title: '重新查看新手引导', icon: 'book', tone: 'blue', onClick: props.onReplayOnboarding },
           ...(props.onPreviewNewYear
-            ? [{ title: '预览 2027 应天门跨年开屏', value: '12.31-1.3 自动触发', icon: 'sparkles' as const, tone: 'amber' as const, onClick: props.onPreviewNewYear }]
+            ? [{ title: '预览 2027 应天门跨年开屏', value: '1.1-1.3 自动触发', icon: 'sparkles' as const, tone: 'amber' as const, onClick: props.onPreviewNewYear }]
             : []),
           { title: '隐私许可', tone: 'green', onClick: () => navigate('privacy') },
           { title: '开源许可', value: 'MIT License', tone: 'violet' }

@@ -33,7 +33,7 @@
   z-index: 2;
 }
 
-/* L2：洛阳应天门雪夜实景层（不裁切顶部辉光，避免在夜空中产生硬边缘） */
+/* L2：洛阳应天门雪夜实景层（使用 Flex 布局居中，避免 Android WebView 冷加载下 left:50% + translateX(-50%) 图层偏移） */
 .ny27-palace-stage {
   position: absolute;
   left: 0;
@@ -43,19 +43,22 @@
   z-index: 5;
   pointer-events: none;
   overflow: visible;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
   --palace-bright: 1;
   --palace-glow: 0.24;
 }
 .ny27-palace-img {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
+  position: relative;
+  flex: 0 0 auto;
   width: auto;
   min-width: 100%;
   max-width: none;
   height: 100%;
-  object-fit: fill;
+  aspect-ratio: 1440 / 556;
+  object-fit: cover;
+  object-position: center top;
   display: block;
   transform-origin: center 72%;
   filter: brightness(var(--palace-bright));
@@ -368,8 +371,8 @@
 }
 
 @keyframes ny27PalaceDrift {
-  0%   { transform: translateX(-50%) scale(1.0); }
-  100% { transform: translateX(-50%) scale(1.045); }
+  0%   { transform: scale(1); }
+  100% { transform: scale(1.045); }
 }
 @keyframes ny27AuraPulse {
   0%, 100% { opacity: 0.78; transform: scale(1); }

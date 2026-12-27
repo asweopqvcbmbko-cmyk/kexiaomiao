@@ -13,7 +13,12 @@ import { patchArchitecturalFacadeNight, patchArchitecturalRoofNight, type NightU
  *  5. 所有构件按 6 种共享 PBR 材质通过 mergeGeometries() 静态合并，零额外包体膨胀、极低 GPU 开销！
  */
 
-const DEG_LAT_M = 110540
+// 开元 GLB（kaiyuan-v12/buildings.glb）采用 111320 m/deg 球面墨卡托比例，
+// 西苑 GLB（xiyuan_campus_rest.glb）采用 110540 m/deg WGS84 纬度比例；按校区精确匹配，消除南北向屋顶漂移。
+const DEG_LAT_M_BY_CAMPUS: Record<MapCampusId, number> = {
+  kaiyuan: 111320,
+  xiyuan: 110540
+}
 const degLonM = (lat: number) => 111320 * Math.cos((lat * Math.PI) / 180)
 
 type Pt2 = [number, number]
@@ -30,7 +35,7 @@ interface ObbInfo {
   yaw: number // rotation.y 使局部 +X 对齐长边 (ux, uz)
 }
 
-function ringToMeters(ring: number[][], origin: [number, number]): Pt2[] {
+function ringToMeters(ring: number[][], origin: [number, number], degLatM: number): Pt2[] {
   const lonM = degLonM(origin[1])
   const n =
     ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
@@ -38,7 +43,7 @@ function ringToMeters(ring: number[][], origin: [number, number]): Pt2[] {
       : ring.length
   const pts: Pt2[] = []
   for (let i = 0; i < n; i++) {
-    pts.push([(ring[i][0] - origin[0]) * lonM, -(ring[i][1] - origin[1]) * DEG_LAT_M])
+    pts.push([(ring[i][0] - origin[0]) * lonM, -(ring[i][1] - origin[1]) * degLatM])
   }
   return pts
 }
@@ -65,6 +70,14 @@ function pointInPoly(px: number, pz: number, pts: Pt2[]): boolean {
   return inside
 }
 
+function pointInPolyWithHoles(px: number, pz: number, pts: Pt2[], holes: Pt2[][]): boolean {
+  if (!pointInPoly(px, pz, pts)) return false
+  for (const hole of holes) {
+    if (pointInPoly(px, pz, hole)) return false
+  }
+  return true
+}
+
 function rectFitsInside(
   cx: number,
   cz: number,
@@ -74,7 +87,8 @@ function rectFitsInside(
   uz: number,
   vx: number,
   vz: number,
-  pts: Pt2[]
+  pts: Pt2[],
+  holes: Pt2[][] = []
 ): boolean {
   const checks: readonly [number, number][] = [
     [0, 0],
@@ -90,7 +104,7 @@ function rectFitsInside(
   for (const [lu, lv] of checks) {
     const px = cx + lu * ux + lv * vx
     const pz = cz + lu * uz + lv * vz
-    if (!pointInPoly(px, pz, pts)) return false
+    if (!pointInPolyWithHoles(px, pz, pts, holes)) return false
   }
   return true
 }
@@ -219,12 +233,14 @@ function resolveExactRoofY(
       'w-370032576', // 体育馆
       'w-370032580', // 3号楼
       'w-370032632', // 4号楼
-      'w-370032528'  // 露天游泳池
+      'w-370032528', // 露天游泳池
+      'w-370032616'  // xiyuan_campus_rest.glb 中无此体块，跳过以杜绝悬空屋顶框
     ])
     if (SKIP_XY.has(id)) return null
-    if (id === 'w-367116432') return 18.65 // 10号公寓楼
-    if (id === 'w-370032657') return 16.65 // 南苑餐厅
-    return geoHeight + 1.78
+    // xiyuan_campus_rest.glb 实测：建筑主女儿墙顶为 geoHeight + 0.65（+1.78 为屋顶中央楼梯间机房顶高，不能用作整圈挑檐基准）
+    if (id === 'w-370032624') return 5.23
+    if (id === 'w-370032642') return 9.45
+    return geoHeight + 0.65
   }
 
   // 开元校区（图书馆、会议中心、体育馆由 hero-architecture 专属精雕，公教 1-5 走多边形精雕+天窗脊）
@@ -233,16 +249,14 @@ function resolveExactRoofY(
     'b-953701612',  // 开元会议中心
     'b-953701618',  // 老体育馆
     'w-1071038446', // 新体育馆
-    'b-713711594',  // 博园（中式合院单独精雕）
+    'b-713711594',  // 博园（closeup.glb 已含完整中式屋面）
     'gongjiao-corridor'
   ])
   if (SKIP_KY.has(id)) return null
-  if (/^gongjiao-[1-5]$/.test(id)) return 21.30
+  if (/^gongjiao-[1-5]$/.test(id)) return 21.40
   if (id === 'r-14295483') return 24.40 // 工科2号楼
-  if (id === 'r-12841412') return 20.20 // 嘉园5号楼
-  if (id === 'b-953701627' || id === 'b-953701628' || id === 'b-953701659') return 15.20 // 嘉园4/7/8号楼
-  if (category === 'other' && geoHeight <= 6) return 9.40
-  return geoHeight + 3.40
+  // kaiyuan-v12/buildings.glb 实测：外墙顶为 geoHeight，女儿墙顶为 geoHeight + 1.20（+3.40 为中央楼梯间顶高，曾导致全校整圈屋顶挑檐悬空 2.2m）
+  return geoHeight + 1.20
 }
 
 export interface CampusDetailBundle {
@@ -301,6 +315,7 @@ export function buildCampusArchitecturalDetails(
     buckets[key].push(makeNormalizedCylinder(rTop, rBot, h, segs, tx, ty, tz, rotY, rotZ))
   }
 
+  const degLatM = DEG_LAT_M_BY_CAMPUS[campusId]
   const campus = CAMPUS_DATA_MAP[campusId]
   const inCampusFeatures = campus.buildings.features.filter((f) => !f.properties?.context)
 
@@ -310,13 +325,17 @@ export function buildCampusArchitecturalDetails(
     const roofY = resolveExactRoofY(campusId, props.id, props.category, props.height)
     if (roofY === null) continue
 
-    const rawRing =
+    const rawRings =
       feat.geometry.type === 'Polygon'
-        ? feat.geometry.coordinates[0]
-        : feat.geometry.coordinates[0]?.[0]
+        ? feat.geometry.coordinates
+        : feat.geometry.coordinates[0]
+    const rawRing = rawRings?.[0]
     if (!rawRing || rawRing.length < 4) continue
 
-    const pts = ringToMeters(rawRing, origin)
+    const pts = ringToMeters(rawRing, origin, degLatM)
+    const holes = (rawRings?.slice(1) ?? [])
+      .filter((r) => r && r.length >= 4)
+      .map((r) => ringToMeters(r, origin, degLatM))
     const polyArea = Math.abs(signedArea2D(pts))
     if (polyArea < 65) continue
 
@@ -488,7 +507,7 @@ export function buildCampusArchitecturalDetails(
       for (const frac of w >= 42 ? [-0.28, 0.28] : [0]) {
         const px = cx + ux * (w * frac)
         const pz = cz + uz * (w * frac)
-        if (rectFitsInside(px, pz, coreW * 0.5 + 0.9, coreD * 0.5 + 0.9, ux, uz, vx, vz, pts)) {
+        if (rectFitsInside(px, pz, coreW * 0.5 + 0.9, coreD * 0.5 + 0.9, ux, uz, vx, vz, pts, holes)) {
           pushBox('stone', coreW, 2.35, coreD, px, roofY + 1.18, pz, yaw)
           pushBox('darkMetal', coreW + 0.65, 0.32, coreD + 0.65, px, roofY + 2.48, pz, yaw)
           pushBox('warmGlow', coreW * 0.68, 0.24, coreD + 0.08, px, roofY + 1.85, pz, yaw)
@@ -503,7 +522,7 @@ export function buildCampusArchitecturalDetails(
         const sz = cz + uz * (w * slot)
         const bankW = Math.min(9.5, w * 0.16)
         const bankD = Math.min(3.4, d * 0.34)
-        if (rectFitsInside(sx, sz, bankW * 0.5 + 1.2, bankD * 0.5 + 1.2, ux, uz, vx, vz, pts)) {
+        if (rectFitsInside(sx, sz, bankW * 0.5 + 1.2, bankD * 0.5 + 1.2, ux, uz, vx, vz, pts, holes)) {
           // 深蓝黑斜置真空管集热板
           pushBox('darkMetal', bankW, 0.18, bankD, sx, roofY + 0.86, sz, yaw, 0.44)
           // 顶部横置高亮不锈钢圆柱保温水箱（在银白月光与 PMREM 下闪现金属高光！）
@@ -514,7 +533,7 @@ export function buildCampusArchitecturalDetails(
       // (a) 教学楼 / 实验楼 / 餐厅：中央钢架坡面玻璃采光天窗脊（带深铜结构肋 + 柔和中庭暖内透）
       const skyW = Math.min(w * 0.44, isGongjiao ? 38.0 : isDining ? 28.0 : 32.0)
       const skyD = Math.min(d * 0.34, isDining ? 9.2 : 6.4)
-      if (skyW >= 10 && skyD >= 3.2 && rectFitsInside(cx, cz, skyW * 0.5 + 1.4, skyD * 0.5 + 1.4, ux, uz, vx, vz, pts)) {
+      if (skyW >= 10 && skyD >= 3.2 && rectFitsInside(cx, cz, skyW * 0.5 + 1.4, skyD * 0.5 + 1.4, ux, uz, vx, vz, pts, holes)) {
         // 天窗基座墙与暖光中庭带
         pushBox('darkMetal', skyW, 0.95, skyD, cx, roofY + 0.48, cz, yaw)
         pushBox('warmGlow', skyW - 0.6, 0.36, skyD + 0.08, cx, roofY + 0.62, cz, yaw)
@@ -550,13 +569,13 @@ export function buildCampusArchitecturalDetails(
       for (const side of [-1, 1]) {
         const px = cx + ux * (side * w * 0.33)
         const pz = cz + uz * (side * w * 0.33)
-        if (rectFitsInside(px, pz, pentW * 0.5 + 1.2, pentD * 0.5 + 1.2, ux, uz, vx, vz, pts)) {
+        if (rectFitsInside(px, pz, pentW * 0.5 + 1.2, pentD * 0.5 + 1.2, ux, uz, vx, vz, pts, holes)) {
           pushBox('stone', pentW, 2.55, pentD, px, roofY + 1.28, pz, yaw)
           pushBox('darkMetal', pentW + 0.72, 0.34, pentD + 0.72, px, roofY + 2.68, pz, yaw)
           // 空调百叶散热箱（拉丝钢材质）
           const hvacX = px - ux * (side * (pentW * 0.68))
           const hvacZ = pz - uz * (side * (pentW * 0.68))
-          if (rectFitsInside(hvacX, hvacZ, 2.2, 1.8, ux, uz, vx, vz, pts)) {
+          if (rectFitsInside(hvacX, hvacZ, 2.2, 1.8, ux, uz, vx, vz, pts, holes)) {
             pushBox('steel', 2.8, 1.35, 2.2, hvacX, roofY + 0.68, hvacZ, yaw)
             pushBox('bronze', 2.9, 0.22, 2.3, hvacX, roofY + 1.38, hvacZ, yaw)
           }
@@ -566,7 +585,7 @@ export function buildCampusArchitecturalDetails(
       // 其他综合楼/实验辅楼/医院/宾馆：简洁楼梯机房 + 屋顶金属空调单元
       const boxW = Math.min(7.0, w * 0.24)
       const boxD = Math.min(5.2, d * 0.38)
-      if (rectFitsInside(cx, cz, boxW * 0.5 + 1.2, boxD * 0.5 + 1.2, ux, uz, vx, vz, pts)) {
+      if (rectFitsInside(cx, cz, boxW * 0.5 + 1.2, boxD * 0.5 + 1.2, ux, uz, vx, vz, pts, holes)) {
         pushBox('stone', boxW, 1.95, boxD, cx, roofY + 0.98, cz, yaw)
         pushBox('darkMetal', boxW + 0.55, 0.28, boxD + 0.55, cx, roofY + 2.06, cz, yaw)
       }

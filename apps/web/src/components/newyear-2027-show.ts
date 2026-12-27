@@ -65,9 +65,25 @@ function prepareEntrance(ctx: CanvasRenderingContext2D, palace: HTMLElement, squ
     }
   }
 
-  // 以 1440 × 556 的城楼原图标定三道门，竖屏中心裁切后仍对准门槛。
-  const doorX = (door: number) => building.left + building.width * (721 + door * 74) / 1440
-  const sill = () => building.top + building.height * 308 / 556
+  // 以 1440 × 556 的城楼原图标定三道门，按 object-fit: cover + center top 精确反算实际渲染盒，横竖屏均严丝合缝。
+  const renderedBox = () => {
+    const rw = Math.max(building.width, (building.height * 1440) / 556)
+    const rh = (rw * 556) / 1440
+    return {
+      left: building.left + (building.width - rw) / 2,
+      top: building.top,
+      width: rw,
+      height: rh
+    }
+  }
+  const doorX = (door: number) => {
+    const box = renderedBox()
+    return box.left + box.width * (721 + door * 74) / 1440
+  }
+  const sill = () => {
+    const box = renderedBox()
+    return box.top + box.height * 308 / 556
+  }
 
   const shadow = (x: number, y: number, w: number, alpha: number) => {
     ctx.fillStyle = 'rgba(40, 13, 38, ' + alpha + ')'
@@ -220,7 +236,14 @@ function prepareEntrance(ctx: CanvasRenderingContext2D, palace: HTMLElement, squ
     ctx.restore()
   }
 
-  return { measure, draw, loaded: () => gate.complete && sprites.every(img => img.complete) }
+  return {
+    measure,
+    draw,
+    loaded: () =>
+      gate.complete &&
+      gate.naturalWidth > 0 &&
+      sprites.every(img => img.complete && img.naturalWidth > 0)
+  }
 }
 
 // 共用一条时间轴。角色站定以后才允许放烟花，金字在第一轮齐射后揭幕。

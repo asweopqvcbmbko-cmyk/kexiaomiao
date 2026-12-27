@@ -152,6 +152,8 @@ export default function NewYear2027Splash({ previewMode = false, onFinish }: New
         <img
           className="ny27-palace-img"
           src={assetUrl('yingtianmen-palace.webp')}
+          width={1440}
+          height={556}
           alt=""
           draggable={false}
         />
