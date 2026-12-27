@@ -25,6 +25,7 @@ import {
 } from './lib/classrooms'
 import { browser, engine, overlay } from './engine'
 import { CapacitorHttp, ExceptionCode, registerPlugin } from '@capacitor/core'
+import { isAllowedAlipayUrl } from '../lib/alipay-shortcuts'
 import { retireStudyData } from './retired-study-data'
 import { createEngineQueue, canOpenInAppOverlay, type EnginePriority } from './lib/engine-queue'
 import { diagError, diagLog, sanitizeDiagnosticUrl } from '../lib/diagnostics'
@@ -2774,7 +2775,8 @@ export const androidApi = {
   },
 
   openExternal: async (url: string) => {
-    if (!/^(https?:\/\/|androidamap:\/\/|baidumap:\/\/|geo:|taobao:\/\/|tbopen:\/\/|pinduoduo:\/\/|openjd:\/\/|openapp\.jdmobile:\/\/|snssdk1128:\/\/|snssdk2329:\/\/|kwai:\/\/|ksnebula:\/\/|dewuapp:\/\/)/i.test(url || '') &&
+    if (!isAllowedAlipayUrl(url) &&
+        !/^(https?:\/\/|androidamap:\/\/|baidumap:\/\/|geo:|taobao:\/\/|tbopen:\/\/|pinduoduo:\/\/|openjd:\/\/|openapp\.jdmobile:\/\/|snssdk1128:\/\/|snssdk2329:\/\/|kwai:\/\/|ksnebula:\/\/|dewuapp:\/\/)/i.test(url || '') &&
         !/^weixin:\/\/dl\/business\/\?appid=wx[a-zA-Z0-9]{16}$/.test(url || '')) return false
     try {
       await browser.openExternal({ url })
