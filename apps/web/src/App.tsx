@@ -42,6 +42,11 @@ import type { FitnessResult, GradesResult } from './types'
 import { clearGradeDraft } from './lib/grade-draft'
 import { clearExamResourcePrefs } from './lib/exam-resource-match'
 import {
+  isStudentRelevantNotice,
+  readStudentNoticeFilter,
+  writeStudentNoticeFilter
+} from './lib/notice-filter'
+import {
   applyScheduleEdits,
   clearScheduleEdits,
   countScheduleEdits,
@@ -524,6 +529,7 @@ export default function App() {
   const [fitnessSyncing, setFitnessSyncing] = useState(false)
   const [notices, setNotices] = useState<NoticeItem[]>(() => initialDemo?.notices ?? boot.snapshot?.notices ?? [])
   const [subscribedColleges, setSubscribedColleges] = useState<string[]>(() => readSubscribedColleges())
+  const [studentOnlyNotices, setStudentOnlyNotices] = useState<boolean>(() => readStudentNoticeFilter())
   const noticeSubscriptionRevision = useRef(0)
   const [noticesStale, setNoticesStale] = useState(false)
   const [noticesAuthRequired, setNoticesAuthRequired] = useState(false)
@@ -872,14 +878,14 @@ export default function App() {
         chaoxingDash,
         dormElectricity: dormResult,
         airconElectricity: airconResult,
-        notices,
+        notices: studentOnlyNotices ? notices.filter(isStudentRelevantNotice) : notices,
         subscribedColleges: subscribedCollegeList
       },
       activePrefs
     )
     setPushScheduledCount(res.scheduled)
     setPushNextItem(res.nextItem)
-  }, [pushPrefs, effectiveTable, week, exams, chaoxingDash, dormResult, airconResult, notices, subscribedColleges])
+  }, [pushPrefs, effectiveTable, week, exams, chaoxingDash, dormResult, airconResult, notices, studentOnlyNotices, subscribedColleges])
 
   const handleChangePushPrefs = useCallback(async (next: NativePushPrefs) => {
     writeNativePushPrefs(next)
@@ -1710,9 +1716,17 @@ export default function App() {
 
   const chView = useMemo(() => chargerView(chargers), [chargers])
   const cdView = useMemo(() => cardView(card), [card])
-  const visibleNotices = useMemo(
+  const subscribedNotices = useMemo(
     () => demoMode ? notices : notices.filter((n) => !isCollegeSource(n.source) || subscribedColleges.includes(n.source)),
     [demoMode, notices, subscribedColleges]
+  )
+  const hiddenFacultyNoticeCount = useMemo(
+    () => subscribedNotices.filter((n) => !isStudentRelevantNotice(n)).length,
+    [subscribedNotices]
+  )
+  const visibleNotices = useMemo(
+    () => (studentOnlyNotices ? subscribedNotices.filter(isStudentRelevantNotice) : subscribedNotices),
+    [subscribedNotices, studentOnlyNotices]
   )
   const unread = useMemo(() => visibleNotices.filter((n) => !readIds.includes(`${n.source}:${n.id}`)).length, [visibleNotices, readIds])
 
@@ -1788,6 +1802,15 @@ export default function App() {
     lsSet(READ_KEY, next)
     toast('已将全部通知标为已读')
   }, [visibleNotices, readIds, toast])
+
+  const toggleStudentOnlyNotices = useCallback(() => {
+    setStudentOnlyNotices((prev) => {
+      const next = !prev
+      writeStudentNoticeFilter(next)
+      toast(next ? '已开启仅看学生相关通知（自动屏蔽教工/采购通知）' : '已显示全部校园通知（含教工通知）')
+      return next
+    })
+  }, [toast])
 
   useEffect(() => {
     if (modal?.kind !== 'notice') noticeRequestId.current += 1
@@ -3060,6 +3083,9 @@ export default function App() {
     if (sub === 'notices')
       return (
         <NoticesPage
+          studentOnly={studentOnlyNotices}
+          hiddenFacultyCount={hiddenFacultyNoticeCount}
+          onToggleStudentOnly={toggleStudentOnlyNotices}
           items={visibleNotices}
           readIds={readIds}
           stale={noticesStale}
@@ -3302,6 +3328,8 @@ export default function App() {
           onOpenNotice={openNotice}
           onToast={toast}
           unreadNotices={unreadNotices}
+          studentOnlyNotices={studentOnlyNotices}
+          hiddenFacultyNoticeCount={hiddenFacultyNoticeCount}
           noticeTitles={latestNoticeTitles}
           chaoxingTodoCount={chaoxingTodoCount}
           chargers={chView}

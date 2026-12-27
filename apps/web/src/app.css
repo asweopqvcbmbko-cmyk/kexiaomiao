@@ -661,6 +661,55 @@ b, strong { font-weight: 650; }
   font-size: 20px;
 }
 .notice-search-clear:active { background: var(--card); }
+.notice-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+.notice-student-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--ik-card);
+  color: var(--ik-grey);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--ik-shadow-control);
+  transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+}
+.notice-student-toggle svg {
+  width: 13.5px;
+  height: 13.5px;
+  flex: none;
+}
+.notice-student-toggle em {
+  font-style: normal;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(85, 72, 217, 0.14);
+  color: var(--ik-iris);
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="dark"] .notice-student-toggle em {
+  background: rgba(143, 133, 255, 0.22);
+}
+.notice-student-toggle.is-on {
+  background: var(--ik-iris-tint);
+  color: var(--ik-iris);
+  box-shadow: none;
+}
+.notice-filter-hint {
+  font-size: 11.5px;
+  color: var(--ik-grey);
+}
 .notice-channels {
   display: flex;
   gap: 4px;
@@ -1602,6 +1651,39 @@ b, strong { font-weight: 650; }
 .home-notice-body { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .home-notice-body b { font-size: 14.5px; font-weight: 600; line-height: 1.4; color: var(--ik-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-notice-body small { font-size: 12px; color: var(--ik-grey); }
+.home-notices-filter-foot {
+  margin-top: 8px;
+  padding: 9px 12px;
+  width: 100%;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--ik-chip);
+  color: var(--ik-slate);
+  font-size: 12px;
+  text-align: left;
+  transition: background-color 160ms ease;
+}
+.home-notices-filter-foot svg {
+  width: 13.5px;
+  height: 13.5px;
+  color: var(--ik-iris);
+  flex: none;
+}
+.home-notices-filter-foot span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-notices-filter-foot em {
+  flex: none;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--ik-iris);
+}
 
 
 /* ── 首次引导页（Onboarding） ─────────────────────────────────────────── */

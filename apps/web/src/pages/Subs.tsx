@@ -51,6 +51,9 @@ function localNoticeDate(now: Date, daysAgo = 0) {
 }
 
 export function NoticesPage(props: {
+  studentOnly?: boolean
+  hiddenFacultyCount?: number
+  onToggleStudentOnly?: () => void
   items: NoticeItem[]
   readIds: string[]
   stale: boolean
@@ -192,6 +195,29 @@ export function NoticesPage(props: {
         <div className="card" style={{ padding: '12px 16px', marginBottom: 14, fontSize: 12 }}>当前显示的是本地离线缓存，刚才刷新失败。</div>
       ) : null}
 
+      {props.onToggleStudentOnly ? (
+        <div className="notice-filter-bar">
+          <button
+            type="button"
+            className={`notice-student-toggle${props.studentOnly ? ' is-on' : ''}`}
+            aria-pressed={Boolean(props.studentOnly)}
+            onClick={() => {
+              haptic('light')
+              props.onToggleStudentOnly?.()
+            }}
+          >
+            <Icon name="shield" />
+            <span>{props.studentOnly ? '仅学生相关' : '含教工通知'}</span>
+            {props.studentOnly && (props.hiddenFacultyCount ?? 0) > 0 ? (
+              <em>已屏蔽 {props.hiddenFacultyCount}</em>
+            ) : null}
+          </button>
+          <span className="notice-filter-hint">
+            {props.studentOnly ? '自动屏蔽教工/人事/招标采购类通知' : '当前展示全部校内与学院通知'}
+          </span>
+        </div>
+      ) : null}
+
       <div className="notice-channels" role="group" aria-label="筛选通知">
         {channels.map(({ id, shortName }) => (
           <button
@@ -256,6 +282,25 @@ export function NoticesPage(props: {
       ) : props.items.length > 0 && filtered ? (
         <Empty title={activeSource === 'unread' && !term ? '没有未读通知' : '没有匹配的通知'} icon="bell">
           <button className="softbtn notice-clear-filters" type="button" onClick={clearFilters}>清除筛选</button>
+        </Empty>
+      ) : props.studentOnly && (props.hiddenFacultyCount ?? 0) > 0 ? (
+        <Empty
+          title="当前没有学生相关通知"
+          sub={`已自动屏蔽 ${props.hiddenFacultyCount} 条教工/采购通知，可切换查看全部。`}
+          icon="bell"
+        >
+          {props.onToggleStudentOnly ? (
+            <button
+              className="softbtn notice-clear-filters"
+              type="button"
+              onClick={() => {
+                haptic('light')
+                props.onToggleStudentOnly?.()
+              }}
+            >
+              显示含教工通知
+            </button>
+          ) : null}
         </Empty>
       ) : (
         <Empty title="没有取到通知" sub="检查网络或稍后刷新。" icon="bell" />

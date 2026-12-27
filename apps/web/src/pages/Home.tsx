@@ -50,6 +50,8 @@ type HomeProps = {
   dormElectricity?: DormElectricityResult | null
   noticeUnread: number
   unreadNotices: NoticeItem[]
+  studentOnlyNotices?: boolean
+  hiddenFacultyNoticeCount?: number
   noticeTitles: string[]
   chaoxingTodoCount?: number | null
   focusRoom?: string | null
@@ -1836,6 +1838,17 @@ export function Home(props: HomeProps) {
                           </button>
                         ))}
                       </div>
+                    ) : null}
+                    {props.studentOnlyNotices && (props.hiddenFacultyNoticeCount ?? 0) > 0 ? (
+                      <button
+                        type="button"
+                        className="home-notices-filter-foot"
+                        onClick={guardTap(props.onOpenNotices)}
+                      >
+                        <Icon name="shield" />
+                        <span>已自动屏蔽 {props.hiddenFacultyNoticeCount} 条教工/采购通知</span>
+                        <em>查看筛选 ›</em>
+                      </button>
                     ) : null}
                   </section>
                   ) : null}
