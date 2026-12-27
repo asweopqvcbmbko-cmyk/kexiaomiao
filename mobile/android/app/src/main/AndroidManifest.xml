@@ -25,6 +25,15 @@
 
         </activity>
 
+        <activity
+            android:name=".CourseAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/AppTheme.CourseAlarmScreen" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -63,6 +72,15 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Real-time campus bike charging progress live update notification while user monitors a charging port" />
+        </service>
+
+        <service
+            android:name=".CourseAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Scheduled daily class wake-up alarm ringing with independent USAGE_ALARM audio and lockscreen alert" />
         </service>
 
         <receiver

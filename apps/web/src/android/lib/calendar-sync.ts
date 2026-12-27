@@ -19,6 +19,7 @@ interface CalendarSyncPluginInterface {
     minute: number
     message: string
     days?: number[]
+    skipUi?: boolean
   }): Promise<{ ok: boolean }>
   shareIcsFile(options: {
     fileName: string
@@ -84,6 +85,7 @@ export async function openSystemAlarmForCourse(opts: {
   startClock: string // HH:MM
   leadMinutes?: number
   weekday?: number // 1..7
+  skipUi?: boolean
 }): Promise<{ ok: boolean; message: string }> {
   const [hh, mm] = opts.startClock.split(':').map((x) => Number(x) || 0)
   const lead = opts.leadMinutes ?? 20
@@ -103,11 +105,12 @@ export async function openSystemAlarmForCourse(opts: {
     hour,
     minute,
     message: label,
-    days: opts.weekday ? [weekdayToJavaCalendarDay(opts.weekday)] : undefined
+    days: opts.weekday ? [weekdayToJavaCalendarDay(opts.weekday)] : undefined,
+    skipUi: Boolean(opts.skipUi)
   })
   return {
     ok: true,
-    message: `已唤起系统闹钟（${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}）`
+    message: `已写入系统闹钟（${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}）`
   }
 }
 
