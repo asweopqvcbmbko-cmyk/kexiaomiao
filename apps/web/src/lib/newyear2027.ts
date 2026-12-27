@@ -9,10 +9,10 @@ function formatLocalDay(d: Date): string {
 
 /**
  * 2027 元旦跨年定时窗口（本地时间）：
- * 2026-12-31 00:00:00 至 2027-01-03 23:59:59
+ * 2027-01-01 00:00:00 至 2027-01-03 23:59:59（严格从跨年 0 点开始，不提前）
  */
 export function isNewYear2027Window(now = new Date()): boolean {
-  const start = new Date(2026, 11, 31, 0, 0, 0, 0).getTime()
+  const start = new Date(2027, 0, 1, 0, 0, 0, 0).getTime()
   const end = new Date(2027, 0, 3, 23, 59, 59, 999).getTime()
   const t = now.getTime()
   return t >= start && t <= end
