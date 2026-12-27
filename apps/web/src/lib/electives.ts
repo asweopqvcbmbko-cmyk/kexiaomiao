@@ -1,4 +1,5 @@
 import type { Course, GradeRecord, GradesResult, Slot } from '../types.ts'
+import { lookupHaustOnlineElective } from './haust-online-electives.ts'
 import type {
   AnnotatedElectiveCourse, ElectiveConflict, ElectiveCourse, ElectiveDuplicateKind, ElectiveFilterState,
   PublicElectiveAudit, PublicElectiveBucketId, PublicElectiveBucketProgress, PublicElectiveCourseRef
@@ -6,11 +7,22 @@ import type {
 
 export const PUBLIC_ELECTIVE_RULES = [
   { id: 'humanities_science', label: '人文社科与自然科学', shortLabel: '人文·自然', requiredCredits: 4, category: /^(人文社科|人文社会科学|自然科学)$/ },
-  { id: 'arts_pe', label: '艺体教育', shortLabel: '艺体', requiredCredits: 2, category: /^(艺体教育|艺术体育|艺体)$/ },
+  { id: 'arts_pe', label: '艺体教育', shortLabel: '艺体', requiredCredits: 2, category: /^(艺体教育|艺术教育|艺术体育|艺体|美育)$/ },
   { id: 'career', label: '就业指导', shortLabel: '就业', requiredCredits: 2, category: /^就业指导$/ },
   { id: 'innovation', label: '创新创业', shortLabel: '创新', requiredCredits: 2, category: /^创新创业$/ },
   { id: 'mental_health', label: '心理健康', shortLabel: '心理', requiredCredits: 2, category: /^心理健康$/ }
 ] as const
+
+export function normalizeTermKey(term?: string): string {
+  const s = (term ?? '').normalize('NFKC').trim()
+  if (!s) return ''
+  const match = s.match(/(20\d{2})\s*[-–/]\s*(20\d{2})\D*([123一二三])/)
+  if (match) {
+    const semMap: Record<string, string> = { '一': '1', '二': '2', '三': '3' }
+    return `${match[1]}-${match[2]}-${semMap[match[3]] ?? match[3]}`
+  }
+  return s.toLowerCase().replace(/\s+/g, '')
+}
 
 export function normalizePublicElectiveBucket(category?: string): PublicElectiveBucketId | null {
   const value = (category ?? '').normalize('NFKC').replace(/\s/g, '')
@@ -60,7 +72,20 @@ export function computePublicElectiveAudit(
   }
   for (const grade of passed) add(grade, 'passed')
   for (const course of enrolledCourses) {
-    if (!passed.some((grade) => sameCourse(grade, course))) add(course, 'enrolled')
+    if (passed.some((grade) => sameCourse(grade, course))) continue
+    const courseTerm = normalizeTermKey(course.term ?? opts?.term)
+    if (
+      courseTerm &&
+      rows.some(
+        (grade) =>
+          grade.passed === false &&
+          sameCourse(grade, course) &&
+          normalizeTermKey(grade.term) === courseTerm
+      )
+    ) {
+      continue
+    }
+    add(course, 'enrolled')
   }
   const buckets = PUBLIC_ELECTIVE_RULES.map<PublicElectiveBucketProgress>(({ id, label, shortLabel, requiredCredits }) => {
     const passedCourses = accepted.filter((course) => normalizePublicElectiveBucket(course.category) === id)
@@ -116,15 +141,27 @@ export function parseWeeksSet(weeks?: string): Set<number> {
 const onlineWords = /线上|网课|网络课|网络教学|慕课|MOOC|超星|尔雅|智慧树|知到|雨课堂|翻转课堂|在线学习|在线开放|线上线下|自主学习/i
 const isPhysicalRoom = (room: string) => !!room.trim() &&
   !/^(无|待定|暂无|[-—]+|不排教室)$/.test(room.trim()) && !onlineWords.test(room)
-type OnlineInput = Partial<Pick<ElectiveCourse, 'name' | 'category' | 'remark' | 'scheduleText' | 'slots' | 'isPublicElective'>> &
+type OnlineInput = Partial<Pick<ElectiveCourse, 'code' | 'name' | 'category' | 'remark' | 'scheduleText' | 'slots' | 'isPublicElective'>> &
   { room?: string; rooms?: readonly string[] }
 export function detectOnlineCourse(input: OnlineInput): { isOnline: boolean; onlineLabel?: string } {
   const rooms = [input.room ?? '', ...(input.rooms ?? []), ...(input.slots ?? []).map((slot) => slot.room)]
   const hasPhysicalRoom = rooms.some(isPhysicalRoom)
+  const catalog = lookupHaustOnlineElective({ code: input.code, name: input.name })
+  if (catalog) {
+    return { isOnline: true, onlineLabel: hasPhysicalRoom ? '线上线下' : `线上 · ${catalog.platform}` }
+  }
   const keyword = [input.name, input.category, input.remark, input.scheduleText, ...rooms].join(' ').match(onlineWords)?.[0]
-  if (keyword) return { isOnline: true, onlineLabel: hasPhysicalRoom || keyword === '线上线下' ? '线上线下' : keyword }
+  if (keyword) {
+    if (hasPhysicalRoom || keyword === '线上线下') return { isOnline: true, onlineLabel: '线上线下' }
+    if (/超星|尔雅/i.test(keyword)) return { isOnline: true, onlineLabel: '线上 · 超星' }
+    if (/智慧树|知到/i.test(keyword)) return { isOnline: true, onlineLabel: '线上 · 智慧树' }
+    return { isOnline: true, onlineLabel: keyword }
+  }
+  if (!hasPhysicalRoom && /^6111\d{3}$/.test((input.code ?? '').trim())) {
+    return { isOnline: true, onlineLabel: '线上课程' }
+  }
   if (!hasPhysicalRoom && (input.isPublicElective ?? isPublicElectiveCategory(input.category))) {
-    return { isOnline: true, onlineLabel: '无实体教室' }
+    return { isOnline: true, onlineLabel: '线上 · 无实体教室' }
   }
   return { isOnline: false }
 }

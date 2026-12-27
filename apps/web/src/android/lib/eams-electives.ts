@@ -142,31 +142,132 @@ function label(value: unknown): string {
   return text(record(value).name ?? value)
 }
 
+const genericActionRe = /^(?:\d+|(?:点击)?(?:进入选课|开始选课|立即选课|进入|选课|查看|开放|未开放|关闭|已结束|已关闭|暂未开放|操作)[>\s»→›!！]*)$/
+const genericNoticeHeadingRe = /^(?:注意事项|选课须知|温馨提示|提示|说明|公告|选课说明)[:：]?$/
+const termRe = /\d{4}\s*[-–/]\s*\d{4}(?:\s*(?:学年)?\s*第?\s*[12一二]\s*(?:学期)?|\s*-\s*[12])?/
+const dateRangeRe = /\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[^\r\n<]{0,48}?(?:[~～—–至-]\s*\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[^\r\n<]{0,20}|日[^\r\n<]{0,24})?/
+
+function isGenericActionLabel(value: string): boolean {
+  const s = value.replace(/\s+/g, ' ').trim()
+  return !s || genericActionRe.test(s)
+}
+
+function isGenericNoticeHeading(value: string): boolean {
+  return genericNoticeHeadingRe.test(value.replace(/\s+/g, ' ').trim())
+}
+
+function extractProfileIdFromBlock(block: string): string | undefined {
+  const source = decodeEntities(block)
+  return source.match(/(?:electionProfile\.id|profileId)\s*=\s*(\d{1,20})(?!\d)/i)?.[1]
+    ?? source.match(/(?:electCourse|enterElectCourse|enterProfile|openProfile)\s*\(\s*['"]?(\d{1,20})(?!\d)/i)?.[1]
+    ?? source.match(/\bdata-profile-id\s*=\s*['"]?(\d{1,20})(?!\d)/i)?.[1]
+    ?? [...block.matchAll(/<input\b[^>]*>/gi)].map((input) => attributes(input[0]))
+      .find((attr) => /^(electionProfile\.id|profileId)$/.test(attr.name ?? '') && validId(attr.value))?.value
+}
+
+function pickCardTitle(beforeHtml: string, windowHtml: string, timeRange: string, term: string): string | undefined {
+  const headingMatches = [
+    ...beforeHtml.matchAll(/<(h[1-5]|legend|th)\b[^>]*>([\s\S]*?)<\/\1>/gi),
+    ...beforeHtml.matchAll(/<(div|span|p|b|strong)\b[^>]*class=["'][^"']*(?:title|head|name)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi)
+  ].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+
+  for (let i = headingMatches.length - 1; i >= 0; i -= 1) {
+    const candidate = visibleText(headingMatches[i][2])
+    if (candidate && candidate.length <= 60 && !isGenericActionLabel(candidate) && !isGenericNoticeHeading(candidate) && candidate !== timeRange) {
+      return candidate
+    }
+  }
+
+  for (const match of windowHtml.matchAll(/<(b|strong|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const candidate = visibleText(match[2])
+    if (
+      candidate &&
+      candidate.length <= 60 &&
+      !isGenericActionLabel(candidate) &&
+      !isGenericNoticeHeading(candidate) &&
+      candidate !== timeRange &&
+      candidate !== term &&
+      !/^\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}/.test(candidate)
+    ) {
+      return candidate
+    }
+  }
+
+  const lines = beforeHtml
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '\n')
+    .replace(/<\/?(?:div|p|br|li|tr|td|h[1-6]|legend|fieldset|table)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .split(/\r?\n/)
+    .map((line) => decodeEntities(line).replace(/\s+/g, ' ').trim())
+    .filter((line) => line && line.length <= 60 && !isGenericActionLabel(line) && !isGenericNoticeHeading(line) && line !== timeRange)
+
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (/选课|公选|通识|专业|重修|补退选|正选|预选|体育|轮次|批次/.test(lines[i])) return lines[i]
+  }
+  return undefined
+}
+
 export function parseElectiveProfilesHtml(html: string): ElectiveProfile[] {
   const profiles = new Map<string, ElectiveProfile>()
-  const blocks = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)].map((match) => match[0])
-  const standalone = [...html.matchAll(/<(a|button)\b[^>]*>[\s\S]*?<\/\1>/gi)].map((match) => match[0])
-  for (const block of [...blocks, ...standalone]) {
-    const source = decodeEntities(block)
-    const id = source.match(/(?:electionProfile\.id|profileId)\s*=\s*(\d{1,20})(?!\d)/i)?.[1]
-      ?? source.match(/(?:electCourse|enterElectCourse|enterProfile|openProfile)\s*\(\s*['"]?(\d{1,20})(?!\d)/i)?.[1]
-      ?? source.match(/\bdata-profile-id\s*=\s*['"]?(\d{1,20})(?!\d)/i)?.[1]
-      ?? [...block.matchAll(/<input\b[^>]*>/gi)].map((input) => attributes(input[0]))
-        .find((attr) => /^(electionProfile\.id|profileId)$/.test(attr.name ?? '') && validId(attr.value))?.value
+  const trMatches = [...html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)]
+  for (const match of trMatches) {
+    const block = match[0]
+    const id = extractProfileIdFromBlock(block)
     if (!id || profiles.has(id)) continue
     const cells = [...block.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => visibleText(cell[1]))
     const displayed = visibleText(block)
-    const term = displayed.match(/\d{4}\s*[-–/]\s*\d{4}(?:\s*(?:学年)?\s*第?\s*[12一二]\s*(?:学期)?|\s*-\s*[12])?/)?.[0] ?? ''
+    const term = displayed.match(termRe)?.[0] ?? ''
     const timeRange = cells.find((cell) => /\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}/.test(cell)) ?? ''
-    const name = attributes(block.match(/^<[^>]+>/)?.[0] ?? '').title ||
-      cells.find((cell) => cell && !/^\d+$|^(进入|选课|开始选课|关闭|开放|未开放)$/.test(cell) &&
-        !cell.includes(term || '\0') && cell !== timeRange) || displayed || '选课轮次'
-    const notice = cells.filter((cell) => cell !== name && cell !== timeRange && cell !== term &&
-      !/^\d+$|^(进入|选课|开始选课|关闭|开放|未开放)$/.test(cell)).join(' ')
+    const attrTitle = attributes(block.match(/^<[^>]+>/)?.[0] ?? '').title
+    const rawName = (attrTitle && !isGenericActionLabel(attrTitle) ? attrTitle : '') ||
+      cells.find((cell) => cell && !isGenericActionLabel(cell) && !cell.includes(term || '\0') && cell !== timeRange) ||
+      (!isGenericActionLabel(displayed) ? displayed : '') ||
+      (term ? `${term} 选课轮次 ${profiles.size + 1}` : `选课轮次 ${profiles.size + 1}`)
+    const notice = cells.filter((cell) => cell !== rawName && cell !== timeRange && cell !== term && !isGenericActionLabel(cell)).join(' ')
     const open = !notOpenPattern.test(displayed) && !/未开放|已结束|未开始|已关闭/.test(displayed) &&
       !/\sdisabled(?:\s|[=>])/i.test(block)
-    profiles.set(id, { id, name, term, timeRange, notice, open, enterUrl: urlFor('defaultPage', 'electionProfile.id', id) })
+    profiles.set(id, { id, name: rawName, term, timeRange, notice, open, enterUrl: urlFor('defaultPage', 'electionProfile.id', id) })
   }
+
+  const standaloneMatches = [...html.matchAll(/<(a|button)\b[^>]*>[\s\S]*?<\/\1>|<input\b[^>]*>/gi)]
+  const anchors: Array<{ id: string; start: number; end: number; block: string }> = []
+  for (const match of standaloneMatches) {
+    const block = match[0]
+    const id = extractProfileIdFromBlock(block)
+    if (!id || profiles.has(id) || anchors.some((item) => item.id === id)) continue
+    const start = match.index ?? 0
+    anchors.push({ id, start, end: start + block.length, block })
+  }
+
+  anchors.forEach((anchor, index) => {
+    const prevEnd = index > 0 ? anchors[index - 1].end : 0
+    const nextStart = index + 1 < anchors.length ? anchors[index + 1].start : html.length
+    const winStart = Math.max(prevEnd, anchor.start - 2500)
+    const winEnd = Math.min(nextStart, anchor.end + 500)
+    const beforeHtml = html.slice(winStart, anchor.start)
+    const windowHtml = html.slice(winStart, winEnd)
+    const windowText = visibleText(windowHtml)
+    const term = windowText.match(termRe)?.[0] ?? ''
+    const timeRange = windowText.match(dateRangeRe)?.[0]?.trim() ?? ''
+    const order = profiles.size + 1
+    const attrTitle = attributes(anchor.block.match(/^<[^>]+>/)?.[0] ?? '').title ?? ''
+    const picked = (attrTitle && !isGenericActionLabel(attrTitle) ? attrTitle : '') ||
+      pickCardTitle(beforeHtml, windowHtml, timeRange, term) ||
+      (term ? `${term} 选课轮次 ${order}` : `选课轮次 ${order}`)
+    const notice = timeRange ? windowText.replace(picked, '').trim().slice(0, 120) : ''
+    const open = !notOpenPattern.test(windowText) && !/未开放|已结束|未开始|已关闭/.test(windowText) &&
+      !/\sdisabled(?:\s|[=>])/i.test(anchor.block)
+    profiles.set(anchor.id, {
+      id: anchor.id,
+      name: picked,
+      term,
+      timeRange,
+      notice,
+      open,
+      enterUrl: urlFor('defaultPage', 'electionProfile.id', anchor.id)
+    })
+  })
+
   return [...profiles.values()]
 }
 
@@ -252,12 +353,13 @@ export function parseElectiveDataScript(source: string): { courses: ElectiveCour
       .map((slot) => [slot.weeks && slot.weeks + '周', '周' + '一二三四五六日'[slot.weekday - 1], slot.periods.join('、') + '节', slot.room].filter(Boolean).join(' ')).join('；')
     const elected = selected.has(lessonId) || [true, 1, 'true', '1'].includes(row.elected as boolean)
     if (elected) selected.add(lessonId)
+    const code = text(row.courseCode ?? course.code ?? row.code)
     courses.set(lessonId, {
       lessonId, no: text(row.no ?? row.lessonNo ?? row.lessonCode),
-      code: text(row.courseCode ?? course.code ?? row.code), name, credits: nonnegative(row.credits ?? course.credits ?? row.credit) ?? 0,
+      code, name, credits: nonnegative(row.credits ?? course.credits ?? row.credit) ?? 0,
       teachers: people(row.teachers ?? row.teacherName ?? row.teacher), category, publicBucket, isPublicElective,
       campus: label(row.campus ?? row.campusName ?? row.schoolDistrict), teachClass: label(row.teachClass ?? row.teachClassName),
-      remark, weeks, slots, scheduleText, ...detectOnlineCourse({ name, category, remark, slots, scheduleText, isPublicElective, room: label(row.room ?? row.roomName) }),
+      remark, weeks, slots, scheduleText, ...detectOnlineCourse({ code, name, category, remark, slots, scheduleText, isPublicElective, room: label(row.room ?? row.roomName) }),
       limitCount: count(row.limitCount ?? row.maxStdCount ?? row.capacity), stdCount: count(row.stdCount ?? row.studentCount), elected
     })
   }

@@ -15,7 +15,7 @@ import {
 } from '../src/lib/grades.ts'
 
 test('all six public elective categories use the elective weighting factor', () => {
-  for (const category of ['人文社科类', '自然科学类', '艺体教育类', '就业指导类', '创新创业类', '心理健康类']) {
+  for (const category of ['人文社科类', '自然科学类', '艺体教育类', '艺术教育类', '就业指导类', '创新创业类', '心理健康类']) {
     assert.equal(getCourseWeightFactor(category), 1, category)
   }
   for (const category of ['基础教育课程平台', '思想政治', '信息技术', '国防教育', '外语', '体育', '集中实践教育教学平台']) {

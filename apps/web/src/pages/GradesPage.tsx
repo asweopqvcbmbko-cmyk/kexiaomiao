@@ -123,6 +123,7 @@ export function GradesPage(props: {
   const publicElectiveAudit = useMemo(
     () =>
       computePublicElectiveAudit(grades, props.table?.courses ?? [], {
+        term: props.table?.term,
         hasGradeHistory: Boolean(props.data)
       }),
     [grades, props.table, props.data]

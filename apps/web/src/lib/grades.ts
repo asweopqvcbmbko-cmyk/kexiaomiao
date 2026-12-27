@@ -222,7 +222,7 @@ export type GradeSummary = {
 export function isElectiveCategory(category?: string): boolean {
   const s = String(category || '').trim()
   if (!s) return false
-  return /选修|公选|任选|限选|通识|人文社科|人文社会科学|自然科学|艺体教育|艺术体育|艺体类|就业指导|创新创业|心理健康/.test(s)
+  return /选修|公选|任选|限选|通识|人文社科|人文社会科学|自然科学|艺体教育|艺术教育|艺术体育|艺体类|就业指导|创新创业|心理健康/.test(s)
 }
 
 export function getCourseWeightFactor(category?: string, override?: 1 | 1.2): 1 | 1.2 {

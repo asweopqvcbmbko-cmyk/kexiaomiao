@@ -209,6 +209,7 @@ export function CourseSelectionPage(props: CourseSelectionPageProps) {
           res.profiles.find((p) => p.open) ||
           res.profiles[0]
         setActiveProfileId(chosen.id)
+        setPortalUrl(chosen.enterUrl || res.portalUrl || DEFAULT_PORTAL_URL)
         await loadProfileData(chosen.id, seq)
       } catch {
         if (mountedRef.current && seq === loadSeqRef.current) {
@@ -234,15 +235,18 @@ export function CourseSelectionPage(props: CourseSelectionPageProps) {
   const timetableCourses = useMemo(() => table?.courses ?? [], [table])
   const electedInRound = useMemo(() => courses.filter((c) => c.elected), [courses])
 
-  // 动态计算公选课 12 学分进度：本轮新选/退选实时反映到进度条
+  // 动态计算公选课 12 学分进度：本轮新选/退选实时反映到进度条；同学期已挂科的课不再计为在修
   const liveAudit = useMemo(
     () =>
       computePublicElectiveAudit(
         grades,
-        [...timetableCourses, ...electedInRound],
+        [
+          ...timetableCourses.map((c) => ({ ...c, term: table?.term })),
+          ...electedInRound.map((c) => ({ ...c, term: activeProfile?.term || '__elective_round__' }))
+        ],
         { hasGradeHistory: Boolean(gradesData) }
       ),
-    [grades, timetableCourses, electedInRound, gradesData]
+    [grades, timetableCourses, table?.term, electedInRound, activeProfile?.term, gradesData]
   )
 
   const annotated = useMemo(
@@ -388,16 +392,20 @@ export function CourseSelectionPage(props: CourseSelectionPageProps) {
   const handleSelectProfile = (id: string) => {
     if (id === activeProfileId || loading) return
     haptic('light')
+    const chosen = profiles.find((p) => p.id === id)
     setActiveProfileId(id)
+    if (chosen?.enterUrl) setPortalUrl(chosen.enterUrl)
     const seq = ++loadSeqRef.current
     void loadProfileData(id, seq)
   }
 
-  const headerSub = activeProfile?.name
-    ? activeProfile.name
-    : demoMode
-      ? '演示模式 · 模拟数据'
-      : '直连教务 · 选课辅助'
+  const rawProfileName = activeProfile?.name?.trim() ?? ''
+  const headerSub =
+    rawProfileName && !/^(?:进入选课|开始选课|进入)[>\s»→›!！]*$/.test(rawProfileName)
+      ? rawProfileName
+      : demoMode
+        ? '演示模式 · 模拟数据'
+        : '直连教务 · 选课辅助'
 
   const effectiveStatus =
     profilesStatus !== 'ok' && profilesStatus !== 'idle'
@@ -524,6 +532,9 @@ export function CourseSelectionPage(props: CourseSelectionPageProps) {
                     (effectiveStatus === 'not_open'
                       ? '你仍可在上方查看公选课学分缺口；教务开放选课后刷新即可直接选课。'
                       : '可点击下方按钮重试或前往官方原页核对。')}
+                  {effectiveStatus === 'not_open' && profiles.length > 1
+                    ? ` 上方共有 ${profiles.length} 个教务选课轮次，可切换其他轮次查看，或打开官方原页核对。`
+                    : ''}
                 </p>
                 <div className="cs-state-actions">
                   {effectiveStatus === 'auth_required' ? (

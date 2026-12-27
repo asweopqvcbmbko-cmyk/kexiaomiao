@@ -1833,6 +1833,7 @@ export default function App() {
   const publicElectiveAudit = useMemo(
     () =>
       computePublicElectiveAudit(gradesData?.grades ?? [], effectiveTable?.courses ?? [], {
+        term: effectiveTable?.term,
         hasGradeHistory: Boolean(gradesData)
       }),
     [gradesData, effectiveTable]

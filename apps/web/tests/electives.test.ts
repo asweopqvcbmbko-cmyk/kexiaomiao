@@ -57,8 +57,26 @@ test('public electives use category, deduplicate histories and cap every shared 
   assert.deepEqual(audit.missingBuckets.map((bucket) => bucket.id), ['career', 'mental_health'])
   assert.equal(audit.buckets[3].passedCourses[0].name, '大学生心理健康与创业心理')
   assert.equal(normalizePublicElectiveBucket('体育'), null)
+  assert.equal(normalizePublicElectiveBucket('艺术教育类'), 'arts_pe')
   assert.equal(normalizePublicElectiveBucket('其他类别附心理健康'), null)
   assert.equal(computePublicElectiveAudit(null).hasGradeHistory, false)
+})
+
+test('same-term failed course is not counted as in progress, while retake in a later term is', () => {
+  const failed = { ...grade('6111707', '自然科学类', 2, false, '网络空间安全概论'), term: '2026-2027 1' }
+  const sameTerm = computePublicElectiveAudit(
+    [failed],
+    [{ code: '6111707', name: '网络空间安全概论', category: '自然科学类', credits: '2' }],
+    { term: '2026-2027学年1学期' }
+  )
+  assert.equal(sameTerm.inProgressRawTotal, 0)
+  assert.equal(sameTerm.buckets[0].status, 'missing')
+
+  const nextTermRetake = computePublicElectiveAudit(
+    [failed],
+    [{ code: '6111707', name: '网络空间安全概论', category: '自然科学类', credits: '2', term: '2026-2027 2' }]
+  )
+  assert.equal(nextTermRetake.inProgressRawTotal, 2)
 })
 
 test('online, hybrid and exact week/day/period intersections', () => {
@@ -69,6 +87,18 @@ test('online, hybrid and exact week/day/period intersections', () => {
   assert.equal(detectOnlineCourse({ category: '心理健康类' }).isOnline, true)
   assert.equal(detectOnlineCourse({ category: '体育', room: '体育场' }).isOnline, false)
   assert.equal(detectOnlineCourse({ remark: '雨课堂', room: '理科楼303' }).onlineLabel, '线上线下')
+  assert.deepEqual(detectOnlineCourse({ code: '6111707', name: '网络空间安全概论', category: '自然科学类' }), {
+    isOnline: true,
+    onlineLabel: '线上 · 智慧树'
+  })
+  assert.deepEqual(detectOnlineCourse({ code: '6111001', name: '带您走进西藏', category: '人文社科类' }), {
+    isOnline: true,
+    onlineLabel: '线上 · 超星'
+  })
+  assert.deepEqual(detectOnlineCourse({ name: '大学美育', category: '艺术教育类' }), {
+    isOnline: true,
+    onlineLabel: '线上 · 智慧树'
+  })
   const physical = lesson()
   const table = tableCourse()
   const conflicts = findCourseConflicts(physical, [table, tableCourse({ no: physical.no })], [physical])
@@ -112,6 +142,36 @@ test('EAMS parsers use literal data with no execution and reject ambiguous resul
   assert.equal(profile.id, '7')
   assert.equal(profile.open, true)
   assert.ok(profile.enterUrl.endsWith('electionProfile.id=7'))
+
+  const supwisdomDivHtml = `
+    <div class="electIndexNotice">
+      <h3>2026-2027学年2学期 公共选修课第一轮</h3>
+      <p>选课时间：2026-12-28 09:00 ~ 2026-12-30 17:00</p>
+      <a href="stdElectCourse!defaultPage.action?electionProfile.id=101">进入选课&gt;&gt;&gt;&gt;</a>
+    </div>
+    <div class="electIndexNotice">
+      <h3>2026-2027学年2学期 专业课正选</h3>
+      <p>选课时间：2026-12-29 09:00 ~ 2026-12-31 17:00</p>
+      <a href="stdElectCourse!defaultPage.action?electionProfile.id=102">进入选课&gt;&gt;&gt;&gt;</a>
+    </div>
+    <div class="electIndexNotice">
+      <h3>重修选课批次</h3>
+      <p>选课时间：2027-01-05 09:00 ~ 2027-01-06 17:00</p>
+      <a href="stdElectCourse!defaultPage.action?electionProfile.id=103">进入选课&gt;&gt;&gt;&gt;</a>
+    </div>
+  `
+  const divProfiles = parseElectiveProfilesHtml(supwisdomDivHtml)
+  assert.deepEqual(divProfiles.map((p) => [p.id, p.name]), [
+    ['101', '2026-2027学年2学期 公共选修课第一轮'],
+    ['102', '2026-2027学年2学期 专业课正选'],
+    ['103', '重修选课批次']
+  ])
+  const bareProfiles = parseElectiveProfilesHtml(
+    '<a href="stdElectCourse!defaultPage.action?electionProfile.id=201">进入选课>>>></a>' +
+    '<a href="stdElectCourse!defaultPage.action?electionProfile.id=202">进入选课>>>></a>'
+  )
+  assert.ok(bareProfiles.every((p) => !p.name.includes('进入选课')))
+  assert.deepEqual(bareProfiles.map((p) => p.name), ['选课轮次 1', '选课轮次 2'])
   assert.deepEqual(parseElectiveDefaultPageHtml(detail), {
     profileId: '7', profileName: '第一轮', electedIds: ['11'], captchaRequired: false, recognized: true
   })
@@ -186,7 +246,7 @@ test('switching identity invalidates in-flight and queued responses before the n
 })
 
 test('elective domain and transport modules contain no persistence or dynamic script execution', () => {
-  for (const path of ['../src/lib/electives.ts', '../src/android/lib/eams-electives.ts']) {
+  for (const path of ['../src/lib/electives.ts', '../src/lib/haust-online-electives.ts', '../src/android/lib/eams-electives.ts']) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8')
     assert.doesNotMatch(source, /\b(?:localStorage|sessionStorage|indexedDB|SQLite|eval)\b|\bnew\s+Function\b/)
   }
