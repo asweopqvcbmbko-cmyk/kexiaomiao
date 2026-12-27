@@ -2470,8 +2470,16 @@ public class SchoolBrowserPlugin extends Plugin {
             "snssdk1128://", "snssdk2329://", "kwai://", "ksnebula://", "dewuapp://"
     };
 
+    private static final String ALIPAY_SCAN_URL = "alipays://platformapi/startapp?appId=10000007";
+    private static final String ALIPAY_UJING_URL = "alipays://platformapi/startapp?appId=2021002174638299&page=pages%2Fhome%2Fhome";
+
+    private static boolean isAllowedAlipayUrl(String url) {
+        return ALIPAY_SCAN_URL.equals(url) || ALIPAY_UJING_URL.equals(url);
+    }
+
     private static boolean isAllowedExternalUrl(String url) {
         if (url == null || url.isEmpty()) return false;
+        if (isAllowedAlipayUrl(url)) return true;
         String lower = url.toLowerCase();
         for (String prefix : ALLOWED_EXTERNAL_SCHEMES) {
             if (lower.startsWith(prefix)) return true;
@@ -2479,18 +2487,20 @@ public class SchoolBrowserPlugin extends Plugin {
         return false;
     }
 
-    /** 用系统浏览器或外部 App 打开链接（通知原文、高德/百度地图导航、微信小程序、电商取件快码等） */
+    /** 用系统浏览器或外部 App 打开链接（通知原文、高德/百度地图导航、微信小程序、支付宝扫一扫/U净直达、电商取件快码等） */
     @PluginMethod
     public void openExternal(PluginCall call) {
         String url = call.getString("url");
         boolean miniProgram = url != null && url.matches("weixin://dl/business/\\?appid=wx[a-zA-Z0-9]{16}");
-        if (url == null || !(miniProgram || isAllowedExternalUrl(url))) {
+        boolean alipayAction = isAllowedAlipayUrl(url);
+        if (url == null || !(miniProgram || alipayAction || isAllowedExternalUrl(url))) {
             call.reject("bad url");
             return;
         }
         try {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
             if (miniProgram) i.setPackage("com.tencent.mm");
+            if (alipayAction) i.setPackage("com.eg.android.AlipayGphone");
             i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(i);
             JSObject ret = new JSObject();

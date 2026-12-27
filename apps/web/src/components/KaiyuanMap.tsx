@@ -15,10 +15,11 @@ import {
 import { getCampusMapDetails } from '../map-details'
 
 export type MapViewMode = '2.5d' | '3d' | '2d'
+export type MapTone = 'night' | 'day'
 
 export const MAP_VIEW_CAMERA: Record<MapViewMode, { pitch: number; bearing: number; label: string }> = {
-  '2.5d': { pitch: 26, bearing: 0, label: '2.5D' },
-  '3d': { pitch: 50, bearing: -16, label: '3D' },
+  '2.5d': { pitch: 28, bearing: 0, label: '2.5D' },
+  '3d': { pitch: 56, bearing: -14, label: '3D' },
   '2d': { pitch: 0, bearing: 0, label: '2D' }
 }
 
@@ -36,7 +37,7 @@ export const KEY_LANDMARK_ORDER = [
 ]
 const KEY_LANDMARK_NAMES = new Set(KEY_LANDMARK_ORDER)
 
-const DETAIL_ZOOM = 16.2
+const DETAIL_ZOOM = 16.95
 const BUILDING_LAYERS = ['buildings-hit', 'buildings-3d', 'building-roofs']
 const EXTRUDED_BUILDING_LAYERS = ['buildings-3d', 'building-roofs', 'elevated-3d'] as const
 const KAIYUAN_3D_LAYER_ID = 'kaiyuan-v12-3d-models'
@@ -57,41 +58,67 @@ function campusMaxBounds(campusId: MapCampusId): [[number, number], [number, num
 function overviewCamera(map: MapLibreMap, campusId: MapCampusId, mode: MapViewMode, bottomPaddingPx: number) {
   const campus = CAMPUS_DATA_MAP[campusId]
   const { pitch, bearing } = MAP_VIEW_CAMERA[mode]
+  const w = map.getContainer().clientWidth || 393
   const h = map.getContainer().clientHeight || 720
-  const safePadBottom = Math.min(Math.max(0, bottomPaddingPx), Math.floor(h * 0.62))
+  const safePadBottom = Math.min(Math.max(0, bottomPaddingPx), Math.floor(h * 0.52))
   const fit = map.cameraForBounds(campus.bounds, {
     bearing,
-    padding: { top: 56, bottom: safePadBottom + 36, left: 14, right: 14 },
-    maxZoom: campusId === 'xiyuan' ? 16.3 : 15.9
+    padding: { top: 42, bottom: safePadBottom + 16, left: 6, right: 6 },
+    maxZoom: campusId === 'xiyuan' ? 16.95 : 16.45
   })
+  // 3D 模式紧致聚焦校园核心建筑群（开元：琴湖+图书馆+公教；西苑：1号楼+梧桐大道+图书馆+3号楼），满屏立体呈现无大面积空黑边
+  const heroCenter: [number, number] =
+    mode === '3d'
+      ? campusId === 'kaiyuan'
+        ? [112.4148, 34.6042]
+        : [112.3674, 34.6634]
+      : ((fit?.center as [number, number] | undefined) ?? campus.center)
+  const baseZoom = fit?.zoom ?? (campusId === 'xiyuan' ? 16.0 : 15.4)
+  const min3DZoom = campusId === 'xiyuan' ? (w < 600 ? 16.32 : 16.48) : (w < 600 ? 15.55 : 15.82)
+  const modeZoom =
+    mode === '3d'
+      ? Math.max(min3DZoom, baseZoom + (campusId === 'kaiyuan' ? 0.68 : 0.52))
+      : baseZoom + (mode === '2.5d' ? 0.16 : 0)
   return {
-    center: fit?.center ?? campus.center,
-    zoom: (fit?.zoom ?? (campusId === 'xiyuan' ? 15.7 : 15.2)) + (mode !== '2d' ? 0.12 : 0),
+    center: heroCenter,
+    zoom: Math.min(campusId === 'xiyuan' ? 16.9 : 16.35, modeZoom),
     pitch,
     bearing,
-    padding: { top: 44, bottom: safePadBottom + 24, left: 0, right: 0 }
+    padding: { top: 24, bottom: safePadBottom + 8, left: 0, right: 0 }
   }
 }
 
 function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false): StyleSpecification {
   const campus = CAMPUS_DATA_MAP[campusId]
   const details = getCampusMapDetails(campusId, campus)
+  // 仅保留校内建筑与屋顶轮廓，彻底过滤全部校外周边建筑（context: true）
+  const campusBuildingsOnly = {
+    ...campus.buildings,
+    features: campus.buildings.features.filter((f) => !f.properties?.context)
+  }
+  const inCampusIds = new Set(campusBuildingsOnly.features.map((f) => f.properties?.id))
+  const campusRoofsOnly = {
+    ...campus.roofs,
+    features: campus.roofs.features.filter((f) => inCampusIds.has(f.properties?.id))
+  }
   const selected: ExpressionSpecification = ['boolean', ['feature-state', 'selected'], false]
-  const contextFill = dark ? '#202c3d' : '#e4e8ef'
-  const dormFill = dark ? '#2a384d' : '#efede8'
+  const contextFill = dark ? '#0d1829' : '#e4e8ef'
+  const dormFill = dark ? '#1f2d42' : '#efede8'
   const selectedWall = dark ? '#7e76f7' : '#635be2'
   const selectedRoof = dark ? '#a6a0ff' : '#8a83f5'
   const useGptPalette = fine3D
 
   const roofColor: ExpressionSpecification = [
-    'match', ['get', 'category'],
-    'teaching', dark ? '#3b5073' : '#cad6f6',
-    'lab', dark ? '#4a4070' : '#dcd1f2',
-    'library', dark ? '#2c5a80' : '#bce0fa',
-    'dining', dark ? '#5e4c3a' : '#f4d9b5',
-    'sports', dark ? '#2c5a50' : '#c4e6d8',
-    'bath', dark ? '#2b5663' : '#bfe8ec',
-    dark ? '#34445c' : '#e6e4de'
+    'case',
+    ['boolean', ['get', 'context'], false], dark ? '#122036' : '#dfe4ec',
+    ['match', ['get', 'category'],
+      'teaching', dark ? '#243550' : '#cad6f6',
+      'lab', dark ? '#2d284a' : '#dcd1f2',
+      'library', dark ? '#1c3d5c' : '#bce0fa',
+      'dining', dark ? '#443628' : '#f4d9b5',
+      'sports', dark ? '#1d3e3a' : '#c4e6d8',
+      'bath', dark ? '#1c3c48' : '#bfe8ec',
+      dark ? '#1f2d42' : '#e6e4de']
   ]
   const buildingColor: ExpressionSpecification = [
     'case', selected, selectedWall,
@@ -110,14 +137,14 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
   const roadLayers: LayerSpecification[] = []
   const roadWidths = useGptPalette
     ? [
-        { kind: 'path', wide: 1.1, near: 2.8, color: dark ? '#324852' : '#eceae2' },
-        { kind: 'campus', wide: 2.3, near: 7.2, color: dark ? '#384e58' : '#e4e6e1' },
-        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#3f5662' : '#d2d8d9' }
+        { kind: 'path', wide: 1.1, near: 2.8, color: dark ? '#24344c' : '#eceae2' },
+        { kind: 'campus', wide: 2.3, near: 7.2, color: dark ? '#2c3e59' : '#e4e6e1' },
+        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#354a68' : '#d2d8d9' }
       ]
     : [
-        { kind: 'path', wide: 1.0, near: 2.6, color: dark ? '#213044' : '#f8f9fb' },
-        { kind: 'campus', wide: 2.2, near: 7.2, color: dark ? '#26384f' : '#ffffff' },
-        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#2e435e' : '#ffffff' }
+        { kind: 'path', wide: 1.0, near: 2.6, color: dark ? '#24344c' : '#f8f9fb' },
+        { kind: 'campus', wide: 2.2, near: 7.2, color: dark ? '#2c3e59' : '#ffffff' },
+        { kind: 'major', wide: 4.5, near: 14.0, color: dark ? '#354a68' : '#ffffff' }
       ]
   for (const { kind, wide, near, color } of roadWidths) {
     for (const casing of [true, false]) {
@@ -128,13 +155,13 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         filter: ['==', ['get', 'kind'], kind],
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': casing ? (useGptPalette ? (dark ? '#23363f' : '#c6d1c8') : (dark ? '#0d1520' : '#cfd8e3')) : color,
+          'line-color': casing ? (useGptPalette ? (dark ? '#141f31' : '#c6d1c8') : (dark ? '#141f31' : '#cfd8e3')) : color,
           'line-width': ['interpolate', ['linear'], ['zoom'], 14, wide + edge, 18, near + edge * 2]
         }
       })
     }
   }
-  // 主干道中央车道分隔虚线（高德同款路网细节）
+  // 主干道中央车道分隔虚线（清透银灰标线，清晰指引动线不抢镜）
   roadLayers.push({
     id: 'roads-major-centerline',
     type: 'line',
@@ -143,16 +170,33 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
     minzoom: 15.0,
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
     paint: {
-      'line-color': dark ? '#557091' : '#d4dde8',
+      'line-color': dark ? '#6c85a8' : '#d4dde8',
       'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.7, 18, 1.3],
       'line-dasharray': [4, 4],
-      'line-opacity': dark ? 0.65 : 0.85
+      'line-opacity': dark ? 0.46 : 0.85
     }
   })
 
   return {
     version: 8,
-    light: { anchor: 'viewport', color: dark ? '#dce8ff' : '#fffaf0', intensity: dark ? 0.45 : 0.5, position: [1.2, 200, 38] },
+    sky: dark
+      ? {
+          'sky-color': '#0b182e',
+          'horizon-color': '#223b62',
+          'sky-horizon-blend': 0.56,
+          'fog-color': '#182c4a',
+          'fog-ground-blend': 0.48,
+          'horizon-fog-blend': 0.68
+        }
+      : {
+          'sky-color': '#8cc4fa',
+          'horizon-color': '#dfeef8',
+          'sky-horizon-blend': 0.52,
+          'fog-color': '#d8e7f2',
+          'fog-ground-blend': 0.5,
+          'horizon-fog-blend': 0.65
+        },
+    light: { anchor: 'viewport', color: dark ? '#d2e4ff' : '#fffaf0', intensity: dark ? 0.48 : 0.5, position: [1.2, 200, 38] },
     sources: {
       campus: { type: 'geojson', data: campus.campus },
       green: { type: 'geojson', data: campus.green },
@@ -162,22 +206,22 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
       sportsPads: { type: 'geojson', data: details.sportsPads },
       sportsLines: { type: 'geojson', data: details.sportsLines },
       elevated: { type: 'geojson', data: details.elevated },
-      buildings: { type: 'geojson', data: campus.buildings, promoteId: 'id' },
-      roofs: { type: 'geojson', data: campus.roofs, promoteId: 'id' }
+      buildings: { type: 'geojson', data: campusBuildingsOnly, promoteId: 'id' },
+      roofs: { type: 'geojson', data: campusRoofsOnly, promoteId: 'id' }
     },
     layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': useGptPalette ? (dark ? '#172a32' : '#dbe6de') : (dark ? '#111b28' : '#edf2f7') } },
-      { id: 'campus-ground', type: 'fill', source: 'campus', paint: { 'fill-color': useGptPalette ? (dark ? '#243e44' : '#cde0cb') : (dark ? '#192738' : '#f1f5f9') } },
-      { id: 'campus-outline', type: 'line', source: 'campus', paint: { 'line-color': useGptPalette ? (dark ? '#34535c' : '#b2c8b4') : (dark ? '#314763' : '#c4d0df'), 'line-width': 1.2 } },
+      { id: 'bg', type: 'background', paint: { 'background-color': useGptPalette ? (dark ? '#101b2c' : '#dbe6de') : (dark ? '#101b2c' : '#edf2f7') } },
+      { id: 'campus-ground', type: 'fill', source: 'campus', paint: { 'fill-color': useGptPalette ? (dark ? '#17253a' : '#cde0cb') : (dark ? '#18263c' : '#f1f5f9') } },
+      { id: 'campus-outline', type: 'line', source: 'campus', paint: { 'line-color': useGptPalette ? (dark ? '#2b405e' : '#b2c8b4') : (dark ? '#2d4363' : '#c4d0df'), 'line-width': 1.0 } },
       {
         id: 'paved-areas', type: 'fill', source: 'surfaces',
         filter: ['!=', ['get', 'kind'], 'bridge'],
         paint: {
           'fill-color': ['match', ['get', 'kind'],
-            'parking', useGptPalette ? (dark ? '#2c414a' : '#dfe2db') : (dark ? '#203044' : '#e4e8ee'),
-            'residential', useGptPalette ? (dark ? '#283d44' : '#e2e5de') : (dark ? '#1b2839' : '#eaedf2'),
-            useGptPalette ? (dark ? '#31464f' : '#e7e3da') : (dark ? '#223146' : '#e9e6df')],
-          'fill-outline-color': useGptPalette ? (dark ? '#3b535e' : '#d5d2c8') : (dark ? '#30435c' : '#d8dde6')
+            'parking', useGptPalette ? (dark ? '#1e2d44' : '#dfe2db') : (dark ? '#1f2f47' : '#e4e8ee'),
+            'residential', useGptPalette ? (dark ? '#1b293e' : '#e2e5de') : (dark ? '#1c2b42' : '#eaedf2'),
+            useGptPalette ? (dark ? '#23334c' : '#e7e3da') : (dark ? '#243550' : '#e9e6df')],
+          'fill-outline-color': useGptPalette ? (dark ? '#314768' : '#d5d2c8') : (dark ? '#334a6b' : '#d8dde6')
         }
       },
       // 西苑南院操场补全外圈跑道底面（置于绿地与球场下方）
@@ -187,38 +231,38 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         source: 'sportsPads',
         filter: ['==', ['get', 'kind'], 'track-pad'],
         paint: {
-          'fill-color': dark ? '#3d2f3a' : '#df9f92'
+          'fill-color': dark ? '#3e2731' : '#df9f92'
         }
       },
       {
         id: 'green-areas', type: 'fill', source: 'green',
         paint: {
           'fill-color': ['match', ['get', 'kind'],
-            'track', dark ? '#3d2f3a' : '#df9f92',
-            'pitch', dark ? '#1b474d' : '#9ed8b8',
-            'stadium', dark ? '#362e3a' : '#d7e3dc',
-            'bleachers', dark ? '#2c3d52' : '#dfe4ec',
-            'island', useGptPalette ? (dark ? '#254444' : '#c6dec3') : (dark ? '#16453c' : '#bce0b6'),
-            useGptPalette ? (dark ? '#214242' : '#bcd7b8') : (dark ? '#113c34' : '#ccead4')]
+            'track', dark ? '#402832' : '#df9f92',
+            'pitch', dark ? '#1b392f' : '#9ed8b8',
+            'stadium', dark ? '#242f40' : '#d7e3dc',
+            'bleachers', dark ? '#233146' : '#dfe4ec',
+            'island', useGptPalette ? (dark ? '#1b362d' : '#c6dec3') : (dark ? '#1a342c' : '#bce0b6'),
+            useGptPalette ? (dark ? '#18312a' : '#bcd7b8') : (dark ? '#172f28' : '#ccead4')]
         }
       },
-      // 独立篮球场 / 网球排球场内场底面（高德同款青蓝底色）
+      // 独立篮球场 / 网球排球场内场底面（清透沉稳蓝灰球场）
       {
         id: 'sports-court-pads',
         type: 'fill',
         source: 'sportsPads',
         filter: ['==', ['get', 'kind'], 'court-pad'],
         paint: {
-          'fill-color': dark ? '#1a4952' : '#76b4d0',
-          'fill-opacity': dark ? 0.92 : 0.72
+          'fill-color': dark ? '#1d3d56' : '#76b4d0',
+          'fill-opacity': dark ? 0.90 : 0.72
         }
       },
       {
         id: 'sport-outline', type: 'line', source: 'green',
         filter: ['in', ['get', 'kind'], ['literal', ['track', 'pitch', 'stadium']]],
-        paint: { 'line-color': dark ? '#4c8f99' : '#ffffff', 'line-opacity': dark ? 0.45 : 0.78, 'line-width': 0.85 }
+        paint: { 'line-color': dark ? '#4a6b6e' : '#ffffff', 'line-opacity': dark ? 0.44 : 0.78, 'line-width': 0.8 }
       },
-      // 精细田径环形跑道线（4 道同心跑道）
+      // 精细田径环形跑道线
       {
         id: 'sports-track-lanes',
         type: 'line',
@@ -226,12 +270,12 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         filter: ['==', ['get', 'kind'], 'track-lane'],
         minzoom: 14.5,
         paint: {
-          'line-color': dark ? '#649fa8' : '#ffffff',
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, dark ? 0.32 : 0.48, 17, dark ? 0.68 : 0.82],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 0.55, 17.5, 1.1]
+          'line-color': dark ? '#826b74' : '#ffffff',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, dark ? 0.30 : 0.48, 17, dark ? 0.56 : 0.82],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 0.55, 17.5, 1.0]
         }
       },
-      // 精细足球场标线（中线 / 中圈 / 大禁区 / 小禁区 / 罚球弧）
+      // 精细足球场标线
       {
         id: 'sports-pitch-lines',
         type: 'line',
@@ -239,12 +283,12 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         filter: ['==', ['get', 'kind'], 'pitch-line'],
         minzoom: 14.6,
         paint: {
-          'line-color': dark ? '#58b8c4' : '#ffffff',
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, dark ? 0.45 : 0.65, 17, dark ? 0.88 : 0.96],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 14.6, 0.7, 17.5, 1.35]
+          'line-color': dark ? '#567c70' : '#ffffff',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, dark ? 0.36 : 0.65, 17, dark ? 0.62 : 0.96],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14.6, 0.65, 17.5, 1.2]
         }
       },
-      // 精细篮球场 / 网球排球场标线（三分线 / 三秒区 / 中圈 / 球网）
+      // 精细篮球场 / 网球排球场标线
       {
         id: 'sports-court-lines',
         type: 'line',
@@ -252,13 +296,13 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         filter: ['==', ['get', 'kind'], 'court-line'],
         minzoom: 15.0,
         paint: {
-          'line-color': dark ? '#62c4d0' : '#ffffff',
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.0, dark ? 0.42 : 0.62, 17.5, dark ? 0.9 : 0.96],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 15.0, 0.6, 18, 1.2]
+          'line-color': dark ? '#5a8198' : '#ffffff',
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.0, dark ? 0.34 : 0.62, 17.5, dark ? 0.60 : 0.96],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 15.0, 0.55, 18, 1.1]
         }
       },
-      { id: 'water-areas', type: 'fill', source: 'water', paint: { 'fill-color': useGptPalette ? (dark ? '#174969' : '#55aacb') : (dark ? '#113357' : '#96cef7') } },
-      { id: 'shoreline', type: 'line', source: 'water', paint: { 'line-color': useGptPalette ? (dark ? '#255f7e' : '#b7d0cb') : (dark ? '#2d5c8a' : '#6db3e6'), 'line-width': 1.0 } },
+      { id: 'water-areas', type: 'fill', source: 'water', paint: { 'fill-color': useGptPalette ? (dark ? '#0f2745' : '#55aacb') : (dark ? '#102948' : '#96cef7') } },
+      { id: 'shoreline', type: 'line', source: 'water', paint: { 'line-color': useGptPalette ? (dark ? '#2d527d' : '#b7d0cb') : (dark ? '#2e5480' : '#6db3e6'), 'line-width': 1.1 } },
       ...roadLayers,
       {
         id: 'bridge-decks', type: 'fill', source: 'surfaces',
@@ -275,9 +319,9 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         filter: ['==', ['get', 'id'], '__none__'],
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': dark ? '#9a92ff' : '#5548d9',
-          'line-width': 4.5,
-          'line-opacity': 0.35
+          'line-color': dark ? '#ffd080' : '#5548d9',
+          'line-width': dark ? 3.2 : 4.5,
+          'line-opacity': dark ? 0.22 : 0.35
         }
       },
       {
@@ -285,9 +329,9 @@ function buildOfflineStyle(dark: boolean, campusId: MapCampusId, fine3D = false)
         filter: ['==', ['get', 'id'], '__none__'],
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': dark ? '#d2ceff' : '#ffffff',
-          'line-width': 1.8,
-          'line-opacity': 0.95
+          'line-color': dark ? '#ffe2a6' : '#ffffff',
+          'line-width': dark ? 1.2 : 1.8,
+          'line-opacity': dark ? 0.55 : 0.95
         }
       },
       {
@@ -373,29 +417,45 @@ function layoutLabels(map: MapLibreMap, labels: CampusMarker[], alwaysVisible: b
   const visibleBottom = Math.max(120, h - bottomSafePx - 12)
 
   const occupied: Array<{ left: number; right: number; top: number; bottom: number }> = [
-    { left: w - 62, right: w, top: 0, bottom: 168 },
-    { left: 0, right: 210, top: 0, bottom: 64 }
+    { left: w - 66, right: w, top: 0, bottom: 256 },
+    { left: 0, right: 230, top: 0, bottom: 72 }
   ]
+
+  // 3D 视口保持呼吸感：限制同屏非选中标签数量并加大碰撞间距，不让大片黑胶囊盖住建筑主体
+  const maxAmbientLabels = alwaysVisible ? 18 : detail ? 7 : 6
+  let ambientShown = 0
 
   for (const item of labels) {
     const { building, marker } = item
     const element = marker.getElement()
     const active = element.classList.contains('is-selected')
     let show = active || alwaysVisible || detail || KEY_LANDMARK_NAMES.has(building.name)
+    if (show && !active && ambientShown >= maxAmbientLabels) {
+      show = false
+    }
     if (show) {
       const pt = map.project(building.center)
-      const halfW = item.width * 0.5 + 4
-      const halfH = item.height * 0.5 + 3
+      const halfW = item.width * 0.5 + 14
+      const halfH = item.height * 0.5 + 11
       const rect = { left: pt.x - halfW, right: pt.x + halfW, top: pt.y - halfH, bottom: pt.y + halfH }
-      const inView = rect.left > 4 && rect.right < w - 4 && rect.top > 4 && rect.bottom < visibleBottom
+      const inView = rect.left > 8 && rect.right < w - 8 && rect.top > 12 && rect.bottom < visibleBottom
       if (!active) {
         show = inView && !occupied.some((o) => rect.left < o.right && rect.right > o.left && rect.top < o.bottom && rect.bottom > o.top)
       }
-      if (show) occupied.push(rect)
+      if (show) {
+        occupied.push(rect)
+        if (!active) ambientShown += 1
+      }
     }
     if (item.visible !== show) {
       item.visible = show
-      element.style.display = show ? 'inline-flex' : 'none'
+      if (show) {
+        element.style.display = 'inline-flex'
+        marker.addTo(map)
+      } else {
+        marker.remove()
+        element.style.display = 'none'
+      }
     }
   }
 }
@@ -430,6 +490,7 @@ export function KaiyuanMap(props: {
   alwaysShowLabels: boolean
   showBadges: boolean
   viewMode: MapViewMode
+  tone?: MapTone
   resetSeq: number
   bottomPaddingPx: number
   paused?: boolean
@@ -440,7 +501,9 @@ export function KaiyuanMap(props: {
   const [mapReady, setMapReady] = useState(false)
   const [styleSeq, setStyleSeq] = useState(0)
   const [mapError, setMapError] = useState('')
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark')
+  const [systemDark, setSystemDark] = useState(() => document.documentElement.dataset.theme === 'dark')
+  // 默认 3D 夜景图：当显式传入 tone 或未传时优先使用夜景（可切换 day）
+  const dark = props.tone ? props.tone === 'night' : (props.viewMode === '3d' ? true : systemDark)
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
@@ -452,6 +515,8 @@ export function KaiyuanMap(props: {
   const userDotRef = useRef<MapLibreMarker | null>(null)
   const campusIdRef = useRef<MapCampusId>(campusId)
   const appliedCampusRef = useRef<MapCampusId>(campusId)
+  const appliedStyleKeyRef = useRef<string>('')
+  const darkRef = useRef<boolean>(dark)
   const selectedIdRef = useRef<string | null>(null)
   const prevSelectedIdRef = useRef<string | null>(null)
   const bottomPadRef = useRef(props.bottomPaddingPx)
@@ -460,6 +525,7 @@ export function KaiyuanMap(props: {
   const onTapEmptyRef = useRef(props.onTapEmpty)
 
   campusIdRef.current = campusId
+  darkRef.current = dark
   selectedIdRef.current = props.selected?.id ?? null
   bottomPadRef.current = props.bottomPaddingPx
   pausedRef.current = !!props.paused
@@ -484,7 +550,7 @@ export function KaiyuanMap(props: {
 
   useEffect(() => {
     const obs = new MutationObserver(() => {
-      setDark(document.documentElement.dataset.theme === 'dark')
+      setSystemDark(document.documentElement.dataset.theme === 'dark')
     })
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => obs.disconnect()
@@ -506,9 +572,11 @@ export function KaiyuanMap(props: {
         const campus = CAMPUS_DATA_MAP[initialCampus]
         appliedCampusRef.current = initialCampus
         const initialFine3D = props.viewMode === '3d'
+        appliedStyleKeyRef.current = `${darkRef.current ? 'd' : 'l'}:${initialCampus}:${initialFine3D ? '3d' : '2d'}`
+        const isCompact = typeof window !== 'undefined' && window.innerWidth < 768
         const map = new maplibregl.Map({
           container: containerRef.current,
-          style: buildOfflineStyle(dark, initialCampus, initialFine3D),
+          style: buildOfflineStyle(darkRef.current, initialCampus, initialFine3D),
           center: campus.center as [number, number],
           zoom: initialCampus === 'xiyuan' ? 15.8 : 15.4,
           minZoom: 14.2,
@@ -516,11 +584,11 @@ export function KaiyuanMap(props: {
           pitch: MAP_VIEW_CAMERA[props.viewMode].pitch,
           bearing: MAP_VIEW_CAMERA[props.viewMode].bearing,
           maxBounds: campusMaxBounds(initialCampus),
-          // 限制高分屏像素比上限至 1.5x 并关闭 MSAA / 瓦片淡入，GPU 像素填充量较 2x 降低 44%，显著提升手机端 3D 拖动流畅度
-          pixelRatio: Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, 1.5),
+          // 桌面端最高 2x Retina，移动端 1.5x MSAA，兼顾锐利边缘与 60fps 丝滑帧率
+          pixelRatio: Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1, isCompact ? 1.5 : 2),
           fadeDuration: 0,
-          maxTileCacheSize: 8,
-          canvasContextAttributes: { antialias: false, powerPreference: 'high-performance' },
+          maxTileCacheSize: 10,
+          canvasContextAttributes: { antialias: true, powerPreference: 'high-performance' },
           attributionControl: false
         })
 
@@ -592,13 +660,16 @@ export function KaiyuanMap(props: {
     }
   }, [])
 
-  // 深/浅色切换、开元/西苑校区切换 或 精细 3D 配色切换重绘
+  // 深/浅色切换、开元/西苑校区切换 或 精细 3D 配色切换重绘（首次打开零重复 setStyle，根除开图双重卡顿！）
   const wantGptStyle = props.viewMode === '3d'
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
+    const nextStyleKey = `${dark ? 'd' : 'l'}:${campusId}:${wantGptStyle ? '3d' : '2d'}`
+    if (appliedStyleKeyRef.current === nextStyleKey) return
     const campusChanged = appliedCampusRef.current !== campusId
     appliedCampusRef.current = campusId
+    appliedStyleKeyRef.current = nextStyleKey
     map.setStyle(buildOfflineStyle(dark, campusId, wantGptStyle))
     if (campusChanged) {
       map.setMaxBounds(campusMaxBounds(campusId))
@@ -675,11 +746,14 @@ export function KaiyuanMap(props: {
           if (cancelled || mapRef.current !== map) return
           cleanupCustomLayer()
           const handle = mod.createXiyuan3DLayer({
-            dark,
+            dark: darkRef.current,
             onBuildingsReady: (replacedIds) => {
               if (cancelled || mapRef.current !== map) return
-              // 仅隐藏已由精细 3D GLB 替换的地标原挤出，保留其余楼栋与 buildings-hit 点击选楼
+              // 隐藏已由精细 3D GLB 替换的楼栋原挤出与旧版扁平天桥挤出（改由 Three.js PBR 钢结构玻璃天桥呈现）
               setReplacedFilter(replacedIds)
+              if (map.getLayer('elevated-3d')) {
+                try { map.setLayoutProperty('elevated-3d', 'visibility', 'none') } catch {}
+              }
             },
             onFallbackError: () => {
               if (cancelled || mapRef.current !== map) return
@@ -697,7 +771,7 @@ export function KaiyuanMap(props: {
         if (cancelled || mapRef.current !== map) return
         cleanupCustomLayer()
         const handle = mod.createKaiyuan3DLayer({
-          dark,
+          dark: darkRef.current,
           onBuildingsReady: () => {
             if (cancelled || mapRef.current !== map) return
             // 核心楼体就绪后隐藏原挤出楼体避免重影，同时保留透明 buildings-hit 点击选楼与标签
@@ -723,7 +797,7 @@ export function KaiyuanMap(props: {
       cancelled = true
       cleanupCustomLayer()
     }
-  }, [campusId, props.viewMode, mapReady, dark, styleSeq])
+  }, [campusId, props.viewMode, mapReady, styleSeq])
 
   // 视角切换（2.5D / 3D / 2D）
   useEffect(() => {
@@ -797,6 +871,7 @@ export function KaiyuanMap(props: {
       if (isSel && !item.visible) {
         item.visible = true
         el.style.display = 'inline-flex'
+        item.marker.addTo(map)
       }
     }
 
@@ -804,16 +879,19 @@ export function KaiyuanMap(props: {
     focusPinRef.current = null
 
     if (props.selected && maplibregl) {
-      focusPinRef.current = new maplibregl.Marker({ element: createFocusPinElement(), anchor: 'bottom' })
-        .setLngLat(props.selected.center)
-        .addTo(map)
+      // 仅在 2D 模式显示传统水滴针；3D/2.5D 模式使用精致悬浮选中胶囊（自带微光定位点），绝不双层叠压遮挡建筑立面
+      if (props.viewMode === '2d') {
+        focusPinRef.current = new maplibregl.Marker({ element: createFocusPinElement(), anchor: 'bottom' })
+          .setLngLat(props.selected.center)
+          .addTo(map)
+      }
 
       const h = map.getContainer().clientHeight || 720
       const safePadBottom = Math.min(Math.max(0, bottomPadRef.current), Math.floor(h * 0.65))
       map.flyTo({
         center: props.selected.center,
-        zoom: Math.max(map.getZoom(), 16.8),
-        pitch: props.viewMode === '2d' ? 0 : Math.max(MAP_VIEW_CAMERA[props.viewMode].pitch, 32),
+        zoom: Math.max(map.getZoom(), props.viewMode === '3d' ? 17.22 : 16.95),
+        pitch: props.viewMode === '2d' ? 0 : Math.max(MAP_VIEW_CAMERA[props.viewMode].pitch, 58),
         padding: { top: 48, bottom: safePadBottom + 24, left: 0, right: 0 },
         duration: 560
       })
@@ -828,13 +906,10 @@ export function KaiyuanMap(props: {
 
     let cancelled = false
     let rafId = 0
-    let throttleTimer = 0
-    let lastLayoutAt = 0
 
     const runLayout = () => {
       rafId = 0
       if (cancelled || mapRef.current !== map || pausedRef.current) return
-      lastLayoutAt = performance.now()
       layoutLabels(map, markersRef.current, props.alwaysShowLabels, bottomPadRef.current)
     }
 
@@ -842,19 +917,6 @@ export function KaiyuanMap(props: {
       if (cancelled || pausedRef.current) return
       if (rafId) return
       rafId = requestAnimationFrame(runLayout)
-    }
-
-    const scheduleThrottledLayout = () => {
-      if (cancelled || pausedRef.current) return
-      const elapsed = performance.now() - lastLayoutAt
-      if (elapsed >= 140) {
-        scheduleLayout()
-      } else if (!throttleTimer) {
-        throttleTimer = window.setTimeout(() => {
-          throttleTimer = 0
-          scheduleLayout()
-        }, 140 - elapsed)
-      }
     }
 
     markersRef.current.forEach(({ marker }) => marker.remove())
@@ -891,7 +953,6 @@ export function KaiyuanMap(props: {
       })
       const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
         .setLngLat(b.center)
-        .addTo(map)
       markersRef.current.push({
         marker,
         building: b,
@@ -902,16 +963,12 @@ export function KaiyuanMap(props: {
     }
     scheduleLayout()
 
-    map.on('move', scheduleThrottledLayout)
-    map.on('zoom', scheduleThrottledLayout)
+    // 拖拽/缩放期间仅由 MapLibre GPU transform 丝滑平移已挂载胶囊，停稳 moveend/zoomend 再做碰撞显隐，消除移动端拖动 DOM 重排抖动
     map.on('moveend', scheduleLayout)
     map.on('zoomend', scheduleLayout)
     return () => {
       cancelled = true
       if (rafId) cancelAnimationFrame(rafId)
-      if (throttleTimer) window.clearTimeout(throttleTimer)
-      map.off('move', scheduleThrottledLayout)
-      map.off('zoom', scheduleThrottledLayout)
       map.off('moveend', scheduleLayout)
       map.off('zoomend', scheduleLayout)
     }
@@ -934,7 +991,6 @@ export function KaiyuanMap(props: {
       el.style.display = 'none'
       const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
         .setLngLat(r.center)
-        .addTo(map)
       roadMarkersRef.current.push({ marker, major: !!r.major, visible: false })
     }
 
@@ -945,7 +1001,13 @@ export function KaiyuanMap(props: {
         const show = item.major ? z >= 15.1 : z >= 16.0
         if (item.visible !== show) {
           item.visible = show
-          item.marker.getElement().style.display = show ? 'inline-block' : 'none'
+          if (show) {
+            item.marker.getElement().style.display = 'inline-block'
+            item.marker.addTo(map)
+          } else {
+            item.marker.remove()
+            item.marker.getElement().style.display = 'none'
+          }
         }
       }
     }
@@ -966,9 +1028,9 @@ export function KaiyuanMap(props: {
   }, [props.bottomPaddingPx, props.alwaysShowLabels, props.paused, mapReady])
 
   return (
-    <div className="km-stage">
+    <div className="km-stage" data-map-tone={dark ? 'night' : 'day'}>
       <div ref={containerRef} className="km-canvas" />
-      {!mapReady && !mapError && <div className="km-loading">正在加载{CAMPUS_SHORT_LABEL[campusId]}校区离线地图…</div>}
+      {!mapReady && !mapError && <div className="km-loading">正在加载{CAMPUS_SHORT_LABEL[campusId]}校区 3D 夜景地图…</div>}
       {mapError && <div className="km-loading">{mapError}</div>}
     </div>
   )
