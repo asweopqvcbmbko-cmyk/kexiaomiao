@@ -3,13 +3,15 @@ import { periodTime, sessionsForWeek } from '../../adapters.ts'
 import { parseLeftTimeMinutes } from './chaoxing.ts'
 import { matchResourcesForCourse } from '../../lib/exam-resource-match.ts'
 import { buildDdlStrongAlertSchedules, type DdlRescuePrefs } from '../../lib/chaoxing-ddl.ts'
+import { buildParcelDismissalSchedules, type ParcelItem, type ParcelPrefs, type ResolvedDormLocation } from '../../lib/parcels.ts'
+import type { MapCampusId } from '../../campus-map.ts'
 import type { ResourceItem } from '../../lib/hekehui.ts'
 import type { ChaoxingDashboard, CourseTable, Exam } from '../../types.ts'
 import type { AirconElectricityResult } from '../../types/aircon-electricity.ts'
 import type { DormElectricityResult } from '../../types/dorm-electricity.ts'
 
-export type NativePushChannel = 'haust_course' | 'haust_exam' | 'haust_power' | 'haust_digest' | 'haust_ddl'
-export type NativePushRoute = 'home' | 'schedule' | 'exam' | 'dashboard' | 'resources' | 'notices' | 'chargers' | 'ddl-alert'
+export type NativePushChannel = 'haust_course' | 'haust_exam' | 'haust_power' | 'haust_digest' | 'haust_parcel' | 'haust_ddl'
+export type NativePushRoute = 'home' | 'schedule' | 'exam' | 'dashboard' | 'resources' | 'notices' | 'chargers' | 'parcels' | 'ddl-alert'
 export type LiveChipMode = 'countdown' | 'room' | 'course'
 
 export interface NativePushScheduleItem {
@@ -90,6 +92,10 @@ export interface NativePushSyncInput {
   ddlAlertPrefs?: DdlRescuePrefs
   chaoxingIgnoredCourses?: string[]
   chaoxingManualDone?: Record<string, number>
+  parcels?: ParcelItem[]
+  parcelPrefs?: ParcelPrefs
+  campusId?: MapCampusId
+  dormOrigin?: ResolvedDormLocation
 }
 
 type NativePushPluginContract = {
@@ -320,7 +326,8 @@ export function buildNativePushSchedules(
   nowMs: number
 ): NativePushScheduleItem[] {
   const ddlEnabled = Boolean(input.ddlAlertPrefs?.strongAlert3h && input.chaoxingDash?.loggedIn)
-  if (!prefs.enabled && !ddlEnabled) return []
+  const parcelEnabled = Boolean(input.parcelPrefs?.autoAfterClassNotify && input.parcels?.length)
+  if (!prefs.enabled && !ddlEnabled && !parcelEnabled) return []
   const items: NativePushScheduleItem[] = []
   const minTrigger = nowMs + 15_000
   const nowDate = new Date(nowMs)
@@ -537,6 +544,30 @@ export function buildNativePushSchedules(
         body: a.body,
         route: 'ddl-alert',
         ongoing: true
+      })
+    }
+  }
+
+  // 5. 下课前 3 分钟顺路取件常驻置顶提醒（haust_parcel）
+  if (input.parcelPrefs?.autoAfterClassNotify && input.parcels?.length && input.table && input.dormOrigin) {
+    const parcelAlerts = buildParcelDismissalSchedules({
+      table: input.table,
+      currentWeek: input.currentWeek,
+      parcels: input.parcels,
+      prefs: input.parcelPrefs,
+      campusId: input.campusId ?? 'kaiyuan',
+      dormOrigin: input.dormOrigin,
+      nowMs
+    })
+    for (const p of parcelAlerts) {
+      items.push({
+        id: stablePushId(p.key),
+        triggerAt: p.triggerAt,
+        channel: 'haust_parcel',
+        title: p.title,
+        body: p.body,
+        route: 'parcels',
+        ongoing: p.ongoing
       })
     }
   }
