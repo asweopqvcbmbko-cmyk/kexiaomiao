@@ -1086,22 +1086,24 @@ function electiveTransport(version: number): eamsElectives.ElectiveTransport {
   const checkSession = () => checkSchoolSession(version)
   return {
     checkSession,
-    async request(url, method, body) {
+    async request(url, method, body, opts) {
       const target = eamsElectives.assertElectiveUrl(url)
       checkSession()
       const { cookies } = await browser.cookies({ url: target })
       checkSession()
       if (!cookies) return { status: 401, body: '' }
-      const headers = {
-        Cookie: cookies, 'User-Agent': NOTICE_UA, Referer: eamsElectives.ELECTIVE_PORTAL_URL,
+      const referer = opts?.referer ? eamsElectives.assertElectiveUrl(opts.referer) : eamsElectives.ELECTIVE_PORTAL_URL
+      const headers: Record<string, string> = {
+        Cookie: cookies, 'User-Agent': NOTICE_UA, Referer: referer,
         'Cache-Control': 'no-cache, no-store'
       }
+      if (opts?.xhr) headers['X-Requested-With'] = 'XMLHttpRequest'
       const options = {
         url: target, headers, disableRedirects: true, responseType: 'text' as const,
         connectTimeout: 8000, readTimeout: 10000
       }
       const result = method === 'POST'
-        ? await CapacitorHttp.post({ ...options, headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' }, data: body })
+        ? await CapacitorHttp.post({ ...options, headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, data: body })
         : await CapacitorHttp.get(options)
       checkSession()
       return { status: result.status, body: typeof result.data === 'string' ? result.data : '', url: result.url, headers: result.headers }

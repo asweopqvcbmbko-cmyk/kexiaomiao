@@ -7,9 +7,10 @@ import {
   filterAndSortElectiveCourses, findCourseConflicts, inferTimetableTerm, normalizePublicElectiveBucket, parseWeeksSet
 } from '../src/lib/electives.ts'
 import {
-  ELECTIVE_PORTAL_URL, assertElectiveUrl, fetchElectiveData, fetchElectiveProfiles, operateElective, parseElectiveCountsScript,
-  parseElectiveDataScript, parseElectiveDefaultPageHtml, parseElectiveOperateHtml, parseElectiveProfilesHtml,
-  parseJsLiteral, resetElectiveMemoryState, type ElectiveTransport
+  ELECTIVE_PORTAL_URL, assertElectiveUrl, fetchElectiveData, fetchElectiveProfiles, operateElective,
+  parseElectiveCountsDetail, parseElectiveCountsScript, parseElectiveDataScript, parseElectiveDefaultPageHtml,
+  parseElectiveOperateHtml, parseElectiveProfilesHtml, parseJsLiteral, resetElectiveMemoryState,
+  type ElectiveRequestOptions, type ElectiveTransport
 } from '../src/android/lib/eams-electives.ts'
 import type { Course, GradeRecord } from '../src/types.ts'
 import type { ElectiveCourse, ElectiveFilterState } from '../src/types/electives.ts'
@@ -216,6 +217,14 @@ test('EAMS parsers use literal data with no execution and reject ambiguous resul
   assert.equal(parsed.courses[0].elected, true)
   assert.deepEqual(parseElectiveCountsScript(countsScript), { 11: 29 })
   assert.deepEqual(parseElectiveCountsScript('lessonId2Counts = {11:0,12:{stdCount:3}};'), { 11: 0, 12: 3 })
+  assert.deepEqual(
+    parseElectiveCountsDetail("var lessonId2Counts = {'11':{sc:28,lc:60},'12':{studentCount:5,maxStdCount:40}}; lessonId2Counts['13'] = {sc: 10, lc: 30};"),
+    { 11: { stdCount: 28, limitCount: 60 }, 12: { stdCount: 5, limitCount: 40 }, 13: { stdCount: 10, limitCount: 30 } }
+  )
+  assert.deepEqual(
+    parseElectiveCountsScript("var lessonId2Counts = {'11':{sc:28,lc:60}}; lessonId2Counts['13'] = {sc: 10, lc: 30};"),
+    { 11: 28, 13: 10 }
+  )
   assert.throws(() => parseElectiveCountsScript('<html>服务错误</html>'))
   assert.equal(parseElectiveOperateHtml('<script>alert("选课成功")</script>', 'elect', '11').status, 'ok')
   assert.equal(parseElectiveOperateHtml('<p>退选成功</p>', 'drop', '11').status, 'ok')
@@ -230,31 +239,42 @@ test('EAMS parsers use literal data with no execution and reject ambiguous resul
 
 test('direct transport spaces GETs, retries reads once and submits each manual action once', async () => {
   resetElectiveMemoryState()
-  const calls: { url: string; method: string; body?: string; at: number }[] = []
+  const calls: { url: string; method: string; body?: string; opts?: ElectiveRequestOptions; at: number }[] = []
   let first = true
   const transport: ElectiveTransport = {
     checkSession() {},
-    async request(url, method, body) {
-      calls.push({ url, method, body, at: Date.now() })
+    async request(url, method, body, opts) {
+      calls.push({ url, method, body, opts, at: Date.now() })
       if (method === 'POST') {
         return { status: 200, body: body?.startsWith('optype=true') ? '<p>请不要过快点击</p>' : '<p>退课成功</p>' }
       }
       if (first) { first = false; return { status: 429, body: '' } }
       if (url === ELECTIVE_PORTAL_URL) return { status: 200, body: portalHtml }
       if (url.includes('!defaultPage')) return { status: 200, body: detail }
-      if (url.includes('!queryStdCount')) return { status: 200, body: countsScript }
-      return { status: 200, body: courseData }
+      if (url.includes('!queryStdCount')) return { status: 200, body: "var lessonId2Counts = {'11':{sc:29,lc:50}};" }
+      return { status: 200, body: "var lessonJSONs = [{id:11,no:'L11',courseCode:'G11',courseName:'示例课',credits:2,courseTypeName:'心理健康类',room:'教学楼301'}];" }
     }
   }
+  const defaultPageUrl = ELECTIVE_PORTAL_URL.replace('.action', '!defaultPage.action?electionProfile.id=7')
   assert.equal((await fetchElectiveProfiles(transport)).status, 'ok')
   const result = await fetchElectiveData(transport, '7')
   assert.equal(result.courses[0].stdCount, 29)
+  assert.equal(result.courses[0].limitCount, 50)
   assert.equal(result.courses[0].elected, true)
   const op = operateElective(transport, '7', '11', 'elect')
   assert.equal((await operateElective(transport, '7', '11', 'elect')).status, 'rate_limited')
   assert.equal((await op).status, 'rate_limited')
   assert.equal((await operateElective(transport, '7', '11', 'drop')).status, 'ok')
+  const portalCall = calls.find((call) => call.url === ELECTIVE_PORTAL_URL)
+  const defaultPageCall = calls.find((call) => call.url.includes('!defaultPage'))
+  const dataCall = calls.find((call) => call.url.includes('!data'))
+  const countCall = calls.find((call) => call.url.includes('!queryStdCount'))
   const posts = calls.filter((call) => call.method === 'POST')
+  assert.equal(portalCall?.opts?.xhr, undefined)
+  assert.equal(defaultPageCall?.opts?.xhr, undefined)
+  assert.deepEqual(dataCall?.opts, { referer: defaultPageUrl, xhr: true })
+  assert.deepEqual(countCall?.opts, { referer: defaultPageUrl, xhr: true })
+  assert.ok(posts.every((call) => call.opts?.referer === defaultPageUrl && call.opts?.xhr === true))
   assert.deepEqual(posts.map((call) => call.body), ['optype=true&operator0=11%3Atrue%3A0', 'optype=false&operator0=11%3Afalse'])
   assert.ok(posts.every((call) => call.url.endsWith('stdElectCourse!batchOperator.action?profileId=7')))
   assert.ok(calls[1].at - calls[0].at >= 2200)
@@ -289,21 +309,36 @@ test('elective domain and transport modules contain no persistence or dynamic sc
 test('Android adapter routes cookies only to EAMS, disables redirects and clears local exam keys', async () => {
   resetElectiveMemoryState()
   const requested: string[] = []
+  const capturedHeaders: Record<string, Record<string, string>> = {}
+  const defaultPageUrl = ELECTIVE_PORTAL_URL.replace('.action', '!defaultPage.action?electionProfile.id=7')
   const native = {
     registerPlugin: (name: string) => name === 'SchoolBrowser' ? {
       cookies: async ({ url }: { url: string }) => {
-        assert.equal(url, ELECTIVE_PORTAL_URL)
+        assert.ok(url.startsWith('https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/'))
         return { cookies: 'test-cookie' }
       }
     } : {},
     CapacitorHttp: {
       get: async (request: { url: string; disableRedirects: boolean; headers: Record<string, string> }) => {
-        assert.equal(request.url, ELECTIVE_PORTAL_URL)
+        assert.ok(request.url.startsWith('https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/'))
         assert.equal(request.disableRedirects, true)
         assert.equal(request.headers.Cookie, 'test-cookie')
         assert.match(request.headers['Cache-Control'], /no-store/)
         requested.push(request.url)
+        capturedHeaders[request.url] = request.headers
+        if (request.url.includes('!defaultPage')) return { status: 200, data: detail, url: request.url, headers: {} }
+        if (request.url.includes('!queryStdCount')) return { status: 200, data: "var lessonId2Counts = {'11':{sc:29,lc:50}};", url: request.url, headers: {} }
+        if (request.url.includes('!data')) return { status: 200, data: courseData, url: request.url, headers: {} }
         return { status: 200, data: portalHtml, url: request.url, headers: {} }
+      },
+      post: async (request: { url: string; disableRedirects: boolean; headers: Record<string, string>; data?: string }) => {
+        assert.ok(request.url.startsWith('https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/'))
+        assert.equal(request.disableRedirects, true)
+        assert.equal(request.headers.Cookie, 'test-cookie')
+        assert.match(request.headers['Cache-Control'], /no-store/)
+        requested.push(request.url)
+        capturedHeaders[request.url] = request.headers
+        return { status: 200, data: '<p>选课成功</p>', url: request.url, headers: {} }
       }
     }
   }
@@ -345,6 +380,23 @@ test('Android adapter routes cookies only to EAMS, disables redirects and clears
     assert.equal((await androidApi.electiveData('7&outside=1')).status, 'error')
     assert.equal(await androidApi.openElectivePortal('https://example.org/eams/'), false)
     assert.deepEqual(requested, [ELECTIVE_PORTAL_URL])
+    const fetched = await androidApi.electiveData('7')
+    assert.equal(fetched.status, 'ok')
+    assert.equal(fetched.courses[0].stdCount, 29)
+    assert.equal(fetched.courses[0].limitCount, 50)
+    const dataUrl = ELECTIVE_PORTAL_URL.replace('.action', '!data.action?profileId=7')
+    const countUrl = ELECTIVE_PORTAL_URL.replace('.action', '!queryStdCount.action?profileId=7')
+    const opUrl = ELECTIVE_PORTAL_URL.replace('.action', '!batchOperator.action?profileId=7')
+    assert.equal(capturedHeaders[ELECTIVE_PORTAL_URL]['X-Requested-With'], undefined)
+    assert.equal(capturedHeaders[defaultPageUrl]['X-Requested-With'], undefined)
+    assert.equal(capturedHeaders[dataUrl].Referer, defaultPageUrl)
+    assert.equal(capturedHeaders[dataUrl]['X-Requested-With'], 'XMLHttpRequest')
+    assert.equal(capturedHeaders[countUrl].Referer, defaultPageUrl)
+    assert.equal(capturedHeaders[countUrl]['X-Requested-With'], 'XMLHttpRequest')
+    assert.equal((await androidApi.electiveOperate('7', '11', 'elect')).status, 'ok')
+    assert.equal(capturedHeaders[opUrl].Referer, defaultPageUrl)
+    assert.equal(capturedHeaders[opUrl]['X-Requested-With'], 'XMLHttpRequest')
+    assert.match(capturedHeaders[opUrl]['Content-Type'], /application\/x-www-form-urlencoded/)
     strings.set('haust:exam:dismissed:v1', '["ex_0123456789abcdef"]')
     await androidApi.clearCache()
     assert.equal(strings.has('haust:exam:dismissed:v1'), false)

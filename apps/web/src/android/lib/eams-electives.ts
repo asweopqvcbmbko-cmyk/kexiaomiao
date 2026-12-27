@@ -371,27 +371,46 @@ export function parseElectiveDataScript(source: string): { courses: ElectiveCour
       teachers: people(row.teachers ?? row.teacherName ?? row.teacher), category, publicBucket, isPublicElective,
       campus: label(row.campus ?? row.campusName ?? row.schoolDistrict), teachClass: label(row.teachClass ?? row.teachClassName),
       remark, weeks, slots, scheduleText, ...detectOnlineCourse({ code, name, category, remark, slots, scheduleText, isPublicElective, room: label(row.room ?? row.roomName) }),
-      limitCount: count(row.limitCount ?? row.maxStdCount ?? row.capacity), stdCount: count(row.stdCount ?? row.studentCount), elected
+      limitCount: count(row.limitCount ?? row.maxStdCount ?? row.capacity ?? row.lc), stdCount: count(row.stdCount ?? row.studentCount ?? row.sc), elected
     })
   }
   return { courses: [...courses.values()], electedIds: [...selected] }
 }
 
-export function parseElectiveCountsScript(source: string): Record<string, number> {
-  const result: Record<string, number> = {}
+export type ElectiveCountEntry = { stdCount: number; limitCount?: number }
+
+function extractCountEntry(value: unknown): ElectiveCountEntry | null {
+  const row = record(value)
+  const stdCount = count(row.sc ?? row.stdCount ?? row.studentCount ?? value)
+  if (stdCount === null) return null
+  const limitCount = count(row.lc ?? row.limitCount ?? row.maxStdCount ?? row.capacity)
+  return limitCount !== null ? { stdCount, limitCount } : { stdCount }
+}
+
+export function parseElectiveCountsDetail(source: string): Record<string, ElectiveCountEntry> {
+  const result: Record<string, ElectiveCountEntry> = {}
   const data = assigned(source, 'lessonId2Counts')
   if (data !== undefined && (data === null || typeof data !== 'object' || Array.isArray(data))) throw new SyntaxError('教务余量格式异常')
   for (const [id, value] of Object.entries(record(data))) {
-    const selected = count(record(value).stdCount ?? value)
-    if (validId(id) && selected !== null) result[id] = selected
+    const entry = extractCountEntry(value)
+    if (validId(id) && entry) result[id] = entry
   }
   let recognized = data !== undefined
-  for (const match of source.matchAll(/\blessonId2Counts\s*\[\s*['"]?(\d{1,20})['"]?\s*\]\s*=\s*['"]?(\d+)['"]?\s*(?=;|$|<\/script)/gi)) {
-    const selected = count(match[2])
-    if (selected !== null) result[match[1]] = selected
+  for (const match of source.matchAll(/\blessonId2Counts\s*\[\s*['"]?(\d{1,20})['"]?\s*\]\s*=\s*(\{[^{}]*\}|['"]?\d+['"]?)\s*(?=;|$|<\/script)/gi)) {
+    const raw = match[2].trim()
+    const parsed = raw.startsWith('{') ? parseJsLiteral(raw) : raw.replace(/^['"]|['"]$/g, '')
+    const entry = extractCountEntry(parsed)
+    if (entry) result[match[1]] = entry
     recognized = true
   }
   if (!recognized) throw new SyntaxError('无法识别教务余量')
+  return result
+}
+
+export function parseElectiveCountsScript(source: string): Record<string, number> {
+  const detail = parseElectiveCountsDetail(source)
+  const result: Record<string, number> = {}
+  for (const [id, entry] of Object.entries(detail)) result[id] = entry.stdCount
   return result
 }
 
@@ -412,9 +431,10 @@ export function parseElectiveOperateHtml(html: string, action: ElectiveOperateAc
   return result('error', '教务系统未明确确认结果，请先刷新已选课程')
 }
 
+export type ElectiveRequestOptions = { referer?: string; xhr?: boolean }
 type HttpResponse = { status: number; body: string; url?: string; headers?: Record<string, string> }
 export type ElectiveTransport = {
-  request: (url: string, method: 'GET' | 'POST', body?: string) => Promise<HttpResponse>
+  request: (url: string, method: 'GET' | 'POST', body?: string, opts?: ElectiveRequestOptions) => Promise<HttpResponse>
   checkSession: () => void
   recoverSession?: () => Promise<boolean>
   readPortalFallback?: (url: string, signal: AbortSignal) => Promise<HttpResponse>
@@ -474,7 +494,7 @@ function validateSession(transport: ElectiveTransport, signal: AbortSignal) {
 }
 async function request(
   transport: ElectiveTransport, signal: AbortSignal, url: string, method: 'GET' | 'POST',
-  postBody?: string, fallback = false
+  postBody?: string, fallback = false, opts?: ElectiveRequestOptions
 ): Promise<HttpResponse> {
   const checked = assertElectiveUrl(url)
   validateSession(transport, signal)
@@ -484,7 +504,7 @@ async function request(
   lastRequestAt = Date.now()
   const response = fallback && transport.readPortalFallback
     ? await transport.readPortalFallback(checked, signal)
-    : await transport.request(checked, method, postBody)
+    : await transport.request(checked, method, postBody, opts)
   validateSession(transport, signal)
   if (response.url && !response.url.startsWith(base)) throw new ElectiveReadError('auth_required')
   return response
@@ -502,11 +522,13 @@ function responseStatus(response: HttpResponse): ReadStatus | null {
   if (notOpenPattern.test(visibleText(response.body))) return 'not_open'
   return null
 }
-async function read(transport: ElectiveTransport, signal: AbortSignal, url: string, fallback = false): Promise<string> {
-  let response = await request(transport, signal, url, 'GET', undefined, fallback)
+async function read(
+  transport: ElectiveTransport, signal: AbortSignal, url: string, fallback = false, opts?: ElectiveRequestOptions
+): Promise<string> {
+  let response = await request(transport, signal, url, 'GET', undefined, fallback, opts)
   if (responseStatus(response) === 'rate_limited') {
     await sessionWait(2200, signal)
-    response = await request(transport, signal, url, 'GET', undefined, fallback)
+    response = await request(transport, signal, url, 'GET', undefined, fallback, opts)
   }
   const status = responseStatus(response)
   if (status) throw new ElectiveReadError(status)
@@ -562,14 +584,19 @@ export function fetchElectiveProfiles(transport: ElectiveTransport): Promise<Ele
 
 export function fetchElectiveData(transport: ElectiveTransport, profileId: string): Promise<ElectiveDataResult> {
   return run(async (signal): Promise<ElectiveDataResult> => {
-    const html = await read(transport, signal, urlFor('defaultPage', 'electionProfile.id', profileId))
+    const defaultPageUrl = urlFor('defaultPage', 'electionProfile.id', profileId)
+    const html = await read(transport, signal, defaultPageUrl)
     const page = parseElectiveDefaultPageHtml(html)
     if (!page.recognized || (page.profileId && page.profileId !== profileId)) throw new ElectiveReadError('error')
-    const data = parseElectiveDataScript(await read(transport, signal, urlFor('data', 'profileId', profileId)))
-    let counts: Record<string, number> = {}
+    const data = parseElectiveDataScript(
+      await read(transport, signal, urlFor('data', 'profileId', profileId), false, { referer: defaultPageUrl, xhr: true })
+    )
+    let counts: Record<string, ElectiveCountEntry> = {}
     let message: string | undefined
     try {
-      counts = parseElectiveCountsScript(await read(transport, signal, urlFor('queryStdCount', 'profileId', profileId)))
+      counts = parseElectiveCountsDetail(
+        await read(transport, signal, urlFor('queryStdCount', 'profileId', profileId), false, { referer: defaultPageUrl, xhr: true })
+      )
     } catch (error) {
       validateSession(transport, signal)
       const status = statusFor(error)
@@ -579,7 +606,12 @@ export function fetchElectiveData(transport: ElectiveTransport, profileId: strin
     const electedIds = [...new Set([...page.electedIds, ...data.electedIds])]
     const elected = new Set(electedIds)
     return { fetchedAt: fetchedAt(), profileId, profileName: page.profileName, status: 'ok',
-      courses: data.courses.map((course) => ({ ...course, stdCount: counts[course.lessonId] ?? course.stdCount, elected: elected.has(course.lessonId) })),
+      courses: data.courses.map((course) => ({
+        ...course,
+        stdCount: counts[course.lessonId]?.stdCount ?? course.stdCount,
+        limitCount: counts[course.lessonId]?.limitCount ?? course.limitCount,
+        elected: elected.has(course.lessonId)
+      })),
       electedIds, captchaRequired: false, portalUrl: ELECTIVE_PORTAL_URL, message }
   }).catch((error): ElectiveDataResult => {
     const status = statusFor(error)
@@ -598,9 +630,13 @@ export function operateElective(transport: ElectiveTransport, profileId: string,
   submitting = true
   const started = session
   const elect = action === 'elect'
+  const defaultPageUrl = urlFor('defaultPage', 'electionProfile.id', profileId)
   const form = new URLSearchParams({ optype: String(elect), operator0: lessonId + (elect ? ':true:0' : ':false') })
   return run(async (signal) => {
-    const response = await request(transport, signal, urlFor('batchOperator', 'profileId', profileId), 'POST', form.toString())
+    const response = await request(
+      transport, signal, urlFor('batchOperator', 'profileId', profileId), 'POST', form.toString(), false,
+      { referer: defaultPageUrl, xhr: true }
+    )
     const status = responseStatus(response)
     if (status) return fail(status === 'not_open' ? 'rejected' : status, statusMessage[status])
     return parseElectiveOperateHtml(response.body, action, lessonId)
