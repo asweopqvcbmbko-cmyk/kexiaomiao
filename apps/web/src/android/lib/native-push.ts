@@ -3,6 +3,7 @@ import { periodTime, sessionsForWeek } from '../../adapters.ts'
 import { parseLeftTimeMinutes } from './chaoxing.ts'
 import { matchResourcesForCourse } from '../../lib/exam-resource-match.ts'
 import { buildDdlStrongAlertSchedules, type DdlRescuePrefs } from '../../lib/chaoxing-ddl.ts'
+import { buildCourseAlarmSchedules, readCourseAlarmPrefs, type CourseAlarmPrefs } from '../../lib/course-alarm.ts'
 import { buildParcelDismissalSchedules, type ParcelItem, type ParcelPrefs, type ResolvedDormLocation } from '../../lib/parcels.ts'
 import type { MapCampusId } from '../../campus-map.ts'
 import type { ResourceItem } from '../../lib/hekehui.ts'
@@ -10,7 +11,7 @@ import type { ChaoxingDashboard, CourseTable, Exam } from '../../types.ts'
 import type { AirconElectricityResult } from '../../types/aircon-electricity.ts'
 import type { DormElectricityResult } from '../../types/dorm-electricity.ts'
 
-export type NativePushChannel = 'haust_course' | 'haust_exam' | 'haust_power' | 'haust_digest' | 'haust_parcel' | 'haust_ddl'
+export type NativePushChannel = 'haust_course' | 'haust_exam' | 'haust_power' | 'haust_digest' | 'haust_parcel' | 'haust_ddl' | 'haust_wakeup_alarm'
 export type NativePushRoute = 'home' | 'schedule' | 'exam' | 'dashboard' | 'resources' | 'notices' | 'chargers' | 'parcels' | 'ddl-alert'
 export type LiveChipMode = 'countdown' | 'room' | 'course'
 
@@ -22,6 +23,7 @@ export interface NativePushScheduleItem {
   body: string
   route: NativePushRoute
   ongoing?: boolean
+  snoozeMinutes?: number
 }
 
 export interface LiveCourseSessionItem {
@@ -92,6 +94,7 @@ export interface NativePushSyncInput {
   ddlAlertPrefs?: DdlRescuePrefs
   chaoxingIgnoredCourses?: string[]
   chaoxingManualDone?: Record<string, number>
+  courseAlarmPrefs?: CourseAlarmPrefs
   parcels?: ParcelItem[]
   parcelPrefs?: ParcelPrefs
   campusId?: MapCampusId
@@ -112,6 +115,12 @@ type NativePushPluginContract = {
   sendLivePreview(): Promise<{ started: boolean }>
   sendNoticeDigestTest(): Promise<{ sent: boolean; count: number }>
   scheduleDelayedTest(opts?: { delaySeconds?: number }): Promise<{ scheduled: boolean; exact: boolean; triggerAt?: number }>
+  scheduleWakeupAlarmTest?(opts?: {
+    delaySeconds?: number
+    title?: string
+    body?: string
+    snoozeMinutes?: number
+  }): Promise<{ scheduled: boolean; exact?: boolean; triggerAt?: number }>
   syncSchedules(opts: {
     items: NativePushScheduleItem[]
     liveSessions: LiveCourseSessionItem[]
@@ -327,7 +336,9 @@ export function buildNativePushSchedules(
 ): NativePushScheduleItem[] {
   const ddlEnabled = Boolean(input.ddlAlertPrefs?.strongAlert3h && input.chaoxingDash?.loggedIn)
   const parcelEnabled = Boolean(input.parcelPrefs?.autoAfterClassNotify && input.parcels?.length)
-  if (!prefs.enabled && !ddlEnabled && !parcelEnabled) return []
+  const alarmPrefsEarly = input.courseAlarmPrefs ?? readCourseAlarmPrefs()
+  const alarmEnabled = Boolean(alarmPrefsEarly.enabled && (input.table?.courses?.length || (alarmPrefsEarly.includeExams && input.exams?.length)))
+  if (!prefs.enabled && !ddlEnabled && !parcelEnabled && !alarmEnabled) return []
   const items: NativePushScheduleItem[] = []
   const minTrigger = nowMs + 15_000
   const nowDate = new Date(nowMs)
@@ -544,6 +555,30 @@ export function buildNativePushSchedules(
         body: a.body,
         route: 'ddl-alert',
         ongoing: true
+      })
+    }
+  }
+
+  // 5. 每日课表自动真响铃闹钟（独立于常规通知总开关：按未来 14 天单双周课表与考表自动排程）
+  const alarmPrefs = input.courseAlarmPrefs ?? readCourseAlarmPrefs()
+  if (alarmPrefs.enabled && (input.table?.courses?.length || (alarmPrefs.includeExams && input.exams?.length))) {
+    const alarmSchedules = buildCourseAlarmSchedules({
+      table: input.table,
+      currentWeek: input.currentWeek,
+      exams: input.exams,
+      prefs: alarmPrefs,
+      nowMs,
+      daysAhead: 14
+    })
+    for (const a of alarmSchedules) {
+      items.push({
+        id: stablePushId(a.key),
+        triggerAt: a.triggerAt,
+        channel: 'haust_wakeup_alarm',
+        title: a.title,
+        body: a.body,
+        route: 'schedule',
+        snoozeMinutes: a.snoozeMinutes
       })
     }
   }
@@ -991,6 +1026,32 @@ export async function cancelAllNativePush(clearDelivered = true): Promise<void> 
   } catch {}
   if (!isAndroidNativePushSupported()) return
   await NativePush.cancelAll({ clearDelivered }).catch(() => {})
+}
+
+export async function scheduleNativeWakeupAlarmTest(opts?: {
+  delaySeconds?: number
+  title?: string
+  body?: string
+  snoozeMinutes?: number
+}): Promise<{ scheduled: boolean; exact: boolean; triggerAt?: number }> {
+  if (!isAndroidNativePushSupported() || !NativePush.scheduleWakeupAlarmTest) {
+    return { scheduled: false, exact: false }
+  }
+  try {
+    const res = await NativePush.scheduleWakeupAlarmTest({
+      delaySeconds: opts?.delaySeconds ?? 5,
+      title: opts?.title ?? '07:20 课表闹钟 · 试响测试',
+      body: opts?.body ?? '08:00 开课 · 开元公教2-201（独立闹钟音量通道）',
+      snoozeMinutes: opts?.snoozeMinutes ?? 5
+    })
+    return {
+      scheduled: Boolean(res?.scheduled),
+      exact: Boolean(res?.exact),
+      triggerAt: res?.triggerAt
+    }
+  } catch {
+    return { scheduled: false, exact: false }
+  }
 }
 
 export async function consumePendingPushRoute(): Promise<NativePushRoute | null> {

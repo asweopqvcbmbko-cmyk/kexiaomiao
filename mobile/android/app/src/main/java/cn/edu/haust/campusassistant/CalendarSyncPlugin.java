@@ -99,7 +99,8 @@ public class CalendarSyncPlugin extends Plugin {
             intent.putExtra(AlarmClock.EXTRA_HOUR, hour);
             intent.putExtra(AlarmClock.EXTRA_MINUTES, minute);
             intent.putExtra(AlarmClock.EXTRA_MESSAGE, message);
-            intent.putExtra(AlarmClock.EXTRA_SKIP_UI, false);
+            boolean skipUi = Boolean.TRUE.equals(call.getBoolean("skipUi", false));
+            intent.putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi);
 
             JSArray daysArr = call.getArray("days");
             if (daysArr != null && daysArr.length() > 0) {

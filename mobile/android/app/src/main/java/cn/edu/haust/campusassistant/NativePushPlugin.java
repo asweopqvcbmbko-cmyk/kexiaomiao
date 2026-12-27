@@ -301,10 +301,12 @@ public class NativePushPlugin extends Plugin {
                 String title = item.optString("title", "").trim();
                 String body = item.optString("body", "").trim();
                 String route = item.optString("route", "home").trim();
+                boolean ongoing = item.optBoolean("ongoing", false);
+                int snoozeMinutes = item.optInt("snoozeMinutes", 5);
                 if (id <= 0 || triggerAt <= now + 5_000 || title.isEmpty()) continue;
 
                 PendingIntent pi = NativePushReceiver.buildAlarmPendingIntent(
-                        ctx, id, channel, title, body, route, PendingIntent.FLAG_UPDATE_CURRENT
+                        ctx, id, channel, title, body, route, ongoing, snoozeMinutes, PendingIntent.FLAG_UPDATE_CURRENT
                 );
                 NativePushReceiver.scheduleSingleAlarm(ctx, am, triggerAt, pi, exact, true);
 
@@ -316,6 +318,8 @@ public class NativePushPlugin extends Plugin {
                     clean.put("title", title);
                     clean.put("body", body);
                     clean.put("route", route);
+                    clean.put("ongoing", ongoing);
+                    clean.put("snoozeMinutes", Math.max(3, Math.min(30, snoozeMinutes)));
                     stored.put(clean);
                     scheduled++;
                 } catch (Exception ignored) {
@@ -424,6 +428,42 @@ public class NativePushPlugin extends Plugin {
                 body,
                 "ddl-alert",
                 true,
+                PendingIntent.FLAG_UPDATE_CURRENT
+        );
+        NativePushReceiver.scheduleSingleAlarm(ctx, am, triggerAt, pi, exact, true);
+        JSObject ret = new JSObject();
+        ret.put("scheduled", true);
+        ret.put("exact", exact);
+        ret.put("triggerAt", triggerAt);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void scheduleWakeupAlarmTest(PluginCall call) {
+        Context ctx = getContext();
+        NativePushReceiver.ensureChannels(ctx);
+        int delaySec = Math.max(2, Math.min(60, call.getInt("delaySeconds", 5)));
+        String title = call.getString("title", "07:20 课表闹钟 · 高等数学（上）");
+        String body = call.getString("body", "08:00 开课 · 开元公教2-201（提前 40 分钟）");
+        int snoozeMinutes = Math.max(3, Math.min(30, call.getInt("snoozeMinutes", 5)));
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) {
+            JSObject ret = new JSObject();
+            ret.put("scheduled", false);
+            call.resolve(ret);
+            return;
+        }
+        long triggerAt = System.currentTimeMillis() + delaySec * 1000L;
+        boolean exact = NativePushReceiver.canUseExactAlarms(ctx);
+        PendingIntent pi = NativePushReceiver.buildAlarmPendingIntent(
+                ctx,
+                NativePushReceiver.WAKEUP_NOTIFICATION_ID,
+                NativePushReceiver.CHANNEL_WAKEUP_ALARM,
+                title,
+                body,
+                "schedule",
+                true,
+                snoozeMinutes,
                 PendingIntent.FLAG_UPDATE_CURRENT
         );
         NativePushReceiver.scheduleSingleAlarm(ctx, am, triggerAt, pi, exact, true);
