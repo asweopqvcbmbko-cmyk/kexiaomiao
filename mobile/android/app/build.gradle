@@ -33,6 +33,10 @@ android {
         }
     }
     buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-dev"
+        }
         release {
             if (signingConfigs.findByName('release') != null) {
                 signingConfig signingConfigs.release
