@@ -1,19 +1,19 @@
 {
-  "updatedAt": "2026-12-27T16:15:00Z",
+  "updatedAt": "2026-12-28T10:42:00Z",
   "schemaVersion": 1,
   "beta": {
     "mirrors": [
-      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.3-beta.5/kexiaomiao-v0.2.3-beta.5.apk",
-      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.3-beta.5/kexiaomiao-v0.2.3-beta.5.apk"
+      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.0.0-beta.1/kexiaomiao-v1.0.0-beta.1.apk",
+      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.0.0-beta.1/kexiaomiao-v1.0.0-beta.1.apk"
     ],
-    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v0.2.3-beta.5/kexiaomiao-v0.2.3-beta.5.apk",
-    "size": 3403995,
-    "notes": "- 修复云端更新重启后后台静默续登期间界面短暂闪烁「未登录」并隐藏课表/考试快照的问题：探活阶段延后广播登出事件，始终无缝展示本地缓存数据，仅在静默重登确实失败时才切换未登录\n- 包含 v0.2.3-beta.1 ~ beta.4 全部修复（通知正文解析/图片代理/导航栏过滤/v4 缓存自愈、学习通键盘黑屏与 2 路并发提速、静默登录落盘与 WebVPN 自动续签）",
-    "publishedAt": "2026-11-25T08:54:10Z",
-    "sha256": "d85aabe44a924edf6eba390224c5609a0a822ab2c2c21ffcaa5324f01d30cb45",
+    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.0.0-beta.1/kexiaomiao-v1.0.0-beta.1.apk",
+    "size": 21304434,
+    "notes": "1. 全新原生 Android（Kotlin + Jetpack Compose）架构首个公测版：全面升级液态玻璃悬浮底栏、物理阻尼切换动效、圆润展开菜单与 1:1 轻柔视觉体系，支持与 v0.4.3 正式版无缝覆盖升级\n2. 离线双校区 3D 校园地图同步最新建模：同步开元/西苑精确 3D 教学楼屋顶坐标与夜景光照，补全各楼栋实用功能说明、考试考场一键地图定位与更顺手的右下角快捷胶囊布局\n3. 校园核心能力全面补齐与打磨：完整覆盖日/周课表与自定义日程、成绩与河科大官方 GPA 算法及期末推算、考试安排与考前资料置顶、学习通待办/资料直下/DDL 预警、校园通知附件直下、顺路取件码、四平台充电桩与实况胶囊、宿舍空调与照明双电费、河科汇资料库、今日吃什么、导师查询、本机/BYOK AI 助手、3 款矢量桌面小组件与真响铃课表闹钟\n4. 全链路安全与长期稳定性加固：新增系统级网络安全配置（禁远端明文与非系统 CA）、更新包强制 SHA-256 与域名白名单校验、学习通浏览器与课件下载域隔离、教务防锁号熔断与并发锁、登出/切号全量缓存清理及有界磁盘缓存",
+    "publishedAt": "2026-12-28T10:42:00Z",
+    "sha256": "b549612f206e41d27f9b301296f443a64fd831980b0819642fc36e36e2c8d117",
     "channel": "beta",
-    "versionName": "0.2.3-beta.5",
-    "versionCode": 29
+    "versionName": "1.0.0-beta.1",
+    "versionCode": 100
   },
   "stable": {
     "mirrors": [
@@ -191,6 +191,12 @@
       "versionCode": 50,
       "versionName": "0.4.3",
       "notes": "1. 新增「顺路取件码」与 U 净直达：纯本机离线识别菜鸟/淘宝取件通知与批量短信粘贴（剔除验证码与聊天记录，退出即清空），支持下课前 3 分钟顺路提醒；首页新增 U 净洗衣直达入口\n2. 新增「课前强力闹钟」与「学习通 DDL 预警」：支持按每日最早课/考试自动排程防漏早八闹钟，学习通页新增作业截止倒计时与 3 小时紧急提醒（所有强提醒均默认关闭、按需开启）\n3. AI 助手新增「本机校内助手（免配置）」：无需填写 API Key，离线语义问答今日课表、最近考试、空教室与校园生活，并内置「学期报告」总结页\n4. 新增 2027 元旦跨年开屏彩蛋（1 月 1 日至 1 月 3 日自动解锁）\n5. 全面升级交互动效与细节修复：接入弹簧底栏切换、跟手抽屉与实时数字滚动，修复河科汇投稿弹窗按钮排版、取件码通知通道注册及多项边界体验问题"
+    },
+    {
+      "channel": "beta",
+      "versionCode": 100,
+      "versionName": "1.0.0-beta.1",
+      "notes": "1. 全新原生 Android（Kotlin + Jetpack Compose）架构首个公测版：全面升级液态玻璃悬浮底栏、物理阻尼切换动效与轻柔视觉体系，支持与 v0.4.3 正式版无缝覆盖升级\n2. 离线双校区 3D 校园地图同步最新建模：同步开元/西苑精确 3D 教学楼屋顶坐标与夜景光照，补全楼栋实用功能说明、考试考场一键地图定位与更顺手的右下角快捷胶囊布局\n3. 校园核心能力全面补齐与打磨：完整覆盖课表、成绩绩点与期末推算、考试与考前资料置顶、学习通待办/课件直下/DDL 预警、校园通知附件直下、顺路取件码、四平台充电桩、宿舍双电费、河科汇资料库、今天吃什么、导师查询、本机/BYOK AI 助手、桌面小组件与真响铃闹钟\n4. 全链路安全与长期稳定性加固：新增系统级网络安全配置、更新包强制 SHA-256 与域名白名单校验、学习通浏览器与课件下载域隔离、教务防锁号熔断与登出全量缓存清理"
     }
   ]
 }
