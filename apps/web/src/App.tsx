@@ -38,6 +38,7 @@ const GradesPage = lazy(() => import('./pages/GradesPage').then((m) => ({ defaul
 const FitnessPage = lazy(() => import('./pages/FitnessPage').then((m) => ({ default: m.FitnessPage })))
 const ParcelsPage = lazy(() => import('./pages/ParcelsPage').then((m) => ({ default: m.ParcelsPage })))
 const CourseSelectionPage = lazy(() => import('./pages/CourseSelectionPage').then((m) => ({ default: m.CourseSelectionPage })))
+const EvaluationPage = lazy(() => import('./pages/EvaluationPage').then((m) => ({ default: m.EvaluationPage })))
 import { CourseAlarmModal } from './components/CourseAlarmModal'
 import { DdlAlertModal } from './components/DdlAlertModal'
 import { TermReportModal } from './components/TermReportModal'
@@ -83,7 +84,7 @@ import { clearCachedFitness, readCachedFitness } from './lib/grades'
 import type { FitnessResult, GradesResult } from './types'
 import { clearGradeDraft } from './lib/grade-draft'
 import { clearExamResourcePrefs } from './lib/exam-resource-match'
-import { computePublicElectiveAudit, inferTimetableTerm } from './lib/electives'
+import { computePublicElectiveAudit, inferTimetableTerm, normalizeTermKey } from './lib/electives'
 import {
   clearDismissedExams,
   dismissAllFinishedExams,
@@ -94,7 +95,7 @@ import {
   readDismissedExamKeys,
   restoreDismissedExam
 } from './lib/exam-dismiss'
-import type { PublicElectiveBucketId } from './types/electives'
+import type { PublicElectiveBucketId, RoundElectedCourseRef } from './types/electives'
 import {
   isStudentRelevantNotice,
   readStudentNoticeFilter,
@@ -161,7 +162,7 @@ import {
 } from './components/ReleaseWelcomeModal'
 import { markNewYear2027Seen, shouldAutoShowNewYear2027 } from './lib/newyear2027'
 const NewYear2027Splash = lazy(() => import('./components/NewYear2027Splash'))
-import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsChargeBackend, supportsDormElectricity, supportsNativeAuth } from './api'
+import { data, events, isConnected, isNativePlatform, supportsChaoxing, supportsChargeBackend, supportsCourseSelection, supportsDormElectricity, supportsNativeAuth } from './api'
 import { createChargeNotifyPoller, createNativeNotifier } from './android/lib/charge-notify-poller'
 import { shouldRefreshChargersOnFocus, shouldRunChargerPollTimer } from './android/lib/chargers'
 import { clearChargeTrackerQueue, createChargeTracker, setChargeTracker } from './android/lib/charge-track'
@@ -180,7 +181,7 @@ import {
 import {
   COLLEGES, MAX_SUBSCRIBED_COLLEGES, isCollegeSource, readSubscribedColleges, writeSubscribedColleges
 } from './college-notices'
-import { buildDemoBundle, buildDemoChaoxingDashboard, getDemoNoticeBody } from './demoData'
+import { buildDemoBundle, buildDemoChaoxingDashboard, buildDemoElectiveBundle, getDemoNoticeBody } from './demoData'
 import {
   SWR_FAST_TTL_MS,
   SWR_SLOW_TTL_MS,
@@ -225,7 +226,7 @@ import type { AirconRoom, AirconElectricityResult } from './types/aircon-electri
 import type { DormRoom, DormElectricityResult } from './types/dorm-electricity'
 
 type Tab = AppTab
-type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'fitness' | 'ai' | 'parcels' | 'electives'
+type Sub = null | 'schedule' | 'notices' | 'card' | 'exam' | 'classrooms' | 'mentors' | 'food' | 'fitness' | 'ai' | 'parcels' | 'electives' | 'evaluation'
 
 const READ_KEY = 'haust-kxm-read-v1'
 const VIEW_KEY = 'haust-kxm-sched-view'
@@ -579,6 +580,9 @@ export default function App() {
   const [dismissedExamKeys, setDismissedExamKeys] = useState<string[]>(() => (boot.demoMode ? [] : readDismissedExamKeys()))
   const [electiveInitialBucket, setElectiveInitialBucket] = useState<PublicElectiveBucketId | 'all'>('all')
   const [electiveSessionKey, setElectiveSessionKey] = useState(0)
+  const [roundElectedCourses, setRoundElectedCourses] = useState<RoundElectedCourseRef[]>([])
+  const roundElectiveSyncedRef = useRef(false)
+  const roundElectiveSyncingRef = useRef(false)
   const [gradesData, setGradesData] = useState<GradesResult | null>(() => initialDemo?.grades ?? null)
   const [gradesRefreshing, setGradesRefreshing] = useState(false)
   const gradeRequestSession = useRef<number | null>(null)
@@ -1661,6 +1665,8 @@ export default function App() {
     setDismissedExamKeys(clearDismissedExams())
     setElectiveInitialBucket('all')
     setElectiveSessionKey((k) => k + 1)
+    setRoundElectedCourses([])
+    roundElectiveSyncedRef.current = false
     setGradesData(null)
     setGradesRefreshing(false)
     setFitnessData(null)
@@ -1830,14 +1836,104 @@ export default function App() {
     () => partitionExams(examList, dismissedExamKeys).visible,
     [examList, dismissedExamKeys]
   )
-  const publicElectiveAudit = useMemo(
-    () =>
-      computePublicElectiveAudit(gradesData?.grades ?? [], effectiveTable?.courses ?? [], {
-        term: inferTimetableTerm(effectiveTable, gradesData),
+  const handleSyncRoundElected = useCallback((list: RoundElectedCourseRef[]) => {
+    roundElectiveSyncedRef.current = true
+    setRoundElectedCourses(list)
+  }, [])
+
+  const syncRoundElectives = useCallback(async (force = false) => {
+    if (demoMode) {
+      const demo = buildDemoElectiveBundle()
+      setRoundElectedCourses([
+        ...demo.courses.filter((c) => c.elected).map((c) => ({
+          code: c.code, name: c.name, category: c.category, credits: c.credits, term: '2026-2027-2', preElected: c.preElected
+        })),
+        ...demo.otherElectedCourses.map((c) => ({
+          code: c.code, name: c.name, category: c.category, credits: c.credits, term: '2026-2027-2', preElected: c.preElected
+        }))
+      ])
+      roundElectiveSyncedRef.current = true
+      return
+    }
+    if (!status?.loggedIn || !supportsCourseSelection()) return
+    if (!force && roundElectiveSyncedRef.current) return
+    if (roundElectiveSyncingRef.current) return
+    const sid = schoolSession.current
+    roundElectiveSyncingRef.current = true
+    try {
+      const profRes = await data.electiveProfiles({ force })
+      if (schoolSession.current !== sid) return
+      if (profRes.status !== 'ok' || profRes.profiles.length === 0) {
+        if (profRes.status === 'not_open') roundElectiveSyncedRef.current = true
+        return
+      }
+      const chosen =
+        profRes.profiles.find((p) => p.open && /公选|通识/.test(p.name)) ||
+        profRes.profiles.find((p) => p.open)
+      if (!chosen) {
+        roundElectiveSyncedRef.current = true
+        return
+      }
+      const dataRes = await data.electiveData(chosen.id, { force })
+      if (schoolSession.current !== sid) return
+      if (dataRes.status === 'ok') {
+        const term = normalizeTermKey(chosen.term || chosen.name || chosen.notice) || '__elective_round__'
+        const electedSet = new Set(dataRes.electedIds)
+        const combined: RoundElectedCourseRef[] = [
+          ...dataRes.courses
+            .filter((c) => c.elected || c.preElected || electedSet.has(c.lessonId))
+            .map((c) => ({
+              code: c.code, name: c.name, category: c.category, credits: c.credits, term, preElected: c.preElected
+            })),
+          ...(dataRes.otherElectedCourses ?? []).map((c) => ({
+            code: c.code, name: c.name, category: c.category, credits: c.credits, term, preElected: c.preElected
+          }))
+        ]
+        setRoundElectedCourses(combined)
+        roundElectiveSyncedRef.current = true
+      }
+    } catch {
+      // Ignore silent sync errors; user can still refresh inside 选课中心.
+    } finally {
+      roundElectiveSyncingRef.current = false
+    }
+  }, [demoMode, status?.loggedIn])
+
+  const handleLazySyncRoundElectives = useCallback(() => {
+    void syncRoundElectives(false)
+  }, [syncRoundElectives])
+
+  const refreshCoursesOnly = useCallback(async () => {
+    if (demoModeRef.current || !status?.loggedIn) return
+    const session = schoolSession.current
+    try {
+      const t = await data.courses()
+      if (demoModeRef.current || session !== schoolSession.current) return
+      if (t && Array.isArray(t.courses) && t.courses.length > 0) {
+        setTable(t)
+        updateFingerprint('focus', fingerprintFocus(t, true), !!fpRef.current.focus)
+        setCourseError('')
+        syncTimesRef.current.academic = Date.now()
+      }
+    } catch {
+      // Non-blocking lightweight sync after course selection; user can still manually refresh.
+    }
+  }, [status?.loggedIn, updateFingerprint])
+
+  const publicElectiveAudit = useMemo(() => {
+    const timetableTerm = inferTimetableTerm(effectiveTable, gradesData)
+    return computePublicElectiveAudit(
+      gradesData?.grades ?? [],
+      [
+        ...(effectiveTable?.courses ?? []).map((c) => ({ ...c, term: timetableTerm, source: 'enrolled' as const })),
+        ...roundElectedCourses.map((c) => ({ ...c, source: 'elected' as const }))
+      ],
+      {
+        term: timetableTerm,
         hasGradeHistory: Boolean(gradesData)
-      }),
-    [gradesData, effectiveTable]
-  )
+      }
+    )
+  }, [gradesData, effectiveTable, roundElectedCourses])
   const nextExam = (() => {
     const now = new Date()
     for (const ex of examList) {
@@ -2076,6 +2172,8 @@ export default function App() {
     setDismissedExamKeys(readDismissedExamKeys())
     setElectiveInitialBucket('all')
     setElectiveSessionKey((k) => k + 1)
+    setRoundElectedCourses([])
+    roundElectiveSyncedRef.current = false
     setGradesData(null)
     setFitnessData(null)
     clearCachedFitness()
@@ -3292,7 +3390,23 @@ export default function App() {
             onBack={() => setSub(null)}
             onLogin={onLoginTap}
             onRefreshGrades={() => void refreshGrades(true)}
-            onRefreshCourses={() => void refreshAll({ force: true })}
+            onRefreshCourses={() => void refreshCoursesOnly()}
+            onSyncRoundElected={handleSyncRoundElected}
+            onOpenEvaluation={() => setSub('evaluation')}
+            onToast={toast}
+          />
+        </Suspense>
+      )
+    if (sub === 'evaluation')
+      return (
+        <Suspense fallback={<div className="empty" style={{ paddingTop: 96 }}>正在加载终结性评教…</div>}>
+          <EvaluationPage
+            key={electiveSessionKey}
+            loggedIn={!!status?.loggedIn}
+            demoMode={demoMode}
+            onBack={() => setSub(null)}
+            onLogin={onLoginTap}
+            onOpenElectives={() => openCourseSelection()}
             onToast={toast}
           />
         </Suspense>
@@ -3406,9 +3520,14 @@ export default function App() {
                   table={effectiveTable}
                   loggedIn={!!status?.loggedIn}
                   refreshing={gradesRefreshing}
-                  onRefresh={() => void refreshGrades()}
+                  onRefresh={() => {
+                    void refreshGrades()
+                    void syncRoundElectives(true)
+                  }}
                   onLogin={onLoginTap}
                   onOpenCourseSelection={openCourseSelection}
+                  roundElectedCourses={roundElectedCourses}
+                  onSyncRoundElectives={handleLazySyncRoundElectives}
                 />
               </Suspense>
             }
@@ -3657,6 +3776,7 @@ export default function App() {
           onOpenGrades={openGrades}
           onOpenFitness={() => setSub('fitness')}
           onOpenElectives={openCourseSelection}
+          onOpenEvaluation={() => setSub('evaluation')}
           onOpenParcels={() => {
             recordFeatureUse('parcels')
             setSub('parcels')

@@ -19,7 +19,7 @@ import {
 } from '../lib/grades'
 import { readGradeDraft, saveGradeDraft, type ForecastRow } from '../lib/grade-draft'
 import type { CourseTable, GradeRecord, GradesResult } from '../types'
-import type { PublicElectiveBucketId } from '../types/electives'
+import type { PublicElectiveBucketId, RoundElectedCourseRef } from '../types/electives'
 
 type PageTab = 'history' | 'forecast'
 
@@ -32,7 +32,13 @@ export function GradesPage(props: {
   onRefresh: () => void
   onLogin: () => void
   onOpenCourseSelection?: (bucket?: PublicElectiveBucketId) => void
+  roundElectedCourses?: RoundElectedCourseRef[]
+  onSyncRoundElectives?: () => void
 }) {
+  const { onSyncRoundElectives } = props
+  useEffect(() => {
+    onSyncRoundElectives?.()
+  }, [onSyncRoundElectives])
   const grades = useMemo(() => props.data?.grades ?? [], [props.data])
   const [pageTab, setPageTab] = useState<PageTab>('history')
   const [selectedTerm, setSelectedTerm] = useState<string>('all')
@@ -121,14 +127,17 @@ export function GradesPage(props: {
     [grades, factorOverrides, forecastList]
   )
 
-  const publicElectiveAudit = useMemo(
-    () =>
-      computePublicElectiveAudit(grades, props.table?.courses ?? [], {
-        term: inferTimetableTerm(props.table, grades),
-        hasGradeHistory: Boolean(props.data)
-      }),
-    [grades, props.table, props.data]
-  )
+  const publicElectiveAudit = useMemo(() => {
+    const timetableTerm = inferTimetableTerm(props.table, grades)
+    return computePublicElectiveAudit(
+      grades,
+      [
+        ...(props.table?.courses ?? []).map((c) => ({ ...c, term: timetableTerm, source: 'enrolled' as const })),
+        ...(props.roundElectedCourses ?? []).map((c) => ({ ...c, source: 'elected' as const }))
+      ],
+      { term: timetableTerm, hasGradeHistory: Boolean(props.data) }
+    )
+  }, [grades, props.table, props.data, props.roundElectedCourses])
 
   const publicElectiveCount = useMemo(
     () => grades.filter((g) => isPublicElectiveCategory(g.category)).length,

@@ -70,6 +70,7 @@ type HomeProps = {
   onOpenGrades?: () => void
   onOpenFitness?: () => void
   onOpenElectives?: (bucket?: PublicElectiveBucketId) => void
+  onOpenEvaluation?: () => void
   onOpenParcels?: () => void
   onOpenUjing?: () => void
   refreshing: boolean
@@ -134,6 +135,7 @@ type HomeModuleKey =
   | 'parcels'
   | 'ujing'
   | 'electives'
+  | 'evaluation'
 type HomeSheetPage = 'common' | 'tools'
 const TOP_CORE_KEYS: HomeModuleKey[] = ['focus', 'exam', 'notices', 'schedule']
 const DEFAULT_PINNED_CARDS: HomeModuleKey[] = ['focus', 'exam', 'notices', 'schedule', 'power', 'chargers', 'card']
@@ -154,7 +156,8 @@ const ALL_MODULE_KEYS: HomeModuleKey[] = [
   'fitness',
   'parcels',
   'ujing',
-  'electives'
+  'electives',
+  'evaluation'
 ]
 
 // 会话级记忆抽屉展开与所在页（子页面返回时精准回到原「常用」或「工具」页，不突兀跳回地图）
@@ -2140,6 +2143,20 @@ export function Home(props: HomeProps) {
                         }
                       })
                     }
+                    if (props.onOpenEvaluation) {
+                      moduleList.push({
+                        key: 'evaluation',
+                        icon: 'edit',
+                        hue: 'hue-teal',
+                        title: '学生评教',
+                        sub: '终结性评教 · 合规打分',
+                        cta: '去评教 ›',
+                        onOpen: () => {
+                          haptic('light')
+                          props.onOpenEvaluation?.()
+                        }
+                      })
+                    }
 
                     const moduleMap = new Map(moduleList.map((m) => [m.key, m]))
                     const pinnedSet = new Set(pinnedCards)
@@ -2966,6 +2983,19 @@ export function Home(props: HomeProps) {
                           }
                         })
                       }
+                      if (props.onOpenEvaluation) {
+                        allTools.push({
+                          key: 'evaluation',
+                          icon: 'edit',
+                          hue: 'hue-teal',
+                          title: '学生评教',
+                          sub: '终结性评教 · 合规梯度',
+                          onOpen: () => {
+                            haptic('light')
+                            props.onOpenEvaluation?.()
+                          }
+                        })
+                      }
 
                       const pinnedSet = new Set(pinnedCards)
                       const unpinnedTools = allTools.filter((t) => !pinnedSet.has(t.key))
@@ -3227,6 +3257,13 @@ export function Home(props: HomeProps) {
             title: '选课中心',
             sub: '直连教务选课，自动核查 12 学分公选缺口并优先展示线上课程',
             onOpen: () => props.onOpenElectives?.()
+          },
+          evaluation: {
+            icon: 'edit',
+            hue: 'hue-teal',
+            title: '学生评教',
+            sub: '直连教务终结性评教，自动校验分差 ≥ 0.2 与 90 分以上 ≤ 40% 规则',
+            onOpen: () => props.onOpenEvaluation?.()
           }
         }
         const meta = metaMap[pinMenuKey]

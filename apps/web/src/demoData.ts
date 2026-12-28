@@ -4,6 +4,7 @@
  */
 import type { CardInfo, ChaoxingDashboard, ChargerData, CourseTable, Exam, GradesResult, NoticeBody, NoticeItem, SessionStatus } from './types'
 import type { ElectiveCourse, ElectiveProfile } from './types/electives'
+import type { EvaluationFormResult } from './types/evaluation'
 import type { AirconElectricityResult, AirconRoom } from './types/aircon-electricity'
 
 function todayIsoDate(offsetDays = 0) {
@@ -276,6 +277,9 @@ export function buildDemoElectiveBundle(): {
   profiles: ElectiveProfile[]
   courses: ElectiveCourse[]
   electedIds: string[]
+  otherElectedCourses: ElectiveCourse[]
+  termCreditLimit: number
+  termCreditsElected: number
 } {
   const wd = todayWeekday()
   const nextWd = (wd % 7) + 1
@@ -466,7 +470,61 @@ export function buildDemoElectiveBundle(): {
       elected: false
     }
   ]
-  return { profiles, courses, electedIds: ['demo-el-4'] }
+  const otherElectedCourses: ElectiveCourse[] = [
+    {
+      lessonId: 'demo-other-1',
+      no: 'BX001',
+      code: 'DEMO_SM01',
+      name: '结构力学（1）',
+      credits: 4,
+      teachers: '王老师',
+      category: '专业必修',
+      publicBucket: null,
+      isPublicElective: false,
+      campus: '开元校区',
+      teachClass: '土木253',
+      remark: '其他轮次预选课程示例',
+      weeks: '1-16',
+      slots: [
+        { weeks: '1-16', weekday: 2, periods: [3, 4], room: '开元公教2-201' },
+        { weeks: '1-16', weekday: 5, periods: [5, 6], room: '开元公教2-201' }
+      ],
+      scheduleText: '[1-16]周 周二 3-4节、周五 5-6节 开元公教2-201',
+      isOnline: false,
+      limitCount: null,
+      stdCount: null,
+      elected: true,
+      preElected: true,
+      fromOtherRound: true
+    },
+    {
+      lessonId: 'demo-other-2',
+      no: 'BX002',
+      code: 'DEMO_EE01',
+      name: '电工技术基础',
+      credits: 3,
+      teachers: '李老师',
+      category: '专业必修',
+      publicBucket: null,
+      isPublicElective: false,
+      campus: '开元校区',
+      teachClass: '土木253',
+      remark: '其他轮次预选课程示例',
+      weeks: '1-16',
+      slots: [
+        { weeks: '1-16', weekday: 2, periods: [10, 11], room: '开元公教3-105' },
+        { weeks: '1-16', weekday: 4, periods: [10, 11], room: '开元公教3-105' }
+      ],
+      scheduleText: '[1-16]周 周二、周四 10-11节 开元公教3-105',
+      isOnline: false,
+      limitCount: null,
+      stdCount: null,
+      elected: true,
+      preElected: true,
+      fromOtherRound: true
+    }
+  ]
+  return { profiles, courses, electedIds: ['demo-el-4'], otherElectedCourses, termCreditLimit: 40, termCreditsElected: 28 }
 }
 
 export function buildDemoChaoxingDashboard(): ChaoxingDashboard {
@@ -532,5 +590,47 @@ export function getDemoNoticeBody(item: NoticeItem): NoticeBody {
     date: item.date,
     sourceUrl: item.url,
     text: bodies[item.id] || '这是演示模式的示例通知正文。登录校园账号后即可查看学校实时通知与附件。'
+  }
+}
+
+export function buildDemoEvaluationForm(): EvaluationFormResult {
+  const sampleRows = [
+    { no: 'DEMO-01', name: '高等数学（上）', category: '公共基础', teacher: '张老师', tid: '1001', lid: '2001' },
+    { no: 'DEMO-02', name: '大学英语C(2)', category: '外语', teacher: '李老师', tid: '1002', lid: '2002' },
+    { no: 'DEMO-03', name: '数据结构与算法', category: '专业必修', teacher: '王老师', tid: '1003', lid: '2003' },
+    { no: 'DEMO-04', name: '大学物理实验', category: '实验实践', teacher: '赵老师', tid: '1004', lid: '2004' },
+    { no: 'DEMO-04', name: '大学物理实验', category: '实验实践', teacher: '陈老师', tid: '1005', lid: '2004' },
+    { no: 'DEMO-05', name: '形势与政策', category: '思想政治', teacher: '刘老师', tid: '1006', lid: '2005' }
+  ]
+  return {
+    fetchedAt: new Date().toISOString(),
+    status: 'ok',
+    term: '示例学期',
+    token: 'demo-token',
+    actionPath: '/eams/quality/stdFinishEvaluate!saveAnswer.action',
+    hiddenFields: {},
+    rows: sampleRows.map((item, idx) => ({
+      index: idx + 1,
+      courseNo: item.no,
+      courseName: item.name,
+      category: item.category,
+      teacherName: item.teacher,
+      scoreField: `score_${item.tid}_${item.lid}`,
+      contentField: `content_${item.tid}_${item.lid}`,
+      teacherId: item.tid,
+      lessonId: item.lid,
+      initialScore: '',
+      initialComment: '',
+      maxCommentLength: 200
+    })),
+    rules: {
+      minScore: 60,
+      maxScore: 100,
+      minGap: 0.2,
+      highThreshold: 90,
+      maxHighRatio: 0.4,
+      rawRuleText: '满分为100分，打分区间60-100，要求：分差不能小于0.2；90分以上人数占比上限40%。'
+    },
+    portalUrl: 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/quality/stdFinishEvaluate.action'
   }
 }

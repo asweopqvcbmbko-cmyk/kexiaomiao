@@ -166,13 +166,11 @@ for (const entry of HAUST_ONLINE_ELECTIVES) {
 export function lookupHaustOnlineElective(input: { code?: string; name?: string }): HaustOnlineElectiveEntry | null {
   const codeKey = normalizeCode(input.code)
   if (codeKey) {
-    const hit = BY_CODE.get(codeKey)
-    if (hit) return hit
+    return BY_CODE.get(codeKey) ?? null
   }
   const nameKey = normalizeName(input.name)
   if (nameKey) {
-    const hit = BY_NAME.get(nameKey)
-    if (hit) return hit
+    return BY_NAME.get(nameKey) ?? null
   }
   return null
 }

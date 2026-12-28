@@ -561,7 +561,7 @@ function isEamsAuthFailure(res: EamsHttpResponse): boolean {
     if (!loc || classifySchoolPage(loc) === 'expired') return true
   }
   const body = String(res.data || '')
-  if (/input[^>]+type=["']password["']/i.test(body) || /统一身份认证|请(?:先|重新)登录|登录已(?:失效|过期)/.test(body)) {
+  if (/input[^>]+type=["']password["']/i.test(body) || /统一身份认证|请(?:先|重新)登录|(?:会话|登录)已(?:失效|过期)|已在其他(?:地方|设备|处)登录|异地登录|被迫下线|强制下线/.test(body)) {
     return true
   }
   return false

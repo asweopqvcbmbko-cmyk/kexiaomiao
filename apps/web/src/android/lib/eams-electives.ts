@@ -1,7 +1,7 @@
 import { decodeEamsWeekState, detectOnlineCourse, normalizePublicElectiveBucket } from '../../lib/electives.ts'
 import type { Slot } from '../../types.ts'
 import type {
-  ElectiveCourse, ElectiveDataResult, ElectiveOperateAction, ElectiveOperateResult, ElectiveProfile, ElectiveProfilesResult
+  ElectiveCourse, ElectiveDataResult, ElectiveFetchOptions, ElectiveOperateAction, ElectiveOperateResult, ElectiveProfile, ElectiveProfilesResult
 } from '../../types/electives.ts'
 
 const base = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/'
@@ -52,37 +52,53 @@ function scanLiteral(source: string): { value: unknown; consumed: number } {
       return escapes[escape] ?? escape
     })
   }
-  function literal(depth: number): string {
+  const peekSymbol = (): string | undefined => current?.[4]
+  function literal(depth: number): unknown {
     if (depth > 64 || !current) throw new SyntaxError('教务数据的嵌套无效')
     const [, number, identifier, string, symbol] = take()
     if (number !== undefined) {
-      if (!Number.isFinite(Number(number))) throw new SyntaxError('教务数据的数字超出范围')
-      return number
+      const value = Number(number)
+      if (!Number.isFinite(value)) throw new SyntaxError('教务数据的数字超出范围')
+      return value
     }
-    if (string !== undefined) return JSON.stringify(stringValue(string))
-    if (identifier === 'null' || identifier === 'true' || identifier === 'false') return identifier
+    if (string !== undefined) return stringValue(string)
+    if (identifier === 'null') return null
+    if (identifier === 'true') return true
+    if (identifier === 'false') return false
     if (symbol !== '[' && symbol !== '{') throw new SyntaxError('教务数据包含非字面量表达式')
     const close = symbol === '[' ? ']' : '}'
-    const fields: string[] = []
-    while (current?.[4] !== close) {
-      if (symbol === '{') {
-        if (!current) throw new SyntaxError('教务数据缺少对象字段')
-        const [, numericKey, wordKey, quotedKey] = take()
-        const key = quotedKey === undefined ? wordKey ?? numericKey : stringValue(quotedKey)
-        if (key === undefined || current?.[4] !== ':') throw new SyntaxError('教务数据的对象字段无效')
+    if (symbol === '[') {
+      const arr: unknown[] = []
+      while (peekSymbol() !== close) {
+        arr.push(literal(depth + 1))
+        if (peekSymbol() === close) break
+        if (peekSymbol() !== ',') throw new SyntaxError('教务数据缺少分隔符')
         take()
-        fields.push(JSON.stringify(key) + ':' + literal(depth + 1))
-      } else {
-        fields.push(literal(depth + 1))
       }
-      if (current?.[4] === close) break
-      if (current?.[4] !== ',') throw new SyntaxError('教务数据缺少分隔符')
+      take()
+      return arr
+    }
+    const obj: Record<string, unknown> = {}
+    while (peekSymbol() !== close) {
+      if (!current) throw new SyntaxError('教务数据缺少对象字段')
+      const [, numericKey, wordKey, quotedKey] = take()
+      const key = quotedKey === undefined ? wordKey ?? numericKey : stringValue(quotedKey)
+      if (key === undefined || peekSymbol() !== ':') throw new SyntaxError('教务数据的对象字段无效')
+      take()
+      const val = literal(depth + 1)
+      if (key === '__proto__') {
+        Object.defineProperty(obj, key, { value: val, enumerable: true, writable: true, configurable: true })
+      } else {
+        obj[key] = val
+      }
+      if (peekSymbol() === close) break
+      if (peekSymbol() !== ',') throw new SyntaxError('教务数据缺少分隔符')
       take()
     }
     take()
-    return symbol + fields.join(',') + close
+    return obj
   }
-  return { value: JSON.parse(literal(0)), consumed: lastEnd }
+  return { value: literal(0), consumed: lastEnd }
 }
 
 export function parseJsLiteral(source: string): unknown {
@@ -94,7 +110,7 @@ export function parseJsLiteral(source: string): unknown {
 const notOpenPattern = /不在选课时间|不在开放时间|(?:选课|轮次)(?:尚未开始|未开始|已结束|未开放)|暂无(?:开放的)?选课(?:轮次|批次)|没有可用的选课/
 const captchaPattern = /<input\b[^>]*(?:name|id)=["']?(?:captcha|verifyCode|validCode|randCode|verificationCode)\b|请(?:先)?输入验证码|验证码(?:错误|不正确)/i
 const ratePattern = /请不要过快点击|操作(?:过于)?频繁|请求过于频繁/
-const authPattern = /<input\b[^>]*type=["']?password\b|统一身份认证|请重新登录|会话已(?:过期|失效)|loginForm/i
+const authPattern = /<input\b[^>]*type=["']?password\b|统一身份认证|请(?:先|重新)登录|(?:会话|登录)已(?:过期|失效)|已在其他(?:地方|设备|处)登录|异地登录|被迫下线|强制下线|loginForm/i
 
 function decodeEntities(value: string): string {
   return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (original, key: string) => {
@@ -124,9 +140,9 @@ function assigned(source: string, names: string): unknown {
   if (!match) return undefined
   const data = source.slice(declaration.lastIndex)
   const parsed = scanLiteral(data)
-  // Bare object assignments can end with an ASI newline, but not continue with an expression.
+  // Bare object assignments can end with an ASI newline, comment, semicolon, or </script>.
   const tail = data.slice(parsed.consumed)
-  if (tail.trim() && !/^\s*(?:;|<\/script\b)/i.test(tail) && !/^[ \t]*\r?\n[ \t]*(?:(?:var|let|const)\s|[A-Za-z_$][\w$]*\s*(?:=|\[))/.test(tail)) {
+  if (tail.trim() && !/^\s*(?:;|<\/script\b|\/\*|\/\/)/i.test(tail) && !/^[ \t]*\r?\n[ \t]*(?:(?:var|let|const)\s|[A-Za-z_$][\w$]*\s*(?:=|\[))/.test(tail)) {
     throw new SyntaxError('教务数据的赋值未结束')
   }
   return parsed.value
@@ -284,26 +300,262 @@ export function parseElectiveProfilesHtml(html: string): ElectiveProfile[] {
 
 function collectIds(value: unknown): string[] {
   if (typeof value === 'string') return value.split(/[,;\s]+/).filter(validId)
-  if (!Array.isArray(value)) return []
-  return value.map((item) => record(item).id ?? record(item).lessonId ?? item).filter(validId).map(String)
+  if (Array.isArray(value)) {
+    return value.map((item) => record(item).id ?? record(item).lessonId ?? item).filter(validId).map(String)
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: string[] = []
+    for (const [key, flag] of Object.entries(record(value))) {
+      if (flag === false || flag === 0 || flag === 'false' || flag === '0' || flag === null || flag === undefined || flag === '') continue
+      const normalized = key.replace(/^l(?=\d+$)/i, '')
+      if (validId(normalized)) out.push(normalized)
+    }
+    return out
+  }
+  return []
+}
+
+function collectBracketAssignedIds(source: string): string[] {
+  const out = new Set<string>()
+  const stripped = stripJsComments(source)
+  const pattern = /(?:^|[^\w$])(?:window\s*\.\s*)?(?:electedIds|electedLessonIds|selectedLessonIds)\s*\[\s*['"]?l?(\d{1,20})['"]?\s*\]\s*=\s*(?!=)([^;\r\n,]+)/gi
+  for (const match of stripped.matchAll(pattern)) {
+    const rhs = match[2].trim().toLowerCase()
+    if (
+      !rhs ||
+      rhs === 'false' ||
+      rhs === '0' ||
+      rhs === 'null' ||
+      rhs === 'undefined' ||
+      rhs === "''" ||
+      rhs === '""' ||
+      rhs === "'false'" ||
+      rhs === '"false"' ||
+      rhs === "'0'" ||
+      rhs === '"0"'
+    ) {
+      continue
+    }
+    if (validId(match[1])) out.add(match[1])
+  }
+  return [...out]
+}
+
+function stripJsComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^\w:$])\/\/[^\r\n]*/g, '$1 ')
+}
+
+function validateQueryStdCountUrl(raw: string): string | undefined {
+  try {
+    const normalized = decodeEntities(raw).replace(/^\/eams\//i, '')
+    const parsedUrl = new URL(normalized, base)
+    const checked = assertElectiveUrl(parsedUrl.href)
+    if (
+      parsedUrl.search &&
+      /^\?(?:[A-Za-z0-9_.-]+=[^&'"+\s{}]+)(?:&[A-Za-z0-9_.-]+=[^&'"+\s{}]+)*$/.test(parsedUrl.search)
+    ) {
+      return checked
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
+function collectPreElectIds(source: string): string[] {
+  const out = new Set<string>()
+  try {
+    const raw = assigned(source, 'preElectIds')
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        const id = record(item).id ?? record(item).lessonId ?? item
+        if (validId(id)) out.add(String(id))
+      }
+    } else if (raw !== null && typeof raw === 'object') {
+      for (const [key, val] of Object.entries(record(raw))) {
+        if (val === false || val === 'false' || val === null || val === undefined || val === '') continue
+        const normalized = key.replace(/^l(?=\d+$)/i, '')
+        if (validId(normalized)) out.add(normalized)
+      }
+    }
+  } catch {
+    // Ignore unparseable preElectIds declaration; bracket scan below still applies.
+  }
+  const stripped = stripJsComments(source)
+  const pattern = /(?:^|[^\w$])(?:window\s*\.\s*)?preElectIds\s*\[\s*['"]?l?(\d{1,20})['"]?\s*\]\s*=\s*(?!=)([^;\r\n,]+)/gi
+  for (const match of stripped.matchAll(pattern)) {
+    const rhs = match[2].trim().toLowerCase()
+    if (!rhs || rhs === 'false' || rhs === 'null' || rhs === 'undefined' || rhs === "''" || rhs === '""' || rhs === "'false'" || rhs === '"false"') {
+      continue
+    }
+    if (validId(match[1])) out.add(match[1])
+  }
+  return [...out]
+}
+
+function parseLessonArrayVar(source: string, name: string): unknown[] {
+  try {
+    const raw = assigned(source, name)
+    if (Array.isArray(raw)) return raw
+    if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+      const parsed = parseJsLiteral(raw.trim())
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch {
+    return []
+  }
+  return []
+}
+
+function parseElectiveCourseRows(
+  rows: unknown[],
+  selected: Set<string>,
+  opts?: { preElected?: Set<string>; fromOtherRound?: boolean }
+): ElectiveCourse[] {
+  const courses = new Map<string, ElectiveCourse>()
+  for (const value of rows) {
+    const row = record(value)
+    const id = row.id ?? row.lessonId
+    const course = record(row.course)
+    const baseName = text(row.courseName ?? course.name ?? row.name)
+    if (!validId(id) || !baseName) throw new SyntaxError('教务课程缺少编号或名称')
+    const subName = text(row.subCourseName)
+    const name = subName && !baseName.includes(subName) ? `${baseName} · ${subName}` : baseName
+    const lessonId = String(id)
+    const category = label(row.courseTypeName ?? row.courseType ?? row.courseCategory ?? row.category ?? course.category)
+    const publicBucket = normalizePublicElectiveBucket(category)
+    const isPublicElective = publicBucket !== null || /公选|公共选修/.test(category)
+    const weeks = text(row.weeks ?? row.weekText)
+    const { slots, displayWeeks } = readSlots(row.arrangeInfo ?? row.activities ?? row.slots, weeks)
+    const remark = text(row.remark ?? row.lessonRemark ?? row.notes)
+    const scheduleText = text(row.scheduleText ?? row.arrangeText) || slots
+      .map((slot, idx) => {
+        const w = displayWeeks[idx] || slot.weeks
+        return [w && (w.endsWith('周') ? w : w + '周'), '周' + '一二三四五六日'[slot.weekday - 1], formatPeriodsRange(slot.periods), slot.room].filter(Boolean).join(' ')
+      }).join('；')
+    const preElected = Boolean(opts?.preElected?.has(lessonId))
+    const elected = Boolean(opts?.fromOtherRound) || preElected || selected.has(lessonId) || [true, 1, 'true', '1'].includes(row.elected as boolean)
+    if (elected) selected.add(lessonId)
+    const code = text(row.courseCode ?? course.code ?? row.code)
+    const teachers = people(row.teachers ?? row.teacherName ?? row.teacher)
+    const teachClass = label(row.teachClass ?? row.teachClassName)
+    const scheduled = typeof row.scheduled === 'boolean' ? row.scheduled : undefined
+    courses.set(lessonId, {
+      lessonId, no: text(row.no ?? row.lessonNo ?? row.lessonCode),
+      code, name, credits: nonnegative(row.credits ?? course.credits ?? row.credit) ?? 0,
+      teachers, category, publicBucket, isPublicElective,
+      campus: label(row.campus ?? row.campusName ?? row.schoolDistrict), teachClass,
+      remark, weeks, slots, scheduleText, ...detectOnlineCourse({
+        code, name, category, teachClass, teachers, remark, slots, scheduleText, isPublicElective, scheduled,
+        room: label(row.room ?? row.roomName)
+      }),
+      limitCount: count(row.limitCount ?? row.maxStdCount ?? row.capacity ?? row.lc), stdCount: count(row.stdCount ?? row.studentCount ?? row.sc), elected,
+      ...(preElected ? { preElected: true } : {}),
+      ...(opts?.fromOtherRound ? { fromOtherRound: true } : {})
+    })
+  }
+  return [...courses.values()]
 }
 
 export function parseElectiveDefaultPageHtml(html: string): {
   profileId: string
   profileName?: string
+  projectId?: string
+  semesterId?: string
+  queryStdCountUrl?: string
   electedIds: string[]
+  preElectedIds?: string[]
+  takedCourses?: ElectiveCourse[]
+  otherElectedCourses?: ElectiveCourse[]
+  termCreditLimit?: number | null
+  termCreditsElected?: number | null
   captchaRequired: boolean
   recognized: boolean
 } {
-  const input = [...html.matchAll(/<input\b[^>]*>/gi)].map((match) => attributes(match[0]))
-    .find((attr) => /^(profileId|electionProfile\.id)$/.test(attr.name ?? '') && validId(attr.value))
+  const inputs = [...html.matchAll(/<input\b[^>]*>/gi)].map((match) => attributes(match[0]))
+  const input = inputs.find((attr) => /^(profileId|electionProfile\.id)$/.test(attr.name ?? '') && validId(attr.value))
   const declared = html.match(/\b(?:profileId|electionProfile\.id)\s*[:=]\s*["']?(\d{1,20})(?!\d)/i)?.[1]
+
+  const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].map((match) => attributes(match[0]))
+  const qrScriptTag = scripts.find(
+    (attr) => attr.id === 'qr_script' && /stdElectCourse!queryStdCount\.action/i.test(attr.src ?? '')
+  )
+  const anyCountScriptTag = scripts.find((attr) => /stdElectCourse!queryStdCount\.action/i.test(attr.src ?? ''))
+  let queryStdCountUrl =
+    (qrScriptTag?.src ? validateQueryStdCountUrl(qrScriptTag.src) : undefined) ??
+    (anyCountScriptTag?.src ? validateQueryStdCountUrl(anyCountScriptTag.src) : undefined)
+
+  const stripped = stripJsComments(html)
+  if (!queryStdCountUrl) {
+    const candidates: string[] = []
+    for (const match of stripped.matchAll(/(?:https:\/\/jwgl-haust-edu-cn-s\.haust\.edu\.cn)?(?:\/eams\/)?stdElectCourse!queryStdCount\.action(?:\?[^'"\s<)]+)?/gi)) {
+      const checked = validateQueryStdCountUrl(match[0])
+      if (checked) candidates.push(checked)
+    }
+    queryStdCountUrl =
+      candidates.find((url) => /[?&]profileId=\d+/i.test(url) && /[?&](?:semesterId|projectId)=\d+/i.test(url)) ??
+      candidates[0]
+  }
+
+  const countParams = queryStdCountUrl ? new URL(queryStdCountUrl).searchParams : null
+  const paramProjectId = countParams?.get('projectId')
+  const paramSemesterId = countParams?.get('semesterId')
+  const projectInput = inputs.find((attr) => /^(projectId|project\.id)$/.test(attr.name ?? '') && validId(attr.value))
+  const projectDeclared =
+    (paramProjectId && validId(paramProjectId) ? paramProjectId : undefined) ??
+    projectInput?.value ??
+    stripped.match(/\b(?:projectId|project\.id)['"]?\s*[:=]\s*['"]?(\d{1,10})(?!\d)/i)?.[1]
+  const semesterInput = inputs.find((attr) => /^(semesterId|semester\.id)$/.test(attr.name ?? '') && validId(attr.value))
+  const semesterDeclared =
+    (paramSemesterId && validId(paramSemesterId) ? paramSemesterId : undefined) ??
+    semesterInput?.value ??
+    stripped.match(/\b(?:semesterId|semester\.id)['"]?\s*[:=]\s*['"]?(\d{1,10})(?!\d)/i)?.[1]
+
   const ids = assigned(html, 'electedIds|electedLessonIds|electedLessonJSONs|selectedLessonIds')
-  const electedIds = [...new Set(collectIds(ids))]
+  const preElectedIds = collectPreElectIds(html)
+  const preElectSet = new Set(preElectedIds)
+  const electedIds = [...new Set([...collectIds(ids), ...collectBracketAssignedIds(html)])]
+  const takedSelected = new Set([...electedIds, ...preElectedIds])
+  let takedCourses: ElectiveCourse[] = []
+  let otherElectedCourses: ElectiveCourse[] = []
+  const takedRows = parseLessonArrayVar(html, 'takedLessonsStr')
+  if (takedRows.length > 0) {
+    try {
+      takedCourses = parseElectiveCourseRows(takedRows, takedSelected, { preElected: preElectSet })
+    } catch {
+      takedCourses = []
+    }
+  }
+  const otherTakedRows = parseLessonArrayVar(html, 'otherTakedLessonsStr')
+  if (otherTakedRows.length > 0) {
+    try {
+      otherElectedCourses = parseElectiveCourseRows(otherTakedRows, new Set(preElectedIds), {
+        preElected: preElectSet,
+        fromOtherRound: true
+      })
+    } catch {
+      otherElectedCourses = []
+    }
+  }
+  const creditLimitMatch = html.match(/本学期学分上限\s*[:：]\s*(\d+(?:\.\d+)?)/)
+  const termCreditLimit = creditLimitMatch ? Number(creditLimitMatch[1]) : null
+  const creditsElectedMatch =
+    html.match(/id=["']plan-termCreditsCons-elected["'][^>]*>\s*(\d+(?:\.\d+)?)\s*</i) ??
+    html.match(/本学期学分上限[^(\n]{0,20}[(（]\s*已选\s*[:：]\s*(\d+(?:\.\d+)?)/)
+  const termCreditsElected = creditsElectedMatch ? Number(creditsElectedMatch[1]) : null
+
   const profileName = visibleText(html.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] ?? '') || undefined
   return {
     profileId: input?.value || declared || '',
     profileName,
+    ...(projectDeclared ? { projectId: projectDeclared } : {}),
+    ...(semesterDeclared ? { semesterId: semesterDeclared } : {}),
+    ...(queryStdCountUrl ? { queryStdCountUrl } : {}),
+    ...(preElectedIds.length > 0 ? { preElectedIds } : {}),
+    ...(takedCourses.length > 0 ? { takedCourses } : {}),
+    ...(otherElectedCourses.length > 0 ? { otherElectedCourses } : {}),
+    ...(termCreditLimit !== null && Number.isFinite(termCreditLimit) ? { termCreditLimit } : {}),
+    ...(termCreditsElected !== null && Number.isFinite(termCreditsElected) ? { termCreditsElected } : {}),
     electedIds,
     captchaRequired: captchaPattern.test(html),
     recognized: !!(input || declared || ids !== undefined || /stdElectCourse!(?:data|queryStdCount|batchOperator)\.action/i.test(html))
@@ -329,52 +581,51 @@ function periodsFor(activity: Record<string, unknown>): number[] {
   if (start === null || end === null || start < 1 || end < start || end > 24) return []
   return Array.from({ length: end - start + 1 }, (_, index) => start + index)
 }
-function readSlots(value: unknown, fallbackWeeks: string): Slot[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((row) => {
+function formatPeriodsRange(periods: number[]): string {
+  if (!periods.length) return ''
+  const sorted = [...new Set(periods)].sort((a, b) => a - b)
+  const ranges: string[] = []
+  let start = sorted[0]
+  let end = sorted[0]
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i] === end + 1) {
+      end = sorted[i]
+    } else {
+      ranges.push(start === end ? String(start) : `${start}-${end}`)
+      start = sorted[i]
+      end = sorted[i]
+    }
+  }
+  ranges.push(start === end ? String(start) : `${start}-${end}`)
+  return ranges.join('、') + '节'
+}
+function readSlots(value: unknown, fallbackWeeks: string): { slots: Slot[]; displayWeeks: string[] } {
+  if (!Array.isArray(value)) return { slots: [], displayWeeks: [] }
+  const slots: Slot[] = []
+  const displayWeeks: string[] = []
+  for (const row of value) {
     const activity = record(row)
     const weekday = count(activity.weekday ?? activity.weekDay ?? activity.day)
     const periods = periodsFor(activity)
-    if (weekday === null || weekday < 1 || weekday > 7 || !periods.length) return []
+    if (weekday === null || weekday < 1 || weekday > 7 || !periods.length) continue
     const state = text(activity.weekState)
+    const digest = text(activity.weekStateDigest)
     const weeks = state ? decodeEamsWeekState(state).join(',') : text(activity.weeks ?? activity.weekText) || fallbackWeeks
-    return [{ weekday, periods, weeks, room: people(activity.room ?? activity.roomName ?? activity.rooms ?? activity.classroom) }]
-  })
+    slots.push({ weekday, periods, weeks, room: people(activity.room ?? activity.roomName ?? activity.rooms ?? activity.classroom) })
+    displayWeeks.push(digest || text(activity.weeks ?? activity.weekText) || fallbackWeeks || weeks)
+  }
+  return { slots, displayWeeks }
 }
 
 export function parseElectiveDataScript(source: string): { courses: ElectiveCourse[]; electedIds: string[] } {
   const rows = assigned(source, 'lessonJSONs')
   if (!Array.isArray(rows)) throw new SyntaxError('无法识别教务课程列表')
-  const selected = new Set(collectIds(assigned(source, 'electedIds|electedLessonIds|electedLessonJSONs|selectedLessonIds')))
-  const courses = new Map<string, ElectiveCourse>()
-  for (const value of rows) {
-    const row = record(value)
-    const id = row.id ?? row.lessonId
-    const course = record(row.course)
-    const name = text(row.courseName ?? course.name ?? row.name)
-    if (!validId(id) || !name) throw new SyntaxError('教务课程缺少编号或名称')
-    const lessonId = String(id)
-    const category = label(row.courseTypeName ?? row.courseType ?? row.courseCategory ?? row.category ?? course.category)
-    const publicBucket = normalizePublicElectiveBucket(category)
-    const isPublicElective = publicBucket !== null || /公选|公共选修/.test(category)
-    const weeks = text(row.weeks ?? row.weekText)
-    const slots = readSlots(row.arrangeInfo ?? row.activities ?? row.slots, weeks)
-    const remark = text(row.remark ?? row.lessonRemark ?? row.notes)
-    const scheduleText = text(row.scheduleText ?? row.arrangeText) || slots
-      .map((slot) => [slot.weeks && slot.weeks + '周', '周' + '一二三四五六日'[slot.weekday - 1], slot.periods.join('、') + '节', slot.room].filter(Boolean).join(' ')).join('；')
-    const elected = selected.has(lessonId) || [true, 1, 'true', '1'].includes(row.elected as boolean)
-    if (elected) selected.add(lessonId)
-    const code = text(row.courseCode ?? course.code ?? row.code)
-    courses.set(lessonId, {
-      lessonId, no: text(row.no ?? row.lessonNo ?? row.lessonCode),
-      code, name, credits: nonnegative(row.credits ?? course.credits ?? row.credit) ?? 0,
-      teachers: people(row.teachers ?? row.teacherName ?? row.teacher), category, publicBucket, isPublicElective,
-      campus: label(row.campus ?? row.campusName ?? row.schoolDistrict), teachClass: label(row.teachClass ?? row.teachClassName),
-      remark, weeks, slots, scheduleText, ...detectOnlineCourse({ code, name, category, remark, slots, scheduleText, isPublicElective, room: label(row.room ?? row.roomName) }),
-      limitCount: count(row.limitCount ?? row.maxStdCount ?? row.capacity ?? row.lc), stdCount: count(row.stdCount ?? row.studentCount ?? row.sc), elected
-    })
-  }
-  return { courses: [...courses.values()], electedIds: [...selected] }
+  const selected = new Set([
+    ...collectIds(assigned(source, 'electedIds|electedLessonIds|electedLessonJSONs|selectedLessonIds')),
+    ...collectBracketAssignedIds(source)
+  ])
+  const courses = parseElectiveCourseRows(rows, selected)
+  return { courses, electedIds: [...selected] }
 }
 
 export type ElectiveCountEntry = { stdCount: number; limitCount?: number }
@@ -423,10 +674,16 @@ export function parseElectiveOperateHtml(html: string, action: ElectiveOperateAc
   if (ratePattern.test(message)) return result('rate_limited', '教务系统提示点击过快，请稍后手动重试')
   if (captchaPattern.test(html)) return result('captcha_required', '请在学校选课页面完成验证码')
   if (authPattern.test(html)) return result('auth_required', '请重新登录教务系统')
-  if (/失败|不能|未成功|重复|人数已满|无余量|不可|不允许|不在选课|已选过|未选中|(?:选课|退课).*冲突/.test(message)) {
-    return result('rejected', '教务系统拒绝了本次操作，请到选课页面查看原因')
+  if (evalRequiredPattern.test(message)) {
+    return result('eval_required', extractEvalRequiredMessage(html) || '请先完成本学期终结性评教后再选课')
   }
-  const success = action === 'elect' ? /(?:选课|选中|选择)(?:操作)?成功/ : /(?:退课|退选|取消选课)(?:操作)?成功/
+  if (/失败|不能|未成功|重复|人数已满|无余量|不可|不允许|不在选课|已选过|未选中|(?:选课|退课|预选).*冲突/.test(message)) {
+    const cleaned = plain.replace(/\d{8,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 72)
+    return result('rejected', cleaned ? `教务提示：${cleaned}` : '教务系统拒绝了本次操作，请到选课页面查看原因')
+  }
+  const success = action === 'elect'
+    ? /(?:选课|预选|选中|选择|操作)\s*成功|(?:选课|预选)[^。；\n<]{0,40}成功/
+    : /(?:退课|退选|取消选课|撤销|操作)\s*成功|(?:退课|退选)[^。；\n<]{0,40}成功/
   if (success.test(message)) return result('ok', action === 'elect' ? '选课成功' : '退课成功')
   return result('error', '教务系统未明确确认结果，请先刷新已选课程')
 }
@@ -439,25 +696,55 @@ export type ElectiveTransport = {
   recoverSession?: () => Promise<boolean>
   readPortalFallback?: (url: string, signal: AbortSignal) => Promise<HttpResponse>
 }
-type ReadStatus = 'not_open' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'error'
+const evalRequiredPattern = /(?:请先完成|尚未完成|未完成)[^。\n<]{0,40}评教|完成[^。\n<]{0,20}评教后/i
+function extractEvalRequiredMessage(html: string): string | undefined {
+  const plain = visibleText(html)
+  const match = plain.match(/(?:操作\s*失败\s*[:：]\s*)?((?:请先完成|尚未完成|未完成)[^。；\n]{0,48}评教[^。；\n]{0,12})/)
+  return match ? match[1].trim() : undefined
+}
+type ReadStatus = 'not_open' | 'eval_required' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'error'
 class ElectiveReadError extends Error {
   readonly status: ReadStatus
+  readonly detail?: string
 
-  constructor(status: ReadStatus) {
-    super(status)
+  constructor(status: ReadStatus, detail?: string) {
+    super(detail || status)
     this.status = status
+    this.detail = detail
   }
 }
+const PROFILES_CACHE_TTL_MS = 120_000
+const DATA_CACHE_TTL_MS = 45_000
+const CATALOG_CACHE_TTL_MS = 300_000
+
 let session = new AbortController()
 let tail: Promise<unknown> = Promise.resolve()
-let lastRequestAt = 0
+let lastWriteAt = 0
 let submitting = false
+let profilesCache: { result: ElectiveProfilesResult; cachedAt: number } | null = null
+let profilesInflight: Promise<ElectiveProfilesResult> | null = null
+const dataCache = new Map<string, { result: ElectiveDataResult; cachedAt: number }>()
+const dataInflight = new Map<string, Promise<ElectiveDataResult>>()
+const catalogCache = new Map<string, { data: { courses: ElectiveCourse[]; electedIds: string[] }; cachedAt: number }>()
 
 export function resetElectiveMemoryState(): void {
   session.abort()
   session = new AbortController()
   submitting = false
+  profilesCache = null
+  profilesInflight = null
+  dataCache.clear()
+  dataInflight.clear()
+  catalogCache.clear()
   // 保留传输队列与时间戳，旧请求仍在原生层收尾时也不会并发发出第二个请求。
+}
+function awaitWithSession<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException('校园会话已切换', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException('校园会话已切换', 'AbortError'))
+    signal.addEventListener('abort', abort, { once: true })
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 function sessionWait(ms: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted()
@@ -481,12 +768,7 @@ function run<T>(job: (signal: AbortSignal) => Promise<T>): Promise<T> {
   })
   tail = task.catch(() => undefined)
   // 原生 HTTP 不暴露取消钩子。立即终止旧会话对结果的等待，串行队列仍等原请求收尾。
-  if (signal.aborted) return Promise.reject(new DOMException('校园会话已切换', 'AbortError'))
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(new DOMException('校园会话已切换', 'AbortError'))
-    signal.addEventListener('abort', abort, { once: true })
-    void task.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
-  })
+  return awaitWithSession(task, signal)
 }
 function validateSession(transport: ElectiveTransport, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -498,10 +780,12 @@ async function request(
 ): Promise<HttpResponse> {
   const checked = assertElectiveUrl(url)
   validateSession(transport, signal)
-  const gap = 1200 - (Date.now() - lastRequestAt)
-  if (gap > 0) await sessionWait(gap, signal)
-  validateSession(transport, signal)
-  lastRequestAt = Date.now()
+  if (method === 'POST') {
+    const gap = 1200 - (Date.now() - lastWriteAt)
+    if (gap > 0) await sessionWait(gap, signal)
+    validateSession(transport, signal)
+    lastWriteAt = Date.now()
+  }
   const response = fallback && transport.readPortalFallback
     ? await transport.readPortalFallback(checked, signal)
     : await transport.request(checked, method, postBody, opts)
@@ -514,12 +798,14 @@ function responseStatus(response: HttpResponse): ReadStatus | null {
   if (response.status === 401 || response.status === 403 || authPattern.test(response.body)) return 'auth_required'
   if (response.status >= 300 && response.status < 400) {
     const location = Object.entries(response.headers ?? {}).find(([key]) => key.toLowerCase() === 'location')?.[1] ?? ''
-    if (/cas|login|sso/i.test(location)) return 'auth_required'
+    if (/cas|login|sso|authserver|webvpn|vpn_key/i.test(location)) return 'auth_required'
     return 'error'
   }
   if (captchaPattern.test(response.body)) return 'captcha_required'
   if (response.status < 200 || response.status >= 300) return 'error'
-  if (notOpenPattern.test(visibleText(response.body))) return 'not_open'
+  const plain = visibleText(response.body)
+  if (evalRequiredPattern.test(plain)) return 'eval_required'
+  if (notOpenPattern.test(plain)) return 'not_open'
   return null
 }
 async function read(
@@ -531,7 +817,10 @@ async function read(
     response = await request(transport, signal, url, 'GET', undefined, fallback, opts)
   }
   const status = responseStatus(response)
-  if (status) throw new ElectiveReadError(status)
+  if (status) {
+    const detail = status === 'eval_required' ? extractEvalRequiredMessage(response.body) : undefined
+    throw new ElectiveReadError(status, detail)
+  }
   return response.body
 }
 function statusFor(error: unknown): ReadStatus {
@@ -541,17 +830,52 @@ function statusFor(error: unknown): ReadStatus {
 }
 const statusMessage: Record<ReadStatus, string> = {
   not_open: '当前没有开放的选课轮次',
+  eval_required: '请先完成本学期终结性评教后再选课',
   auth_required: '请重新登录教务系统',
   captcha_required: '请在学校选课页面完成验证码',
   rate_limited: '教务系统提示点击过快，请稍后重试',
   error: '无法确认教务结果，请刷新后重试或打开教务选课页面'
 }
+function errorMessageFor(error: unknown, status: ReadStatus): string {
+  return (error instanceof ElectiveReadError && error.detail) || statusMessage[status]
+}
 const fetchedAt = () => new Date().toISOString()
 
-export function fetchElectiveProfiles(transport: ElectiveTransport): Promise<ElectiveProfilesResult> {
-  return run(async (signal) => {
+export function fetchElectiveProfiles(transport: ElectiveTransport, opts?: ElectiveFetchOptions): Promise<ElectiveProfilesResult> {
+  const startedSession = session
+  const signal = startedSession.signal
+  if (!opts?.force) {
+    if (profilesCache && Date.now() - profilesCache.cachedAt < PROFILES_CACHE_TTL_MS) {
+      try {
+        validateSession(transport, signal)
+        return Promise.resolve(profilesCache.result)
+      } catch (error) {
+        const status = statusFor(error)
+        return Promise.resolve({
+          fetchedAt: fetchedAt(),
+          status: status === 'captcha_required' ? 'error' : status,
+          profiles: [],
+          portalUrl: ELECTIVE_PORTAL_URL,
+          message: errorMessageFor(error, status)
+        })
+      }
+    }
+    if (profilesInflight) {
+      return awaitWithSession(profilesInflight, signal).catch((error): ElectiveProfilesResult => {
+        const status = statusFor(error)
+        return {
+          fetchedAt: fetchedAt(),
+          status: status === 'captcha_required' ? 'error' : status,
+          profiles: [],
+          portalUrl: ELECTIVE_PORTAL_URL,
+          message: errorMessageFor(error, status)
+        }
+      })
+    }
+  }
+  const task = run(async (runSignal) => {
     const load = async (fallback = false) => {
-      const html = await read(transport, signal, ELECTIVE_PORTAL_URL, fallback)
+      const html = await read(transport, runSignal, ELECTIVE_PORTAL_URL, fallback)
       const profiles = parseElectiveProfilesHtml(html)
       if (!profiles.length && !/暂无选课|没有选课轮次|无选课任务/.test(visibleText(html))) throw new ElectiveReadError('error')
       const status = profiles.some((profile) => profile.open) ? 'ok' : 'not_open'
@@ -560,10 +884,10 @@ export function fetchElectiveProfiles(transport: ElectiveTransport): Promise<Ele
     try {
       return await load()
     } catch (error) {
-      validateSession(transport, signal)
+      validateSession(transport, runSignal)
       if (statusFor(error) === 'auth_required' && transport.recoverSession) {
         const recovered = await transport.recoverSession()
-        validateSession(transport, signal)
+        validateSession(transport, runSignal)
         if (!recovered) throw error
         try {
           return await load()
@@ -575,49 +899,224 @@ export function fetchElectiveProfiles(transport: ElectiveTransport): Promise<Ele
       if (statusFor(error) === 'error' && transport.readPortalFallback) return load(true)
       throw error
     }
+  }).then((result) => {
+    if (result.status === 'ok' && session === startedSession && !startedSession.signal.aborted) {
+      profilesCache = { result, cachedAt: Date.now() }
+    }
+    return result
   }).catch((error): ElectiveProfilesResult => {
     const status = statusFor(error)
     return { fetchedAt: fetchedAt(), status: status === 'captcha_required' ? 'error' : status,
-      profiles: [], portalUrl: ELECTIVE_PORTAL_URL, message: statusMessage[status] }
+      profiles: [], portalUrl: ELECTIVE_PORTAL_URL, message: errorMessageFor(error, status) }
   })
+  profilesInflight = task
+  void task.finally(() => {
+    if (profilesInflight === task) profilesInflight = null
+  })
+  return task
 }
 
-export function fetchElectiveData(transport: ElectiveTransport, profileId: string): Promise<ElectiveDataResult> {
-  return run(async (signal): Promise<ElectiveDataResult> => {
-    const defaultPageUrl = urlFor('defaultPage', 'electionProfile.id', profileId)
-    const html = await read(transport, signal, defaultPageUrl)
-    const page = parseElectiveDefaultPageHtml(html)
-    if (!page.recognized || (page.profileId && page.profileId !== profileId)) throw new ElectiveReadError('error')
-    const data = parseElectiveDataScript(
-      await read(transport, signal, urlFor('data', 'profileId', profileId), false, { referer: defaultPageUrl, xhr: true })
-    )
-    let counts: Record<string, ElectiveCountEntry> = {}
-    let message: string | undefined
-    try {
-      counts = parseElectiveCountsDetail(
-        await read(transport, signal, urlFor('queryStdCount', 'profileId', profileId), false, { referer: defaultPageUrl, xhr: true })
-      )
-    } catch (error) {
-      validateSession(transport, signal)
-      const status = statusFor(error)
-      if (status === 'auth_required' || status === 'captcha_required' || status === 'not_open') throw error
-      message = '暂未取得最新余量'
+function isFatalReadStatus(status: ReadStatus): boolean {
+  return status === 'auth_required' || status === 'captcha_required' || status === 'not_open' || status === 'eval_required'
+}
+
+export function fetchElectiveData(transport: ElectiveTransport, profileId: string, opts?: ElectiveFetchOptions): Promise<ElectiveDataResult> {
+  const startedSession = session
+  const signal = startedSession.signal
+  if (!validId(profileId)) {
+    return Promise.resolve({
+      fetchedAt: fetchedAt(),
+      profileId,
+      status: 'error',
+      courses: [],
+      electedIds: [],
+      captchaRequired: false,
+      portalUrl: ELECTIVE_PORTAL_URL,
+      message: errorMessageFor(new ElectiveReadError('error'), 'error')
+    })
+  }
+  if (!opts?.force) {
+    const cached = dataCache.get(profileId)
+    if (cached && Date.now() - cached.cachedAt < DATA_CACHE_TTL_MS) {
+      try {
+        validateSession(transport, signal)
+        return Promise.resolve(cached.result)
+      } catch (error) {
+        const status = statusFor(error)
+        return Promise.resolve({
+          fetchedAt: fetchedAt(),
+          profileId,
+          status,
+          courses: [],
+          electedIds: [],
+          captchaRequired: status === 'captcha_required',
+          portalUrl: ELECTIVE_PORTAL_URL,
+          message: errorMessageFor(error, status)
+        })
+      }
     }
-    const electedIds = [...new Set([...page.electedIds, ...data.electedIds])]
-    const elected = new Set(electedIds)
-    return { fetchedAt: fetchedAt(), profileId, profileName: page.profileName, status: 'ok',
-      courses: data.courses.map((course) => ({
+    const inflight = dataInflight.get(profileId)
+    if (inflight) {
+      return awaitWithSession(inflight, signal).catch((error): ElectiveDataResult => {
+        const status = statusFor(error)
+        return {
+          fetchedAt: fetchedAt(),
+          profileId,
+          status,
+          courses: [],
+          electedIds: [],
+          captchaRequired: status === 'captcha_required',
+          portalUrl: ELECTIVE_PORTAL_URL,
+          message: errorMessageFor(error, status)
+        }
+      })
+    }
+  }
+  const task = run(async (runSignal): Promise<ElectiveDataResult> => {
+    const load = async (): Promise<ElectiveDataResult> => {
+      const defaultPageUrl = urlFor('defaultPage', 'electionProfile.id', profileId)
+      const html = await read(transport, runSignal, defaultPageUrl)
+      const page = parseElectiveDefaultPageHtml(html)
+      if (!page.recognized || (page.profileId && page.profileId !== profileId)) throw new ElectiveReadError('error')
+
+      let inlineHtmlCounts: Record<string, ElectiveCountEntry> = {}
+      try {
+        const inline = parseElectiveCountsDetail(html)
+        if (Object.keys(inline).length > 0) inlineHtmlCounts = inline
+      } catch {
+        // Inline counts are optional; fall back to queryStdCount below.
+      }
+
+      const cachedCatalog = opts?.reuseCatalog ? catalogCache.get(profileId) : undefined
+      const canReuseCatalog = Boolean(cachedCatalog && Date.now() - cachedCatalog.cachedAt < CATALOG_CACHE_TTL_MS)
+
+      let dataSource = ''
+      const dataTask: Promise<{ courses: ElectiveCourse[]; electedIds: string[] }> = canReuseCatalog
+        ? Promise.resolve(cachedCatalog!.data)
+        : read(transport, runSignal, urlFor('data', 'profileId', profileId), false, { referer: defaultPageUrl, xhr: true }).then((source) => {
+            dataSource = source
+            const parsed = parseElectiveDataScript(source)
+            if (session === startedSession && !startedSession.signal.aborted) {
+              catalogCache.set(profileId, { data: parsed, cachedAt: Date.now() })
+            }
+            return parsed
+          })
+
+      const countsTask: Promise<Record<string, ElectiveCountEntry>> = Object.keys(inlineHtmlCounts).length > 0
+        ? Promise.resolve(inlineHtmlCounts)
+        : (async () => {
+            const countUrls = [...new Set([
+              ...(page.queryStdCountUrl ? [page.queryStdCountUrl] : []),
+              ...(page.projectId && page.semesterId
+                ? [`${base}stdElectCourse!queryStdCount.action?profileId=${encodeURIComponent(profileId)}&projectId=${encodeURIComponent(page.projectId)}&semesterId=${encodeURIComponent(page.semesterId)}`]
+                : []),
+              ...(page.projectId
+                ? [`${base}stdElectCourse!queryStdCount.action?projectId=${encodeURIComponent(page.projectId)}`]
+                : []),
+              urlFor('queryStdCount', 'profileId', profileId)
+            ])].slice(0, 2)
+            for (const countUrl of countUrls) {
+              try {
+                const parsed = parseElectiveCountsDetail(
+                  await read(transport, runSignal, countUrl, false, { referer: defaultPageUrl, xhr: true })
+                )
+                if (Object.keys(parsed).length > 0) return parsed
+              } catch (error) {
+                validateSession(transport, runSignal)
+                const status = statusFor(error)
+                if (isFatalReadStatus(status)) throw error
+              }
+            }
+            return {}
+          })()
+
+      const [dataSettled, countsSettled] = await Promise.allSettled([dataTask, countsTask])
+      if (dataSettled.status === 'rejected') {
+        if (countsSettled.status === 'rejected' && isFatalReadStatus(statusFor(countsSettled.reason)) && !isFatalReadStatus(statusFor(dataSettled.reason))) {
+          throw countsSettled.reason
+        }
+        throw dataSettled.reason
+      }
+      if (countsSettled.status === 'rejected') {
+        throw countsSettled.reason
+      }
+
+      const data = dataSettled.value
+      let counts: Record<string, ElectiveCountEntry> = countsSettled.value
+      if (Object.keys(counts).length === 0 && dataSource) {
+        try {
+          const inline = parseElectiveCountsDetail(dataSource)
+          if (Object.keys(inline).length > 0) counts = inline
+        } catch {
+          // Inline counts are optional.
+        }
+      }
+
+      const preElectedIds = page.preElectedIds ?? []
+      const preElectedSet = new Set(preElectedIds)
+      const electedIds = [...new Set([...page.electedIds, ...data.electedIds, ...preElectedIds])]
+      const elected = new Set(electedIds)
+      const baseCoursesMap = new Map<string, ElectiveCourse>()
+      for (const c of data.courses) baseCoursesMap.set(c.lessonId, c)
+      for (const c of page.takedCourses ?? []) {
+        if (!baseCoursesMap.has(c.lessonId)) baseCoursesMap.set(c.lessonId, c)
+      }
+      const mergedCourses = [...baseCoursesMap.values()].map((course) => ({
         ...course,
         stdCount: counts[course.lessonId]?.stdCount ?? course.stdCount,
         limitCount: counts[course.lessonId]?.limitCount ?? course.limitCount,
-        elected: elected.has(course.lessonId)
-      })),
-      electedIds, captchaRequired: false, portalUrl: ELECTIVE_PORTAL_URL, message }
+        elected: elected.has(course.lessonId),
+        ...(preElectedSet.has(course.lessonId) ? { preElected: true } : {})
+      }))
+      const otherElectedCourses = (page.otherElectedCourses ?? [])
+        .filter((c) => !baseCoursesMap.has(c.lessonId))
+        .map((c) => ({
+          ...c,
+          elected: true,
+          fromOtherRound: true,
+          stdCount: counts[c.lessonId]?.stdCount ?? c.stdCount,
+          limitCount: counts[c.lessonId]?.limitCount ?? c.limitCount,
+          ...(preElectedSet.has(c.lessonId) ? { preElected: true } : {})
+        }))
+      const message = mergedCourses.length > 0 && mergedCourses.every((c) => c.limitCount === null || c.stdCount === null)
+        ? '教务暂未返回实时余量，可打开官方原页核对'
+        : undefined
+      return { fetchedAt: fetchedAt(), profileId, profileName: page.profileName, status: 'ok',
+        courses: mergedCourses,
+        electedIds,
+        preElectedIds,
+        otherElectedCourses,
+        termCreditLimit: page.termCreditLimit ?? null,
+        termCreditsElected: page.termCreditsElected ?? null,
+        captchaRequired: false, portalUrl: ELECTIVE_PORTAL_URL, message }
+    }
+    try {
+      return await load()
+    } catch (error) {
+      validateSession(transport, runSignal)
+      if (statusFor(error) === 'auth_required' && transport.recoverSession) {
+        const recovered = await transport.recoverSession()
+        validateSession(transport, runSignal)
+        if (!recovered) throw error
+        return await load()
+      }
+      throw error
+    }
+  }).then((result) => {
+    if (result.status === 'ok' && session === startedSession && !startedSession.signal.aborted) {
+      dataCache.set(profileId, { result, cachedAt: Date.now() })
+    }
+    return result
   }).catch((error): ElectiveDataResult => {
     const status = statusFor(error)
     return { fetchedAt: fetchedAt(), profileId, status, courses: [], electedIds: [],
-      captchaRequired: status === 'captcha_required', portalUrl: ELECTIVE_PORTAL_URL, message: statusMessage[status] }
+      captchaRequired: status === 'captcha_required', portalUrl: ELECTIVE_PORTAL_URL, message: errorMessageFor(error, status) }
   })
+  dataInflight.set(profileId, task)
+  void task.finally(() => {
+    if (dataInflight.get(profileId) === task) dataInflight.delete(profileId)
+  })
+  return task
 }
 
 export function operateElective(transport: ElectiveTransport, profileId: string, lessonId: string, action: ElectiveOperateAction): Promise<ElectiveOperateResult> {
@@ -628,22 +1127,56 @@ export function operateElective(transport: ElectiveTransport, profileId: string,
   }
   if (submitting) return Promise.resolve(fail('rate_limited', '已有选退课请求正在处理'))
   submitting = true
+  dataCache.delete(profileId)
   const started = session
   const elect = action === 'elect'
   const defaultPageUrl = urlFor('defaultPage', 'electionProfile.id', profileId)
-  const form = new URLSearchParams({ optype: String(elect), operator0: lessonId + (elect ? ':true:0' : ':false') })
+  const form = new URLSearchParams({
+    optype: String(elect),
+    operator0: lessonId + (elect ? ':true:0' : ':false'),
+    lesson0: lessonId
+  })
+  if (elect) form.set(`schLessonGroup_${lessonId}`, 'undefined')
   return run(async (signal) => {
-    const response = await request(
+    const submitOnce = () => request(
       transport, signal, urlFor('batchOperator', 'profileId', profileId), 'POST', form.toString(), false,
       { referer: defaultPageUrl, xhr: true }
     )
-    const status = responseStatus(response)
-    if (status) return fail(status === 'not_open' ? 'rejected' : status, statusMessage[status])
+    let response = await submitOnce()
+    let status = responseStatus(response)
+    if (status === 'auth_required' && transport.recoverSession) {
+      const recovered = await transport.recoverSession()
+      validateSession(transport, signal)
+      if (recovered) {
+        await read(transport, signal, defaultPageUrl)
+        response = await submitOnce()
+        status = responseStatus(response)
+      }
+    }
+    if (status) {
+      const detail = status === 'eval_required' ? extractEvalRequiredMessage(response.body) : undefined
+      return fail(status === 'not_open' ? 'rejected' : status, detail || statusMessage[status])
+    }
     return parseElectiveOperateHtml(response.body, action, lessonId)
   }).catch((error) => {
     const status = statusFor(error)
-    return fail(status === 'not_open' ? 'rejected' : status, statusMessage[status])
+    return fail(status === 'not_open' ? 'rejected' : status, errorMessageFor(error, status))
   }).finally(() => {
-    if (session === started) submitting = false
+    if (session === started) {
+      dataCache.delete(profileId)
+      if (action === 'drop') {
+        const cached = catalogCache.get(profileId)
+        if (cached && cached.data.electedIds.includes(lessonId)) {
+          catalogCache.set(profileId, {
+            data: {
+              courses: cached.data.courses,
+              electedIds: cached.data.electedIds.filter((id) => id !== lessonId)
+            },
+            cachedAt: cached.cachedAt
+          })
+        }
+      }
+      submitting = false
+    }
   })
 }

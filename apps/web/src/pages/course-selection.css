@@ -87,18 +87,19 @@
   border-radius: 999px;
   padding: 3px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
 }
 
 .cs-tabs button {
   height: 32px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 650;
   color: var(--ik-slate);
   white-space: nowrap;
   text-align: center;
+  padding: 0 2px;
   transition: all 0.16s var(--ik-spring);
 }
 
@@ -464,6 +465,288 @@
   margin-top: 4px;
 }
 
+.cs-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cs-group-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--ik-card);
+  border: 1px solid var(--ik-hairline);
+  box-shadow: var(--ik-shadow-control);
+  text-align: left;
+}
+
+.cs-group-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cs-group-title {
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--ik-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-group-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cs-group-meta {
+  font-size: 11.5px;
+  color: var(--ik-slate);
+  white-space: nowrap;
+}
+
+.cs-group-toggle {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ik-iris);
+  white-space: nowrap;
+}
+
+.cs-more-btn {
+  width: 100%;
+  height: 38px;
+  border-radius: 14px;
+  background: var(--ik-card);
+  border: 1px solid var(--ik-hairline);
+  color: var(--ik-iris);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* ── 选课课表 ────────────────────────────────────────────────────────── */
+.cs-tt-summary {
+  background: var(--ik-card);
+  border: 1px solid var(--ik-hairline);
+  border-radius: 16px;
+  padding: 10px 12px;
+  box-shadow: var(--ik-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cs-tt-credits {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--ik-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-tt-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--ik-slate);
+}
+
+.cs-tt-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cs-tt-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.cs-tt-swatch.is-elected {
+  background: #dbeeff;
+  border: 1px solid #4c9be8;
+}
+
+.cs-tt-swatch.is-pre {
+  background: #fff3b0;
+  border: 1px solid #e0b200;
+}
+
+.cs-tt-swatch.is-cand {
+  background: var(--ik-iris-tint);
+  border: 1px solid color-mix(in srgb, var(--ik-iris) 45%, transparent);
+}
+
+.cs-tt-card {
+  background: var(--ik-card);
+  border: 1px solid var(--ik-hairline);
+  border-radius: 18px;
+  padding: 6px 4px;
+  box-shadow: var(--ik-shadow-card);
+  overflow-x: auto;
+}
+
+.cs-tt-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  min-width: 320px;
+}
+
+.cs-tt-table th {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ik-slate);
+  padding: 4px 1px;
+  border-bottom: 1px solid var(--ik-hairline);
+  text-align: center;
+}
+
+.cs-tt-unit-col {
+  width: 28px;
+}
+
+.cs-tt-unit {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ik-grey);
+  text-align: center;
+  border-right: 1px solid var(--ik-hairline);
+  border-bottom: 1px solid var(--ik-hairline);
+  padding: 2px 1px;
+  height: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-tt-cell {
+  border-right: 1px solid color-mix(in srgb, var(--ik-hairline) 75%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ik-hairline) 75%, transparent);
+  padding: 2px;
+  vertical-align: middle;
+  height: 36px;
+}
+
+.cs-tt-cell:last-child {
+  border-right: none;
+}
+
+.cs-tt-block {
+  width: 100%;
+  height: 100%;
+  min-height: 31px;
+  border-radius: 7px;
+  padding: 3px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  line-height: 1.18;
+  font-size: 9.5px;
+  font-weight: 700;
+  word-break: break-all;
+  overflow: hidden;
+}
+
+.cs-tt-block.is-elected {
+  background: #e3f2ff;
+  color: #0b5aa8;
+  border: 1px solid rgba(25, 118, 210, 0.28);
+}
+
+.cs-tt-block.is-pre {
+  background: #fff5b8;
+  color: #7c5600;
+  border: 1px solid rgba(217, 155, 0, 0.35);
+}
+
+.cs-tt-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cs-tt-cand {
+  width: 100%;
+  height: 100%;
+  min-height: 30px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ik-iris-tint) 65%, transparent);
+  color: var(--ik-iris);
+  font-size: 11px;
+  font-weight: 750;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-tt-unsched {
+  background: var(--ik-card);
+  border: 1px solid var(--ik-hairline);
+  border-radius: 16px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ik-slate);
+}
+
+.cs-tt-unsched-title {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--ik-ink);
+}
+
+.cs-tt-unsched-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cs-tt-other-head {
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--ik-slate);
+  padding: 6px 2px 2px;
+}
+
+.cs-slot-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
+.cs-slot-sec-title {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--ik-slate);
+}
+
 /* ── 深色模式 ────────────────────────────────────────────────────────── */
 [data-theme='dark'] .cs-tag.is-online {
   background: rgba(92, 165, 255, 0.18);
@@ -493,4 +776,23 @@
 [data-theme='dark'] .cs-act.is-warn {
   background: rgba(245, 146, 86, 0.16);
   color: #ffb07d;
+}
+
+[data-theme='dark'] .cs-tt-swatch.is-elected,
+[data-theme='dark'] .cs-tt-block.is-elected {
+  background: rgba(56, 152, 255, 0.2);
+  color: #8cc6ff;
+  border-color: rgba(92, 165, 255, 0.38);
+}
+
+[data-theme='dark'] .cs-tt-swatch.is-pre,
+[data-theme='dark'] .cs-tt-block.is-pre {
+  background: rgba(242, 196, 60, 0.22);
+  color: #ffe07d;
+  border-color: rgba(242, 196, 60, 0.42);
+}
+
+[data-theme='dark'] .cs-tt-cand {
+  background: rgba(139, 124, 246, 0.18);
+  color: #c5bcff;
 }

@@ -460,3 +460,4 @@ export type FitnessResult = {
 }
 
 export * from './types/electives'
+export * from './types/evaluation'

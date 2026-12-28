@@ -8,7 +8,15 @@ export type PublicElectiveCourseRef = {
   category: string
   credits: number
   term?: string
-  source: 'passed' | 'enrolled'
+  source: 'passed' | 'enrolled' | 'elected'
+}
+export type RoundElectedCourseRef = {
+  code?: string
+  name: string
+  category?: string
+  credits: number
+  term?: string
+  preElected?: boolean
 }
 export type PublicElectiveBucketProgress = {
   id: PublicElectiveBucketId
@@ -38,9 +46,10 @@ export type PublicElectiveAudit = {
   hasGradeHistory: boolean
 }
 export type ElectiveProfile = { id: string; name: string; term: string; timeRange: string; notice: string; open: boolean; enterUrl: string }
+export type ElectiveFetchOptions = { force?: boolean; reuseCatalog?: boolean }
 export type ElectiveProfilesResult = {
   fetchedAt: string
-  status: 'ok' | 'not_open' | 'auth_required' | 'rate_limited' | 'unsupported' | 'error'
+  status: 'ok' | 'not_open' | 'eval_required' | 'auth_required' | 'rate_limited' | 'unsupported' | 'error'
   profiles: ElectiveProfile[]
   portalUrl: string
   message?: string
@@ -66,14 +75,20 @@ export type ElectiveCourse = {
   limitCount: number | null
   stdCount: number | null
   elected: boolean
+  preElected?: boolean
+  fromOtherRound?: boolean
 }
 export type ElectiveDataResult = {
   fetchedAt: string
   profileId: string
   profileName?: string
-  status: 'ok' | 'not_open' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'unsupported' | 'error'
+  status: 'ok' | 'not_open' | 'eval_required' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'unsupported' | 'error'
   courses: ElectiveCourse[]
   electedIds: string[]
+  preElectedIds?: string[]
+  otherElectedCourses?: ElectiveCourse[]
+  termCreditLimit?: number | null
+  termCreditsElected?: number | null
   captchaRequired: boolean
   portalUrl: string
   message?: string
@@ -83,7 +98,7 @@ export type ElectiveOperateResult = {
   ok: boolean
   action: ElectiveOperateAction
   lessonId: string
-  status: 'ok' | 'rejected' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'unsupported' | 'error'
+  status: 'ok' | 'rejected' | 'eval_required' | 'auth_required' | 'captcha_required' | 'rate_limited' | 'unsupported' | 'error'
   message: string
   portalUrl?: string
 }
@@ -108,8 +123,23 @@ export type AnnotatedElectiveCourse = ElectiveCourse & {
   isFull: boolean
   isSelected: boolean
 }
-export type ElectiveTab = 'public' | 'major' | 'enrolled'
-export type ElectiveSortMode = 'online_first' | 'need_first' | 'remain_desc' | 'no_conflict'
+export type ElectiveTab = 'public' | 'major' | 'timetable' | 'enrolled'
+export type ElectiveTimetableBlock = {
+  weekday: number
+  startUnit: number
+  endUnit: number
+  rowSpan: number
+  kind: 'empty' | 'candidates' | 'elected' | 'pre_elected'
+  scheduled: ElectiveCourse[]
+  candidates: AnnotatedElectiveCourse[]
+}
+export type ElectiveTimetableGrid = {
+  units: Array<{ unit: number; label: string }>
+  cells: Record<string, ElectiveTimetableBlock | 'spanned'>
+  unscheduledScheduled: ElectiveCourse[]
+  unscheduledCandidateCount: number
+}
+export type ElectiveSortMode = 'online_first' | 'credit_desc' | 'need_first' | 'remain_desc' | 'no_conflict'
 export type ElectiveFilterState = {
   tab: ElectiveTab
   bucket: PublicElectiveBucketId | 'all'
@@ -143,5 +173,7 @@ export type CourseSelectionPageProps = {
   onLogin: () => void
   onRefreshGrades: () => void
   onRefreshCourses?: () => void
+  onSyncRoundElected?: (courses: RoundElectedCourseRef[]) => void
+  onOpenEvaluation?: () => void
   onToast?: (msg: string) => void
 }

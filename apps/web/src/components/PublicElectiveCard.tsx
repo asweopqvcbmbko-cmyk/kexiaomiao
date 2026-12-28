@@ -16,12 +16,19 @@ function bucketTone(b: PublicElectiveBucketProgress): 'done' | 'inprog' | 'parti
   return 'missing'
 }
 
+function inProgressWord(courses: readonly { source: 'passed' | 'enrolled' | 'elected' }[]): string {
+  const hasEnrolled = courses.some((c) => c.source === 'enrolled')
+  const hasElected = courses.some((c) => c.source === 'elected')
+  if (hasElected && hasEnrolled) return '在修/已选'
+  return hasElected ? '已选' : '在修'
+}
+
 function bucketCompactValue(b: PublicElectiveBucketProgress): string {
   const earned = fmtCredit(b.earnedCredits)
   const inProg = fmtCredit(b.inProgressCredits)
   const req = fmtCredit(b.requiredCredits)
   if (b.status === 'done') return `${earned}/${req} ✓`
-  if (b.status === 'in_progress') return `${earned}+${inProg}/${req} 在修`
+  if (b.status === 'in_progress') return `${earned}+${inProg}/${req} ${inProgressWord(b.enrolledCourses)}`
   if (b.earnedCredits > 0 || b.inProgressCredits > 0) {
     return b.inProgressCredits > 0
       ? `${earned}+${inProg}/${req} 差${fmtCredit(b.remainingCredits)}`
@@ -52,6 +59,7 @@ export function PublicElectiveCard(props: PublicElectiveCardProps) {
   const inProgPct = Math.min(Math.max(0, 100 - earnedPct), (inProgCapped / requiredTotal) * 100)
 
   const missingCount = audit.missingBuckets.length
+  const globalInProgWord = inProgressWord(audit.buckets.flatMap((b) => b.enrolledCourses))
   const totalStatusClass =
     missingCount === 0
       ? audit.inProgressBuckets.length > 0
@@ -61,7 +69,7 @@ export function PublicElectiveCard(props: PublicElectiveCardProps) {
   const totalStatusText =
     missingCount === 0
       ? audit.inProgressBuckets.length > 0
-        ? '在修可齐'
+        ? `${globalInProgWord}可齐`
         : '已全部达标'
       : `缺 ${missingCount} 类`
 
@@ -75,7 +83,7 @@ export function PublicElectiveCard(props: PublicElectiveCardProps) {
           </b>
           <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ik-iris)', fontVariantNumeric: 'tabular-nums' }}>
             已修{fmtCredit(audit.earnedRawTotal)}
-            {audit.inProgressRawTotal > 0 ? `+在修${fmtCredit(audit.inProgressRawTotal)}` : ''}
+            {audit.inProgressRawTotal > 0 ? `+${globalInProgWord}${fmtCredit(audit.inProgressRawTotal)}` : ''}
             {' / '}
             {fmtCredit(requiredTotal)}分
           </span>
@@ -145,7 +153,7 @@ export function PublicElectiveCard(props: PublicElectiveCardProps) {
             已修 <strong className="is-done">{fmtCredit(audit.earnedRawTotal)}</strong>
             {audit.inProgressRawTotal > 0 ? (
               <>
-                {' + 在修 '}
+                {` + ${globalInProgWord} `}
                 <strong className="is-iris">{fmtCredit(audit.inProgressRawTotal)}</strong>
               </>
             ) : null}
@@ -164,7 +172,7 @@ export function PublicElectiveCard(props: PublicElectiveCardProps) {
 
         <div className="pec-group">
           <div className="pec-group-head">
-            <span>已达标 / 本学期在修补齐</span>
+            <span>已达标 / 本学期在修或已选补齐</span>
             <small className="muted">{coveredBuckets.length} / {audit.buckets.length} 类</small>
           </div>
           {coveredBuckets.length > 0 ? (
@@ -186,7 +194,7 @@ export function PublicElectiveCard(props: PublicElectiveCardProps) {
                         ))}
                         {b.enrolledCourses.map((c, idx) => (
                           <span className="pec-course-chip is-enrolled" key={`e-${c.code || c.name}-${idx}`}>
-                            在修 · {c.name} ({fmtCredit(c.credits)}分)
+                            {c.source === 'elected' ? '已选' : '在修'} · {c.name} ({fmtCredit(c.credits)}分)
                           </span>
                         ))}
                       </div>

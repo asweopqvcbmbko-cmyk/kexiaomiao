@@ -8,7 +8,7 @@
  *   store   → localStorage（业务缓存），Android Keystore（教务凭据）
  *   eams / notices / card → 从桌面端逐行移植的解析模块
  */
-import { chaoxing, eams, eamsElectives, notices, card, chargers } from './lib/exports'
+import { chaoxing, eams, eamsElectives, eamsEvaluation, notices, card, chargers } from './lib/exports'
 import { clearCachedFitness, parseFitnessHtml, readCachedFitness, writeCachedFitness } from '../lib/grades'
 import { createCapacitorChargeHttp, createChargeBackend, createDeviceStore } from './lib/charge-backend'
 import { getOrCreateVisitorId, type ChargeTrackBatchPayload } from './lib/charge-track'
@@ -55,7 +55,7 @@ import {
   saveNoticeBody,
   upsertNotices
 } from '../notice-db'
-import type { AuthOptions, AuthRequest, AuthResult, CaptchaAnswer, ChaoxingActivitiesResult, ChaoxingCourse, ChaoxingCourseMaterialItem, ChaoxingCourseMaterialsResult, ChaoxingDashboard, ChaoxingProgressResult, ChaoxingRecoveryInfo, CourseFileDownloadResult, CourseTable, ElectiveOperateAction, NoticeBody, NoticeItem, SchoolLogin, SessionStatus } from '../types'
+import type { AuthOptions, AuthRequest, AuthResult, CaptchaAnswer, ChaoxingActivitiesResult, ChaoxingCourse, ChaoxingCourseMaterialItem, ChaoxingCourseMaterialsResult, ChaoxingDashboard, ChaoxingProgressResult, ChaoxingRecoveryInfo, CourseFileDownloadResult, CourseTable, ElectiveFetchOptions, ElectiveOperateAction, EvaluationSubmitPayload, NoticeBody, NoticeItem, SchoolLogin, SessionStatus } from '../types'
 
 // Keep this UA aligned with SchoolBrowserPlugin.UA.
 const NOTICE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36'
@@ -238,7 +238,7 @@ const LOGGED_IN_JS = `(() => {
     Boolean(document.querySelector('a[href*="stdDetail"],a[href*="courseTable"],a[href*="logout"],a[href*="homeExt"],#menu,.nav_bar,.menu_list'));
   const hasPwd = visiblePwd(document);
   const isHomePath = /\\/eams\\/(?:home|homeExt)\\.action/i.test(location.pathname || '');
-  const isLoginOnly = hasPwd || (!hasNav && /统一身份认证|用户登录|用户名|忘记密码/.test(t));
+  const isLoginOnly = hasPwd || (!hasNav && /统一身份认证|用户登录|用户名|忘记密码|已在其他(?:地方|设备|处)登录|异地登录|被迫下线|强制下线|会话已(?:过期|失效)/.test(t));
   const ok = !isLoginOnly && (hasNav || (isHomePath && innerLen >= 60));
   return JSON.stringify({
     ok,
@@ -326,6 +326,7 @@ function keys(): string[] {
 function clearAccountCache() {
   noticeSessionVersion += 1
   eamsElectives.resetElectiveMemoryState()
+  eamsEvaluation.resetEvaluationMemoryState()
   clearDismissedExams()
   // 原生登录可能在 React 尚未订阅或正在切换演示模式时完成。
   clearHomeSnapshot()
@@ -356,6 +357,7 @@ async function changeSchoolSession<T>(change: () => Promise<T>): Promise<T> {
   schoolSessionChanging = true
   noticeSessionVersion += 1
   eamsElectives.resetElectiveMemoryState()
+  eamsEvaluation.resetEvaluationMemoryState()
   try {
     return await change()
   } finally {
@@ -505,13 +507,13 @@ async function readInfo(): Promise<{ name: string; week: number | null }> {
 }
 
 /** 读一次页面正文判定，返回 ok / 当前地址 / 调试信息 */
-async function probe(): Promise<{ ok: boolean; url: string; len: number }> {
+async function probe(): Promise<{ ok: boolean; url: string; len: number; hasPwd: boolean }> {
   try {
     const raw = await engine.run(LOGGED_IN_JS)
     const p = typeof raw === 'string' ? JSON.parse(raw) : raw || {}
-    return { ok: !!p.ok, url: p.url || '', len: p.len || 0 }
+    return { ok: !!p.ok, url: p.url || '', len: p.len || 0, hasPwd: !!p.hasPwd }
   } catch (_) {
-    return { ok: false, url: '', len: 0 }
+    return { ok: false, url: '', len: 0, hasPwd: false }
   }
 }
 
@@ -534,7 +536,12 @@ async function verifyOnce(reuseHome = false): Promise<{ ok: boolean; url: string
       log('landing click', await engine.run(LANDING_CLICK_JS))
     } catch (_) {}
     await sleep(1500)
-    await engine.load(HOME)
+    const landed2 = await engine.load(HOME)
+    const pageKind2 = eams.classifySchoolPage(landed2)
+    if (pageKind2 === 'expired' || pageKind2 === 'network' || pageKind2 === 'timeout' || pageKind2 === 'cancelled') {
+      log('verify short-circuit after landing', pageKind2)
+      return { ok: false, url: landed2, last: `kind=${pageKind2}` }
+    }
   } else {
     const pageKind = eams.classifySchoolPage(landed)
     if (pageKind === 'expired' || pageKind === 'network' || pageKind === 'timeout' || pageKind === 'cancelled') {
@@ -549,6 +556,9 @@ async function verifyOnce(reuseHome = false): Promise<{ ok: boolean; url: string
       return { ok: true, url: p.url || landed, last }
     }
     last = `len=${p.len} url=${casPageKey(p.url || landed)}`
+    if (!reuseHome && (p.hasPwd || isCasPage(p.url))) {
+      break
+    }
     await sleep(600)
   }
   log('verify fail', 'verification')
@@ -669,7 +679,8 @@ async function statusNow(
   waitMs = 10 * 60 * 1000,
   credential: Credential | null = null,
   remember?: boolean,
-  deferFailureBroadcast = false
+  deferFailureBroadcast = false,
+  reuseHome = !interactive
 ): Promise<SessionStatus> {
   let credentialUsed = false
   if (interactive) {
@@ -734,7 +745,7 @@ async function statusNow(
   let url = ''
   let last = ''
   for (let i = 0; i < tries; i++) {
-    const r = await verifyOnce(!interactive)
+    const r = await verifyOnce(reuseHome)
     url = r.url
     last = r.last
     if (r.ok) {
@@ -995,15 +1006,35 @@ async function silentReloginSchool(credential: Credential, verifyPortal: boolean
 
 /** 调用方已持有 withEngine 锁，续登与验活在同一队列操作内完成。 */
 async function ensureSession(
-  { forceRelogin = false, verifyPortal = false }: { forceRelogin?: boolean; verifyPortal?: boolean } = {}
-): Promise<SessionStatus & { portalReady?: boolean }> {
+  { forceRelogin = false, verifyPortal = false, reuseHome = true, preferDirectRelogin = false }: {
+    forceRelogin?: boolean
+    verifyPortal?: boolean
+    reuseHome?: boolean
+    preferDirectRelogin?: boolean
+  } = {}
+): Promise<SessionStatus & { portalReady?: boolean; recovered?: boolean }> {
   await checkRuntimeVersion()
   const previousSession = read<SessionStatus>('session')
   const previousName = previousSession?.studentName
   const portalReady = verifyPortal && !forceRelogin && await hasNoticePortalCookie().catch(() => false)
-  const probedDirect = !(forceRelogin || (verifyPortal && !portalReady))
+  const cooldownKey = verifyPortal && !portalReady ? PORTAL_AUTO_LOGIN_TS_KEY : AUTO_LOGIN_TS_KEY
+  let preloadedCredential: Credential | null | undefined
+  let skipProbe = false
+  if (preferDirectRelogin && !forceRelogin && !autoLoginTripped && !isCasLockActive()) {
+    if (Date.now() - readLastAutoLoginAt(cooldownKey) >= AUTO_LOGIN_COOLDOWN_MS) {
+      preloadedCredential = await readCred().catch((error: unknown) => {
+        log('silentReloginSchool fail', authFailureReason(error))
+        return null
+      })
+      const savedAccount = localStorage.getItem(SCHOOL_IDENTITY_KEY)
+      if (preloadedCredential && (savedAccount === null || savedAccount === preloadedCredential.username)) {
+        skipProbe = true
+      }
+    }
+  }
+  const probedDirect = !skipProbe && !(forceRelogin || (verifyPortal && !portalReady))
   const st = probedDirect
-    ? await statusNow(false, 10 * 60 * 1000, null, undefined, true)
+    ? await statusNow(false, 10 * 60 * 1000, null, undefined, true, reuseHome)
     : { loggedIn: false, checkedAt: new Date().toISOString() }
   /**
    * 仅当确认服务端认证失效（verified=true 或明确凭据/锁号错误）时才广播未登录；
@@ -1011,32 +1042,33 @@ async function ensureSession(
    */
   const finalizeLoggedOut = (confirmedAuthExpired = false) => {
     if (!confirmedAuthExpired && previousSession?.loggedIn) {
-      return previousSession
+      return { ...previousSession, recovered: false }
     }
     if (probedDirect || confirmedAuthExpired) {
       write('session', st)
       emitSession(st)
     }
-    return st
+    return { ...st, recovered: false }
   }
   if (st.loggedIn) {
     clearCasLockFuse()
-    return verifyPortal ? { ...st, portalReady } : st
+    return verifyPortal ? { ...st, portalReady, recovered: true } : { ...st, recovered: true }
   }
   if (autoLoginTripped || isCasLockActive()) {
     log('auto login skipped: fuse tripped')
     return finalizeLoggedOut(false)
   }
   const now = Date.now()
-  const cooldownKey = verifyPortal && !portalReady ? PORTAL_AUTO_LOGIN_TS_KEY : AUTO_LOGIN_TS_KEY
   if (now - readLastAutoLoginAt(cooldownKey) < AUTO_LOGIN_COOLDOWN_MS) {
     log('auto login skipped: cooldown active')
     return finalizeLoggedOut(false)
   }
-  const credential = await readCred().catch((error: unknown) => {
-    log('silentReloginSchool fail', authFailureReason(error))
-    return null
-  })
+  const credential = preloadedCredential !== undefined
+    ? preloadedCredential
+    : await readCred().catch((error: unknown) => {
+        log('silentReloginSchool fail', authFailureReason(error))
+        return null
+      })
   const account = localStorage.getItem(SCHOOL_IDENTITY_KEY)
   if (!credential || (account !== null && account !== credential.username)) {
     return finalizeLoggedOut(Boolean(st.verified))
@@ -1048,9 +1080,11 @@ async function ensureSession(
     localStorage.setItem(SCHOOL_IDENTITY_KEY, credential.username)
     write('session', session)
     clearCasLockFuse()
+    // 成功后保留 15s 防乒乓冷却，失败仍维持完整 60s 冷却与 5 分钟风控熔断
+    writeLastAutoLoginAt(Date.now() - (AUTO_LOGIN_COOLDOWN_MS - 15_000), cooldownKey)
     if (portalReady) writeLastAutoLoginAt(0, PORTAL_AUTO_LOGIN_TS_KEY)
     emitSession(session)
-    return verifyPortal ? { ...session, portalReady } : session
+    return verifyPortal ? { ...session, portalReady, recovered: true } : { ...session, recovered: true }
   } catch (error) {
     const reason = authFailureReason(error)
     if (eams.blocksSchoolAutoLogin(reason)) {
@@ -1063,11 +1097,12 @@ async function ensureSession(
   }
 }
 
-/** 会话被学校判失效时，重新验活并按需续登。 */
+/** 会话被学校判失效时，强制联网重验并按需静默续登（不复用旧首页 DOM，也不把旧缓存当成续登成功）。 */
 async function recoverSession(): Promise<boolean> {
-  const st = await ensureSession()
-  log('recoverSession', !!st.loggedIn)
-  return !!st.loggedIn
+  const st = await ensureSession({ reuseHome: false, preferDirectRelogin: true })
+  const ok = Boolean(st.recovered)
+  log('recoverSession', ok)
+  return ok
 }
 
 function recoverNoticeSession(version: number, priority: EnginePriority = 'low'): Promise<boolean> {
@@ -1145,6 +1180,94 @@ function electiveTransport(version: number): eamsElectives.ElectiveTransport {
       try {
         if (start !== true && start !== 'true') return { status: 401, body: '' }
         const deadline = Date.now() + 9000
+        while (Date.now() < deadline) {
+          signal.throwIfAborted()
+          checkSession()
+          const result = await engine.run(`(${pageGuard}) ? window[${key}]?.response || '' : ''`)
+          checkSession()
+          if (typeof result === 'string' && result) return JSON.parse(result)
+          await sleep(250)
+        }
+        return { status: 502, body: '' }
+      } finally {
+        await engine.run(`(() => {
+          if (!(${pageGuard})) return;
+          window[${key}]?.controller.abort();
+          delete window[${key}];
+        })()`).catch(() => undefined)
+      }
+    }, 'normal')
+  }
+}
+
+function evaluationTransport(version: number): eamsEvaluation.EvaluationTransport {
+  const checkSession = () => checkSchoolSession(version)
+  return {
+    checkSession,
+    async request(url, method, body, opts) {
+      const target = eamsEvaluation.assertEvaluationUrl(url)
+      checkSession()
+      const { cookies } = await browser.cookies({ url: target })
+      checkSession()
+      if (!cookies) return { status: 401, body: '' }
+      const referer = opts?.referer ? eamsEvaluation.assertEvaluationUrl(opts.referer) : eamsEvaluation.EVALUATION_LIST_URL
+      const headers: Record<string, string> = {
+        Cookie: cookies,
+        'User-Agent': NOTICE_UA,
+        Referer: referer,
+        'Cache-Control': 'no-cache, no-store'
+      }
+      if (opts?.xhr) headers['X-Requested-With'] = 'XMLHttpRequest'
+      const options = {
+        url: target,
+        headers,
+        disableRedirects: true,
+        responseType: 'text' as const,
+        connectTimeout: 8000,
+        readTimeout: 12000
+      }
+      const result = method === 'POST'
+        ? await CapacitorHttp.post({ ...options, headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, data: body })
+        : await CapacitorHttp.get(options)
+      checkSession()
+      return { status: result.status, body: typeof result.data === 'string' ? result.data : '', url: result.url, headers: result.headers }
+    },
+    recoverSession: () => withEngine(async () => {
+      checkSession()
+      const recovered = await recoverSession()
+      checkSession()
+      return recovered
+    }, 'normal'),
+    readPortalFallback: (url, signal) => withEngine(async () => {
+      const target = eamsEvaluation.assertEvaluationUrl(url)
+      checkSession()
+      const current = await engine.url()
+      checkSession()
+      if (!current.startsWith(new URL(target).origin + '/eams/')) return { status: 401, body: '' }
+      signal.throwIfAborted()
+      const key = JSON.stringify('__haustEvalRead')
+      const origin = JSON.stringify(new URL(target).origin)
+      const pageGuard = `location.origin === ${origin} && location.pathname.startsWith('/eams/')`
+      const start = await engine.run(`(() => {
+        if (!(${pageGuard})) return false;
+        const key = ${key};
+        const controller = new AbortController();
+        const job = { controller, response: '' };
+        window[key] = job;
+        const timer = setTimeout(() => controller.abort(), 9000);
+        fetch(${JSON.stringify(target)}, { credentials: 'same-origin', redirect: 'error',
+          cache: 'no-store', signal: controller.signal })
+          .then(async response => {
+            const body = await response.text();
+            if (window[key] === job) job.response = JSON.stringify({ status: response.status, body, url: response.url });
+          })
+          .catch(() => { if (window[key] === job) job.response = JSON.stringify({ status: 502, body: '' }); })
+          .finally(() => clearTimeout(timer));
+        return true;
+      })()`)
+      try {
+        if (start !== true && start !== 'true') return { status: 401, body: '' }
+        const deadline = Date.now() + 10000
         while (Date.now() < deadline) {
           signal.throwIfAborted()
           checkSession()
@@ -1981,8 +2104,8 @@ const nativeAI = registerPlugin<import('../lib/ai').AIService & {
 }>('CampusAI')
 
 export const androidApi = {
-  electiveProfiles: () => eamsElectives.fetchElectiveProfiles(electiveTransport(noticeSessionVersion)),
-  electiveData: (profileId: string) => eamsElectives.fetchElectiveData(electiveTransport(noticeSessionVersion), profileId),
+  electiveProfiles: (opts?: ElectiveFetchOptions) => eamsElectives.fetchElectiveProfiles(electiveTransport(noticeSessionVersion), opts),
+  electiveData: (profileId: string, opts?: ElectiveFetchOptions) => eamsElectives.fetchElectiveData(electiveTransport(noticeSessionVersion), profileId, opts),
   electiveOperate: (profileId: string, lessonId: string, action: ElectiveOperateAction) =>
     eamsElectives.operateElective(electiveTransport(noticeSessionVersion), profileId, lessonId, action),
   openElectivePortal: async (url = eamsElectives.ELECTIVE_PORTAL_URL): Promise<boolean> => {
@@ -1991,6 +2114,21 @@ export const androidApi = {
       const target = eamsElectives.assertElectiveUrl(url)
       checkSchoolSession(version)
       const opened = await androidApi.openInApp(target, '教务选课')
+      checkSchoolSession(version)
+      return opened
+    } catch {
+      return false
+    }
+  },
+  evaluationForm: () => eamsEvaluation.fetchEvaluationForm(evaluationTransport(noticeSessionVersion)),
+  evaluationSubmit: (payload: EvaluationSubmitPayload) =>
+    eamsEvaluation.submitEvaluationForm(evaluationTransport(noticeSessionVersion), payload),
+  openEvaluationPortal: async (url = eamsEvaluation.EVALUATION_LIST_URL): Promise<boolean> => {
+    try {
+      const version = noticeSessionVersion
+      const target = eamsEvaluation.assertEvaluationUrl(url)
+      checkSchoolSession(version)
+      const opened = await androidApi.openInApp(target, '终结性评教')
       checkSchoolSession(version)
       return opened
     } catch {

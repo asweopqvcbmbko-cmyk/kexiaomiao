@@ -18,9 +18,13 @@ import type {
   CourseTable,
   Exam,
   ElectiveDataResult,
+  ElectiveFetchOptions,
   ElectiveOperateAction,
   ElectiveOperateResult,
   ElectiveProfilesResult,
+  EvaluationFormResult,
+  EvaluationSubmitPayload,
+  EvaluationSubmitResult,
   FitnessResult,
   GalleryResult,
   GradesResult,
@@ -45,6 +49,10 @@ export const isConnected = () => !!haust()
 export const supportsCourseSelection = () => {
   const bridge = haust()
   return !!(bridge?.electiveProfiles && bridge.electiveData && bridge.electiveOperate && bridge.openElectivePortal)
+}
+export const supportsEvaluation = () => {
+  const bridge = haust()
+  return !!(bridge?.evaluationForm && bridge.evaluationSubmit && bridge.openEvaluationPortal)
 }
 export const supportsChaoxing = () => !!haust()?.chaoxingDashboard
 export const supportsNativeAuth = () => !!haust()?.nativeAuth
@@ -92,6 +100,8 @@ function chargeMethod<K extends keyof Haust>(key: K) {
 const electivePortal = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/stdElectCourse.action'
 const electiveUnsupported = '当前客户端未接入教务选课'
 const electiveUnavailable = '暂时无法连接教务，请稍后重试'
+const evaluationPortal = 'https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/quality/stdFinishEvaluate.action'
+const evaluationUnsupported = '当前客户端未接入终结性评教'
 
 export const data = {
   ai: () => haust()?.ai,
@@ -124,17 +134,17 @@ export const data = {
   courses: () => guard<CourseTable | null>(haust()?.refreshCourses, null),
   exams: () => guard<{ fetchedAt: string; exams: Exam[] } | null>(haust()?.refreshExams, null),
   grades: () => guard<GradesResult | null>(haust()?.refreshGrades, null),
-  electiveProfiles: async (): Promise<ElectiveProfilesResult> => {
+  electiveProfiles: async (opts?: ElectiveFetchOptions): Promise<ElectiveProfilesResult> => {
     const read = haust()?.electiveProfiles
     const empty = { fetchedAt: new Date().toISOString(), profiles: [], portalUrl: electivePortal }
     if (!read) return { ...empty, status: 'unsupported', message: electiveUnsupported }
-    return guard<ElectiveProfilesResult>(read, { ...empty, status: 'error', message: electiveUnavailable })
+    return guard<ElectiveProfilesResult>(() => read(opts), { ...empty, status: 'error', message: electiveUnavailable })
   },
-  electiveData: async (profileId: string): Promise<ElectiveDataResult> => {
+  electiveData: async (profileId: string, opts?: ElectiveFetchOptions): Promise<ElectiveDataResult> => {
     const read = haust()?.electiveData
     const empty = { fetchedAt: new Date().toISOString(), profileId, courses: [], electedIds: [], captchaRequired: false, portalUrl: electivePortal }
     if (!read) return { ...empty, status: 'unsupported', message: electiveUnsupported }
-    return guard<ElectiveDataResult>(() => read(profileId), { ...empty, status: 'error', message: electiveUnavailable })
+    return guard<ElectiveDataResult>(() => read(profileId, opts), { ...empty, status: 'error', message: electiveUnavailable })
   },
   electiveOperate: async (profileId: string, lessonId: string, action: ElectiveOperateAction): Promise<ElectiveOperateResult> => {
     const operate = haust()?.electiveOperate
@@ -145,6 +155,38 @@ export const data = {
     })
   },
   openElectivePortal: (url?: string) => guard(() => haust()?.openElectivePortal?.(url) ?? Promise.resolve(false), false),
+  evaluationForm: async (): Promise<EvaluationFormResult> => {
+    const read = haust()?.evaluationForm
+    const empty: EvaluationFormResult = {
+      fetchedAt: new Date().toISOString(),
+      status: 'unsupported',
+      token: '',
+      actionPath: '/eams/quality/stdFinishEvaluate!saveAnswer.action',
+      hiddenFields: {},
+      rows: [],
+      rules: { minScore: 60, maxScore: 100, minGap: 0.2, highThreshold: 90, maxHighRatio: 0.4 },
+      portalUrl: evaluationPortal,
+      message: evaluationUnsupported
+    }
+    if (!read) return empty
+    return guard<EvaluationFormResult>(read, { ...empty, status: 'error', message: electiveUnavailable })
+  },
+  evaluationSubmit: async (payload: EvaluationSubmitPayload): Promise<EvaluationSubmitResult> => {
+    const submit = haust()?.evaluationSubmit
+    const fallback: EvaluationSubmitResult = {
+      ok: false,
+      status: 'unsupported',
+      portalUrl: evaluationPortal,
+      message: evaluationUnsupported
+    }
+    if (!submit) return fallback
+    return guard<EvaluationSubmitResult>(() => submit(payload), {
+      ...fallback,
+      status: 'error',
+      message: '未能确认评教提交结果，请刷新核对'
+    })
+  },
+  openEvaluationPortal: (url?: string) => guard(() => haust()?.openEvaluationPortal?.(url) ?? Promise.resolve(false), false),
   syncFitness: () =>
     guard<{ ok: boolean; needPortal: boolean; data: FitnessResult | null }>(
       () => haust()?.syncFitness?.() ?? Promise.resolve({ ok: false, needPortal: true, data: null }),
