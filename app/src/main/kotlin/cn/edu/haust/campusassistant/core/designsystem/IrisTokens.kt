@@ -156,6 +156,54 @@ val DarkIrisPalette = IrisPalette(
     warnTo = Color(0xFFC9444F),
 )
 
+val LightWinterNightPalette = LightIrisPalette.copy(
+    iris = Color(0xFF3667D6),
+    irisTop = Color(0xFF4D7FEE),
+    irisPale = Color(0xFF92B3FF),
+    irisTint = Color(0x1A3667D6),
+    washTop = Color(0xFF263D80),
+    washBottom = Color(0xFF3D5BA8),
+    ground = Color(0xFFF0F3FA),
+    groundTop = Color(0xFFF0F3FA),
+    page = Color(0xFFF1F4FC),
+    chip = Color(0xFFE5EAF5),
+    chipGround = Color(0xFFDCE3F1),
+    hairline = Color(0x17293C69),
+    ink = Color(0xFF162039),
+    body = Color(0xFF22314F),
+    grey = Color(0xFF61708A),
+    hueApricot = Color(0xFFA45E0A),
+    hueRose = Color(0xFFCF5246),
+    hueBlue = Color(0xFF3667D6),
+    hueIris = Color(0xFF3667D6),
+    hueTeal = Color(0xFF087964),
+)
+
+val DarkWinterNightPalette = DarkIrisPalette.copy(
+    iris = Color(0xFF8CAEFF),
+    irisTop = Color(0xFF9EBCFF),
+    irisPale = Color(0xFFB9CEFF),
+    irisTint = Color(0x298CAEFF),
+    washTop = Color(0xFF213868),
+    washBottom = Color(0xFF345192),
+    ground = Color(0xFF0C1120),
+    groundTop = Color(0xFF11192A),
+    page = Color(0xFF0C1120),
+    card = Color(0xFF171E30),
+    chip = Color(0xFF1C2539),
+    chipGround = Color(0xFF253047),
+    hairline = Color(0x20A0B6DE),
+    outline = Color(0x29A0B6DE),
+    ink = Color(0xFFF4F6FF),
+    body = Color(0xFFDCE4F8).copy(alpha = 0.88f),
+    grey = Color(0xFF9CA9C3),
+    hueApricot = Color(0xFFFFC478),
+    hueRose = Color(0xFFFF918B),
+    hueBlue = Color(0xFF8CAEFF),
+    hueIris = Color(0xFF8CAEFF),
+    hueTeal = Color(0xFF66DAC0),
+)
+
 val LocalIrisPalette = staticCompositionLocalOf { LightIrisPalette }
 
 object IrisKeepsake {

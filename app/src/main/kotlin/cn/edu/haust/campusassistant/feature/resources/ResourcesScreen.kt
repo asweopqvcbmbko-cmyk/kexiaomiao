@@ -17,6 +17,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -100,6 +101,18 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cn.edu.haust.campusassistant.core.designsystem.LocalUiStyle
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
+import cn.edu.haust.campusassistant.core.designsystem.WinterCatHeroBanner
+import cn.edu.haust.campusassistant.core.designsystem.WinterCatScene
+import cn.edu.haust.campusassistant.core.designsystem.WinterFileBadge
+import cn.edu.haust.campusassistant.core.designsystem.WinterSearchBar
+import cn.edu.haust.campusassistant.core.designsystem.WinterPanel
+import cn.edu.haust.campusassistant.core.designsystem.rememberWinterColors
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import cn.edu.haust.campusassistant.core.designsystem.WinterUnderlineTabs
+import cn.edu.haust.campusassistant.core.designsystem.WinterTabItem
 import cn.edu.haust.campusassistant.core.designsystem.IrisCard
 import cn.edu.haust.campusassistant.core.designsystem.IrisDimens
 import cn.edu.haust.campusassistant.core.designsystem.IrisFocusWashCard
@@ -305,6 +318,7 @@ fun ResourcesContent(
     val filteredAi = remember(catalog.aiNews, aiCategory) {
         if (aiCategory == "全部") catalog.aiNews else catalog.aiNews.filter { it.category == aiCategory }
     }
+    val winter = LocalUiStyle.current == UiStyle.WINTER
     val gpaSummary = remember(state.gpaCourses) { HekehuiParser.summarizeGpa(state.gpaCourses) }
 
     LiquidDetailScaffold(
@@ -350,7 +364,11 @@ fun ResourcesContent(
             )
         },
         headerExtra = {
-            LiquidSegmentedControl(
+            if (winter) WinterUnderlineTabs(
+                tabs = ResourcesHubTab.entries.map { WinterTabItem(it.label) },
+                selectedIndex = hubTab.ordinal,
+                onSelect = { hubTab = ResourcesHubTab.entries[it] },
+            ) else LiquidSegmentedControl(
                 items = ResourcesHubTab.entries.map(ResourcesHubTab::label),
                 selectedIndex = hubTab.ordinal,
                 onSelect = { hubTab = ResourcesHubTab.entries[it] },
@@ -380,6 +398,16 @@ fun ResourcesContent(
 
             when (hubTab) {
                 ResourcesHubTab.RESOURCES -> {
+                    if (winter) item(key = "winter_library_hero") {
+                        WinterCatHeroBanner(
+                            scene = WinterCatScene.LIBRARY,
+                            eyebrow = "河科汇-资料专区",
+                            headline = if (resources.isEmpty()) "学习资料共享" else "${resources.size} 份学习资料",
+                            subtitle = "搜索课程、真题与讲义 · 点击投稿",
+                            minHeight = 138.dp,
+                            onClick = { requestedCourse = null; ugcOpen = true },
+                        )
+                    }
                     item(key = "res_ai_shortcut") {
                         AiChatShortcutCard(onOpenAssistant = onOpenAssistant)
                     }
@@ -389,7 +417,15 @@ fun ResourcesContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            OutlinedTextField(
+                            if (winter) WinterSearchBar(
+                                query = query,
+                                onQueryChange = {
+                                    query = it
+                                    visibleCount = RESOURCE_PAGE_SIZE
+                                },
+                                placeholder = "搜索课程、讲义或刷题码",
+                                modifier = Modifier.weight(1f),
+                            ) else OutlinedTextField(
                                 value = query,
                                 onValueChange = {
                                     query = it
@@ -892,6 +928,10 @@ private fun ResourceCard(
     onClick: () -> Unit,
 ) {
     val iris = IrisKeepsake.palette
+    if (LocalUiStyle.current == UiStyle.WINTER) {
+        WinterResourceCard(item, favorited, onToggleFavorite, onClick)
+        return
+    }
     val isPdf = item.fileType.equals("pdf", ignoreCase = true)
     val typeColor = if (isPdf) iris.hueRose else iris.hueBlue
     IrisCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
@@ -961,6 +1001,74 @@ private fun ResourceCard(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = iris.iris,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WinterResourceCard(
+    item: ResourceItem,
+    favorited: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val iris = IrisKeepsake.palette
+    val colors = rememberWinterColors()
+    val hasImages = item.images.isNotEmpty() || item.fileType.equals("image", ignoreCase = true)
+    val badgeExt = if (hasImages) "IMG" else item.fileType.uppercase().ifBlank { "PDF" }
+    val attribution = item.contributor.ifBlank { if (item.sourceType == "ugc") "同学投稿" else "" }
+    val metaLine = listOf(
+        item.course,
+        item.discipline,
+        item.year,
+        attribution,
+        HekehuiParser.formatBytes(item.fileSizeBytes),
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+
+    WinterPanel {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(start = 15.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            WinterFileBadge(extension = badgeExt)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = iris.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = iris.grey,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (favorited) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = if (favorited) "取消收藏" else "收藏资料",
+                    tint = if (favorited) iris.iris else colors.dim,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

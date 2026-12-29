@@ -65,6 +65,7 @@ class AppPreferencesDataStore @Inject constructor(
 ) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val visualEffectModeKey = stringPreferencesKey("visual_effect_mode")
+    private val uiStyleKey = stringPreferencesKey("ui_style_v1")
     private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
     private val activeUsernameKey = stringPreferencesKey("active_username")
     private val rememberPasswordKey = booleanPreferencesKey("remember_password")
@@ -89,6 +90,14 @@ class AppPreferencesDataStore @Inject constructor(
 
     val visualEffectMode: Flow<String> = context.appSettingsDataStore.data.map { prefs ->
         prefs[visualEffectModeKey]?.takeIf { it in visualEffectModes } ?: "liquid"
+    }
+
+    val uiStyle: Flow<String> = context.appSettingsDataStore.data.map { prefs ->
+        cn.edu.haust.campusassistant.core.designsystem.UiStyle.fromKey(prefs[uiStyleKey]).key
+    }
+
+    suspend fun setUiStyle(style: cn.edu.haust.campusassistant.core.designsystem.UiStyle) {
+        context.appSettingsDataStore.edit { prefs -> prefs[uiStyleKey] = style.key }
     }
 
     val onboardingCompleted: Flow<Boolean> = context.appSettingsDataStore.data.map { prefs ->

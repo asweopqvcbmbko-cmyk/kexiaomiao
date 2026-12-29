@@ -112,6 +112,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import cn.edu.haust.campusassistant.core.designsystem.LocalUiStyle
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
+import cn.edu.haust.campusassistant.core.designsystem.WinterCatHeroBanner
+import cn.edu.haust.campusassistant.core.designsystem.WinterCatScene
 import cn.edu.haust.campusassistant.core.designsystem.HapticKind
 import cn.edu.haust.campusassistant.core.designsystem.IrisCard
 import cn.edu.haust.campusassistant.core.designsystem.IrisDimens
@@ -592,6 +596,7 @@ private fun ChargersPage(
                     }
                 }
                 ChargerNavKey.List -> {
+    val winter = LocalUiStyle.current == UiStyle.WINTER
     LiquidDetailScaffold(
         title = "充电桩",
         subtitle = if (snap.error != null && snap.rows.isEmpty()) "暂未取得站点数据 · 由 谴责 维护"
@@ -646,6 +651,18 @@ private fun ChargersPage(
             ),
             verticalArrangement = Arrangement.spacedBy(11.dp),
         ) {
+            if (winter) item(key = "winter_charge_hero") {
+                val unavailable = snap.error != null && snap.rows.isEmpty()
+                WinterCatHeroBanner(
+                    scene = WinterCatScene.CHARGE,
+                    eyebrow = "充电桩 · 空闲接口",
+                    headline = if (unavailable) "暂未取得站点数据" else null,
+                    bigValue = if (unavailable) null else freePorts.toString(),
+                    bigUnit = if (unavailable) null else "/ $totalPorts",
+                    subtitle = if (unavailable) "请刷新重试" else if (snap.stale) "服务端缓存 · 点击查看地图" else "点击查看地图 · 实际使用以现场为准",
+                    onClick = { onOpenMap(campus.mapCampus ?: MapCampusId.KAIYUAN) },
+                )
+            }
             item(key = "service_announcement") {
                 ChargerAnnouncementCarousel(
                     announcements = state.announcements,

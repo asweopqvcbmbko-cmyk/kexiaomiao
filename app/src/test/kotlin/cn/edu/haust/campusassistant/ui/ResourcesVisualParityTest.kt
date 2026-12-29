@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.edu.haust.campusassistant.core.designsystem.IrisKeepsake
 import cn.edu.haust.campusassistant.core.designsystem.KeXiaoMiaoTheme
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
 import cn.edu.haust.campusassistant.feature.resources.ResourcesContent
 import cn.edu.haust.campusassistant.feature.resources.ResourcesHubTab
 import cn.edu.haust.campusassistant.feature.resources.ResourcesUiState
@@ -87,6 +88,20 @@ class ResourcesVisualParityTest {
             syncNote = "已同步最新",
             favorites = setOf("r1"),
         )
+    }
+
+    @Test
+    fun winterResourcesKeepsGpaAndLibraryNavigation() {
+        composeRule.setContent {
+            KeXiaoMiaoTheme(darkTheme = false, uiStyle = UiStyle.WINTER) {
+                ResourcesContent(state = sampleState())
+            }
+        }
+        composeRule.onNodeWithText("河科汇资料库").assertIsDisplayed()
+        composeRule.onNodeWithText("河科汇-资料专区").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage("src/test/snapshots/images/ui_style_winter_resources.png")
+        composeRule.onNodeWithText("成绩绩点").performClick()
+        composeRule.onNodeWithText("登录教务后查看成绩与绩点").assertIsDisplayed()
     }
 
     @Test

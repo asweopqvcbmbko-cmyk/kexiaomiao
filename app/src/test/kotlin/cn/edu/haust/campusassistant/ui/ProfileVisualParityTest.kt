@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -50,9 +54,11 @@ class ProfileVisualParityTest {
         onLogin: () -> Unit = {},
         onLogout: () -> Unit = {},
         onRefresh: () -> Unit = {},
+        onUiStyle: (UiStyle) -> Unit = {},
     ) {
         composeRule.setContent {
-            KeXiaoMiaoTheme(darkTheme = dark) {
+            var uiStyle by remember { mutableStateOf(UiStyle.CLASSIC) }
+            KeXiaoMiaoTheme(darkTheme = dark, uiStyle = uiStyle) {
                 Box(Modifier.fillMaxSize().background(IrisKeepsake.palette.ground)) {
                     CompositionLocalProvider(LocalProfileServices provides ProfileServices(refreshing = refreshing())) {
                         ProfileScreen(
@@ -67,6 +73,7 @@ class ProfileVisualParityTest {
                             bottomPadding = 96.dp,
                             themeMode = if (dark) "dark" else "system",
                             onThemeModeChange = {},
+                            onUiStyleChange = { uiStyle = it; onUiStyle(it) },
                             onLogin = onLogin,
                             onSwitch = {},
                             onLogout = onLogout,
@@ -83,6 +90,23 @@ class ProfileVisualParityTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun switchWinterAndBackFromProfileAppearance() {
+        var selected = UiStyle.CLASSIC
+        setProfile(onUiStyle = { selected = it })
+        composeRule.onNodeWithContentDescription("搜索设置项").performTextReplacement("冬夜")
+        composeRule.onNodeWithText("外观主题").performClick()
+        composeRule.onNodeWithText("界面风格").assertIsDisplayed()
+        composeRule.onNodeWithText(UiStyle.WINTER.title).performClick()
+        composeRule.waitForIdle()
+        assertEquals(UiStyle.WINTER, selected)
+        composeRule.onRoot().captureRoboImage("src/test/snapshots/images/ui_style_winter.png")
+        composeRule.onNodeWithText(UiStyle.CLASSIC.title).performClick()
+        composeRule.waitForIdle()
+        assertEquals(UiStyle.CLASSIC, selected)
+        composeRule.onRoot().captureRoboImage("src/test/snapshots/images/ui_style_classic.png")
     }
 
     @Test

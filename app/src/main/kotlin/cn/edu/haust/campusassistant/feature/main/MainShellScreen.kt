@@ -3,6 +3,9 @@ package cn.edu.haust.campusassistant.feature.main
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -101,7 +104,13 @@ import cn.edu.haust.campusassistant.feature.electives.ElectiveSessionStore
 import cn.edu.haust.campusassistant.feature.evaluation.EvaluationRouteScreen
 import cn.edu.haust.campusassistant.feature.fitness.FitnessScreen
 import cn.edu.haust.campusassistant.feature.food.FoodPickerScreen
+import cn.edu.haust.scraper.campusmap.MapCampusId
 import cn.edu.haust.campusassistant.feature.home.HomeScreen
+import cn.edu.haust.campusassistant.feature.home.WinterHomeDashboardScreen
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
+import cn.edu.haust.campusassistant.core.designsystem.LocalUiStyle
+import cn.edu.haust.campusassistant.core.designsystem.KxmPetFrame
+import cn.edu.haust.campusassistant.core.designsystem.rememberKxmPetBitmap
 import cn.edu.haust.campusassistant.feature.map.CampusMapScreen
 import cn.edu.haust.campusassistant.feature.mentors.MentorsScreen
 import cn.edu.haust.campusassistant.feature.notices.NoticesScreen
@@ -162,8 +171,11 @@ fun MainShellScreen(
     themeMode: String,
     visualEffectMode: VisualEffectMode = VisualEffectMode.LIQUID_GLASS,
     onboardingCompleted: Boolean = true,
+    onWinterHeroVisibilityChange: (Boolean) -> Unit = {},
     viewModel: MainShellViewModel = hiltViewModel(),
 ) {
+    val winter = LocalUiStyle.current == UiStyle.WINTER
+    var winterCampus by rememberSaveable { mutableStateOf(MapCampusId.KAIYUAN) }
     val data by viewModel.data.collectAsStateWithLifecycle()
     val chaoxingSummary by viewModel.chaoxingSummary.collectAsStateWithLifecycle()
     val chargerSnapshot by viewModel.chargerSnapshot.collectAsStateWithLifecycle()
@@ -338,6 +350,9 @@ fun MainShellScreen(
         showSchedule || showAcademics || showFitness || showFood || showParcels || showMentors ||
         showAssistant || showElectives || showEvaluation || showGuide || showDiagnostics
     val homeTabActive = pager.currentPage == AppTab.HOME.ordinal
+    LaunchedEffect(winter, homeTabActive, anySubpageOpen, showOnboarding, login.visible) {
+        onWinterHeroVisibilityChange(winter && homeTabActive && !anySubpageOpen && !showOnboarding && !login.visible)
+    }
     val shellScale by animateFloatAsState(
         targetValue = when {
             anySubpageOpen && !homeTabActive -> 0.955f
@@ -432,7 +447,7 @@ fun MainShellScreen(
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = tabs.size - 1,
                     key = { tabs[it].name },
-                    userScrollEnabled = pager.currentPage != AppTab.HOME.ordinal && !profileDetailVisible,
+                    userScrollEnabled = (winter || pager.currentPage != AppTab.HOME.ordinal) && !profileDetailVisible,
                 ) { page ->
                     Box(
                         Modifier
@@ -449,7 +464,40 @@ fun MainShellScreen(
                     ) {
                         CompositionLocalProvider(LocalTabSwitchPageIndex provides page) {
                         when (tabs[page]) {
-                    AppTab.HOME -> HomeScreen(
+                    AppTab.HOME -> if (winter) WinterHomeDashboardScreen(
+                        data = data, settings = settings, chaoxingSummary = chaoxingSummary,
+                        selectedCampus = winterCampus, noticeUnreadCount = 0,
+                        today = today, termStart = termStart, week = week, busy = busy,
+                        refreshing = activity.refreshing, bottomPadding = bottomPadding,
+                        onToggleCampus = { winterCampus = if (winterCampus == MapCampusId.KAIYUAN) MapCampusId.XIYUAN else MapCampusId.KAIYUAN },
+                        onRefresh = viewModel::refresh, onLogin = viewModel::openLogin,
+                        onOpenMap = { mapCampusHint = winterCampus.shortLabel; mapBuildingHint = null; showMap = true },
+                        onOpenNoticesTab = { showNotices = true },
+                        onOpenChaoxingTab = { scope.launch { pager.animateScrollToPage(AppTab.STUDY.ordinal) } },
+                        onOpenGradesTab = { showExams = false; showAcademics = true },
+                        onOpenResources = { scope.launch { pager.animateScrollToPage(AppTab.RESOURCES.ordinal) } },
+                        onOpenChargersTab = { scope.launch { pager.animateScrollToPage(AppTab.CHARGERS.ordinal) } },
+                        onOpenSchedule = { showSchedule = true },
+                        onOpenClassrooms = { classroomCampusHint = winterCampus.shortLabel; classroomBuildingHint = null; showClassrooms = true },
+                        onOpenExams = { showExams = true; showAcademics = true },
+                        onOpenFitness = { showFitness = true }, onOpenFood = { showFood = true },
+                        onOpenAssistant = { showAssistant = true }, onOpenParcels = { showParcels = true },
+                        onOpenMentors = { showMentors = true },
+                        onOpenUjing = {
+                            if (!AlipayShortcuts.openAllowedAlipayUrl(appContext, AlipayShortcuts.UJING_ALIPAY_APP)) {
+                                scope.launch { snackbar.showSnackbar("未检测到支付宝，请先安装支付宝后重试") }
+                            }
+                        },
+                        onOpenPanda = {
+                            if (!AlipayShortcuts.openAllowedAlipayUrl(appContext, AlipayShortcuts.ALIPAY_SCAN)) {
+                                scope.launch { snackbar.showSnackbar("请安装支付宝后使用扫一扫扫描胖达生活设备码") }
+                            }
+                        },
+                        onOpenElectricity = { showElectricity = true },
+                        onOpenElectives = { electiveInitialBucket = null; showElectives = true },
+                        onOpenEvaluation = { showEvaluation = true }, onOpenGuide = { showGuide = true },
+                        onLocateCampusBuilding = { campus, building -> mapCampusHint = campus.shortLabel; mapBuildingHint = building; showMap = true },
+                    ) else HomeScreen(
                         data = data,
                         chaoxingSummary = chaoxingSummary,
                         chargerSnapshot = chargerSnapshot,
@@ -584,6 +632,7 @@ fun MainShellScreen(
                             visualEffectMode = visualEffectMode,
                             onThemeModeChange = viewModel::setThemeMode,
                             onVisualEffectModeChange = viewModel::setVisualEffectMode,
+                            onUiStyleChange = viewModel::setUiStyle,
                             onReplayOnboarding = {
                                 scope.launch {
                                     pager.scrollToPage(AppTab.HOME.ordinal)
@@ -663,6 +712,17 @@ fun MainShellScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp).widthIn(max = 420.dp),
             )
+        }
+        if (winter && homeTabActive && !anySubpageOpen && !showOnboarding && !login.visible && webAuth == null) {
+            val pet = rememberKxmPetBitmap(KxmPetFrame.IDLE)
+            if (pet != null) {
+                IconButton(
+                    onClick = { showAssistant = true },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = bottomPadding + 12.dp).size(58.dp),
+                ) {
+                    Image(pet, contentDescription = "打开科小喵 AI 助手", modifier = Modifier.fillMaxSize())
+                }
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
         if (shellDimAlpha > 0.005f) {

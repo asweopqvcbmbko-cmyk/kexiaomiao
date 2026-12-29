@@ -82,6 +82,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import cn.edu.haust.campusassistant.BuildConfig
 import cn.edu.haust.campusassistant.core.database.AppSettings
+import cn.edu.haust.campusassistant.core.designsystem.LocalUiStyle
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
+import cn.edu.haust.campusassistant.core.designsystem.WinterCatHeroBanner
+import cn.edu.haust.campusassistant.core.designsystem.WinterCatScene
 import cn.edu.haust.campusassistant.core.designsystem.AmbientGlassBackground
 import cn.edu.haust.campusassistant.core.designsystem.FluidSubpageOverlay
 import cn.edu.haust.campusassistant.core.designsystem.IosDivider
@@ -145,6 +149,7 @@ fun ProfileScreen(
     visualEffectMode: VisualEffectMode = VisualEffectMode.LIQUID_GLASS,
     onThemeModeChange: (String) -> Unit,
     onVisualEffectModeChange: (VisualEffectMode) -> Unit = {},
+    onUiStyleChange: (UiStyle) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
     onPreviewNewYearSplash: () -> Unit = {},
     onLogin: () -> Unit,
@@ -164,6 +169,7 @@ fun ProfileScreen(
     onDetailVisibilityChange: (Boolean) -> Unit = {},
     detailBackEnabled: Boolean = true,
 ) {
+    val uiStyle = LocalUiStyle.current
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val iris = IrisKeepsake.palette
@@ -251,8 +257,8 @@ fun ProfileScreen(
             ),
             ProfileRowModel(
                 ProfileGroup.PREFERENCES, "外观主题", Icons.Rounded.Palette, Color(0xFFF59E0B),
-                onClick = { open(ProfileModal.THEME) }, value = appearance.label,
-                keywords = "跟随系统 浅色模式 深色纯黑 液态玻璃 凝光流光 低功耗",
+                onClick = { open(ProfileModal.THEME) }, value = if (uiStyle == UiStyle.WINTER) "冬夜 UI · ${appearance.label}" else appearance.label,
+                keywords = "界面风格 经典 UI 冬夜 测试版 跟随系统 浅色模式 深色纯黑 液态玻璃 凝光流光 低功耗",
             ),
             ProfileRowModel(
                 ProfileGroup.PREFERENCES, "推送与提醒", Icons.Rounded.Notifications, Color(0xFFEF4444),
@@ -371,7 +377,17 @@ fun ProfileScreen(
             ) {
                 if (showBrand) {
                     item(key = "app_identity") {
-                        ProfileBrandCard(versionTag, onClick = { open(ProfileModal.ABOUT) })
+                        if (uiStyle == UiStyle.WINTER) {
+                            WinterCatHeroBanner(
+                                scene = WinterCatScene.PROFILE,
+                                eyebrow = "科小喵 · $versionTag",
+                                showAppIcon = true,
+                                headline = "你好，${studentName ?: "同学"}",
+                                subtitle = "河南科技大学 · 点击查看关于",
+                                minHeight = 152.dp,
+                                onClick = { open(ProfileModal.ABOUT) },
+                            )
+                        } else ProfileBrandCard(versionTag, onClick = { open(ProfileModal.ABOUT) })
                     }
                 }
                 ProfileGroup.entries.forEach { group ->
@@ -469,6 +485,16 @@ fun ProfileScreen(
                 LiquidCircleButton(onClick = closeSheet, contentDescription = "关闭", size = 44.dp) {
                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.align(Alignment.Center), tint = iris.ink)
                 }
+            }
+            ProfileSettingCard {
+                Text("界面风格", style = MaterialTheme.typography.titleSmall, color = iris.body)
+                LiquidSegmentedControl(
+                    items = UiStyle.entries.map { it.title },
+                    selectedIndex = uiStyle.ordinal,
+                    onSelect = { onUiStyleChange(UiStyle.entries[it]) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(uiStyle.description + " · 随时切回，不影响账户与资料", style = MaterialTheme.typography.bodySmall, color = iris.grey)
             }
             ProfileSettingCard {
                 ProfileAppearanceCards(appearance, onThemeModeChange)

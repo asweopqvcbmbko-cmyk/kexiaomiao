@@ -632,6 +632,9 @@ class MainShellViewModel @Inject constructor(
     fun consumeRoute() = push.consumePendingRoute()
     fun clearMessage() = activityState.update { it.copy(message = null) }
 
+    fun setUiStyle(style: cn.edu.haust.campusassistant.core.designsystem.UiStyle) =
+        updateSettings(requiresStableAccount = false) { preferences.setUiStyle(style) }
+
     fun setVisualEffectMode(mode: cn.edu.haust.campusassistant.core.designsystem.VisualEffectMode) =
         updateSettings(requiresStableAccount = false) { preferences.setVisualEffectMode(mode.key) }
 

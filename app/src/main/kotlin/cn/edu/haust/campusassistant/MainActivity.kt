@@ -23,6 +23,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.edu.haust.campusassistant.core.analytics.AnonymousDauTracker
 import cn.edu.haust.campusassistant.core.database.AppPreferencesDataStore
 import cn.edu.haust.campusassistant.core.designsystem.KeXiaoMiaoTheme
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
+import cn.edu.haust.campusassistant.core.designsystem.resolveUiPalette
+import androidx.compose.ui.graphics.toArgb
 import cn.edu.haust.campusassistant.core.designsystem.VisualEffectMode
 import cn.edu.haust.campusassistant.core.designsystem.resolveDarkTheme
 import cn.edu.haust.campusassistant.core.push.NativePushManager
@@ -102,7 +105,10 @@ class MainActivity : ComponentActivity() {
             val visualModeKey by preferences.visualEffectMode.collectAsStateWithLifecycle(initialValue = "liquid")
             val onboardingDone by preferences.onboardingCompleted.collectAsStateWithLifecycle(initialValue = true)
             val visualEffectMode = VisualEffectMode.fromKey(visualModeKey)
+            val uiStyleKey by preferences.uiStyle.collectAsStateWithLifecycle(initialValue = UiStyle.CLASSIC.key)
+            val uiStyle = UiStyle.fromKey(uiStyleKey)
             val darkTheme = resolveDarkTheme(themeMode, systemDark)
+            var winterHeroVisible by androidx.compose.runtime.remember { mutableStateOf(false) }
             SideEffect {
                 val barStyle = if (darkTheme) {
                     SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -110,17 +116,18 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 }
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
-                systemBars.isAppearanceLightStatusBars = !darkTheme
+                systemBars.isAppearanceLightStatusBars = !darkTheme && !(uiStyle == UiStyle.WINTER && winterHeroVisible)
                 systemBars.isAppearanceLightNavigationBars = !darkTheme
                 window.decorView.setBackgroundColor(
-                    if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#F5F6FA")
+                    if (uiStyle == UiStyle.WINTER) resolveUiPalette(darkTheme, uiStyle).ground.toArgb() else if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#F5F6FA")
                 )
             }
-            KeXiaoMiaoTheme(darkTheme = darkTheme, visualEffectMode = visualEffectMode) {
+            KeXiaoMiaoTheme(darkTheme = darkTheme, visualEffectMode = visualEffectMode, uiStyle = uiStyle) {
                 MainShellScreen(
                     themeMode = themeMode,
                     visualEffectMode = visualEffectMode,
                     onboardingCompleted = onboardingDone,
+                    onWinterHeroVisibilityChange = { winterHeroVisible = it },
                 )
             }
         }
