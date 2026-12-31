@@ -79,7 +79,7 @@ class HomeVisualParityTest {
             }
         }
 
-        listOf("首页", "学习通", "资料", "充电桩", "我的").forEach { label ->
+        listOf("首页", "学习通", "资料&信息", "充电桩", "我的").forEach { label ->
             composeRule.onNodeWithText(label).assertIsDisplayed()
         }
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/tabbar_light_home.png")

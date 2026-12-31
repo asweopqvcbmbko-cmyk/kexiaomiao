@@ -170,7 +170,7 @@ fun ProfileScreen(
     onSideRailPositionChange: (SideRailPosition) -> Unit = {},
     onUiStyleChange: (UiStyle) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
-    onPreviewNewYearSplash: () -> Unit = {},
+    onPreviewNewYearSplash: (() -> Unit)? = null,
     onLogin: () -> Unit,
     onSwitch: () -> Unit,
     onLogout: () -> Unit,
@@ -279,8 +279,8 @@ fun ProfileScreen(
             ),
             ProfileRowModel(
                 ProfileGroup.PREFERENCES, "外观主题", Icons.Rounded.Palette, Color(0xFFF59E0B),
-                onClick = { open(ProfileModal.THEME) }, value = if (uiStyle == UiStyle.WINTER) "冬夜 UI · ${appearance.label}" else appearance.label,
-                keywords = "界面风格 经典 UI 冬夜 测试版 跟随系统 浅色模式 深色纯黑 液态玻璃 凝光流光 低功耗",
+                onClick = { open(ProfileModal.THEME) }, value = "${uiStyle.title} · ${appearance.label}",
+                keywords = "界面风格 经典 UI 冬夜 跟随系统 浅色模式 深色纯黑 液态玻璃 凝光流光 低功耗",
             ),
             ProfileRowModel(
                 ProfileGroup.PREFERENCES, "默认校区", Icons.Rounded.LocationCity, Color(0xFF10B981),

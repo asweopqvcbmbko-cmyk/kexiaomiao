@@ -127,7 +127,7 @@ fun KeXiaoMiaoTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     visualEffectMode: VisualEffectMode = VisualEffectMode.LIQUID_GLASS,
     dynamicColor: Boolean = false,
-    uiStyle: UiStyle = UiStyle.CLASSIC,
+    uiStyle: UiStyle = UiStyle.WINTER,
     content: @Composable () -> Unit,
 ) {
     val irisPalette = resolveUiPalette(darkTheme, uiStyle)

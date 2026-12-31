@@ -2,6 +2,8 @@ package cn.edu.haust.campusassistant.feature.home
 
 import android.content.Context
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -104,6 +107,7 @@ import cn.edu.haust.campusassistant.core.database.AppSettings
 import cn.edu.haust.campusassistant.core.designsystem.HapticKind
 import cn.edu.haust.campusassistant.core.designsystem.IosDivider
 import cn.edu.haust.campusassistant.core.designsystem.IrisKeepsake
+import cn.edu.haust.campusassistant.core.designsystem.LocalAdaptiveLayout
 import cn.edu.haust.campusassistant.core.designsystem.LocalIsDarkTheme
 import cn.edu.haust.campusassistant.core.designsystem.WinterCampusChip
 import cn.edu.haust.campusassistant.core.designsystem.WinterCircleIconButton
@@ -388,6 +392,20 @@ fun WinterHomeDashboardScreen(
     val iris = IrisKeepsake.palette
     val colors = rememberWinterColors()
     val dark = LocalIsDarkTheme.current
+    val adaptive = LocalAdaptiveLayout.current
+    val railStartInset by animateDpAsState(
+        targetValue = if (adaptive.isTablet) adaptive.contentStartInset else 0.dp,
+        animationSpec = spring(dampingRatio = 1f, stiffness = 420f),
+        label = "winterHomeRailStartInset",
+    )
+    val railEndInset by animateDpAsState(
+        targetValue = if (adaptive.isTablet) adaptive.contentEndInset else 0.dp,
+        animationSpec = spring(dampingRatio = 1f, stiffness = 420f),
+        label = "winterHomeRailEndInset",
+    )
+    val safeStartInset = railStartInset.coerceAtLeast(0.dp)
+    val safeEndInset = railEndInset.coerceAtLeast(0.dp)
+    val maxBodyWidth = if (adaptive.isTablet) adaptive.contentMaxWidth else Dp.Unspecified
     val listState = rememberLazyListState()
 
     val now by produceState(System.currentTimeMillis()) {
@@ -562,6 +580,9 @@ fun WinterHomeDashboardScreen(
                 refreshing = refreshing,
                 noticeUnreadCount = noticeUnreadCount,
                 scrollOffsetPx = heroScrollOffset,
+                startInset = safeStartInset,
+                endInset = safeEndInset,
+                maxContentWidth = maxBodyWidth,
                 onToggleCampus = onToggleCampus,
                 onOpenMap = onOpenMap,
                 onOpenNoticesTab = onOpenNoticesTab,
@@ -577,22 +598,37 @@ fun WinterHomeDashboardScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(y = (-18).dp)
-                    .padding(horizontal = 18.dp),
+                    .padding(start = safeStartInset, end = safeEndInset),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                WinterNextAgendaCard(
-                    agenda = nextAgenda,
-                    todoCount = chaoxingSummary.todoCount,
-                    onOpenAllTodos = onOpenChaoxingTab,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (maxBodyWidth != Dp.Unspecified) Modifier.widthIn(max = maxBodyWidth) else Modifier)
+                        .offset(y = (-18).dp)
+                        .padding(horizontal = 18.dp),
+                ) {
+                    WinterNextAgendaCard(
+                        agenda = nextAgenda,
+                        todoCount = chaoxingSummary.todoCount,
+                        onOpenAllTodos = onOpenChaoxingTab,
+                    )
+                }
             }
         }
 
         // 3. 常用工具 (可自定义增删排序的 4 列快捷网格)
         item(key = "tools_section") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = safeStartInset, end = safeEndInset),
+                contentAlignment = Alignment.TopCenter,
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (maxBodyWidth != Dp.Unspecified) Modifier.widthIn(max = maxBodyWidth) else Modifier)
                     .padding(horizontal = 18.dp)
                     .padding(top = 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -884,13 +920,21 @@ fun WinterHomeDashboardScreen(
                     }
                 }
             }
+            }
         }
 
         // 4. 校园生活 (校区专属导览 + U净 + 胖达生活 + 期末突击模式 + 宿舍电费 + 学期小报告)
         item(key = "campus_life") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = safeStartInset, end = safeEndInset),
+                contentAlignment = Alignment.TopCenter,
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (maxBodyWidth != Dp.Unspecified) Modifier.widthIn(max = maxBodyWidth) else Modifier)
                     .padding(horizontal = 18.dp)
                     .padding(top = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1237,6 +1281,7 @@ fun WinterHomeDashboardScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -1582,6 +1627,9 @@ private fun WinterCampusHeroHeader(
     refreshing: Boolean,
     noticeUnreadCount: Int,
     scrollOffsetPx: Float,
+    startInset: Dp = 0.dp,
+    endInset: Dp = 0.dp,
+    maxContentWidth: Dp = Dp.Unspecified,
     onToggleCampus: () -> Unit,
     onOpenMap: () -> Unit,
     onOpenNoticesTab: () -> Unit,
@@ -1658,9 +1706,16 @@ private fun WinterCampusHeroHeader(
         )
 
         // Hero Overlay Controls & Title
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = startInset, end = endInset),
+            contentAlignment = Alignment.TopCenter,
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (maxContentWidth != Dp.Unspecified) Modifier.widthIn(max = maxContentWidth) else Modifier)
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp),
@@ -1753,6 +1808,7 @@ private fun WinterCampusHeroHeader(
                     )
                 }
             }
+        }
         }
     }
 }

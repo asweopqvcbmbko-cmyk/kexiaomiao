@@ -793,7 +793,7 @@ fun WinterSearchBar(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Close,
-                    contentDescription = "清空",
+                    contentDescription = "清空搜索",
                     tint = iris.grey,
                     modifier = Modifier.size(16.dp),
                 )

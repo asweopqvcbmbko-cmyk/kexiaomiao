@@ -149,7 +149,10 @@ enum class AppTab(
     STUDY("学习通", Icons.AutoMirrored.Outlined.MenuBook, Icons.AutoMirrored.Rounded.MenuBook),
     RESOURCES("资料", Icons.Outlined.Folder, Icons.Rounded.Folder),
     CHARGERS("充电桩", Icons.Outlined.Bolt, Icons.Rounded.Bolt),
-    PROFILE("我的", Icons.Outlined.PersonOutline, Icons.Rounded.Person),
+    PROFILE("我的", Icons.Outlined.PersonOutline, Icons.Rounded.Person);
+
+    fun displayLabel(uiStyle: UiStyle): String =
+        if (this == RESOURCES && uiStyle == UiStyle.WINTER) "资料&信息" else label
 }
 
 @Composable
@@ -163,11 +166,12 @@ fun LiquidFloatingTabBar(
     if (tabs.isEmpty()) return
 
     val dark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
     // 1:1 SleepDown-Schedule HomeChromeTokens.kt dock colors
     val activeTint = if (dark) Color(0xFF9DCFFF) else Color(0xFF004F9F)
     val inactiveTint = if (dark) Color.White.copy(alpha = 0.78f) else Color.Black.copy(alpha = 0.78f)
     LiquidSelectionTrack(
-        labels = remember(tabs) { tabs.map { it.label } },
+        labels = remember(tabs, uiStyle) { tabs.map { it.displayLabel(uiStyle) } },
         selectedIndex = tabs.indexOf(selected),
         onSelect = { onSelect(tabs[it]) },
         modifier = modifier,
@@ -183,7 +187,7 @@ fun LiquidFloatingTabBar(
             ) {
                 Icon(tab.activeIcon, contentDescription = null, tint = activeTint, modifier = Modifier.size(23.dp))
                 Text(
-                    text = tab.label,
+                    text = tab.displayLabel(uiStyle),
                     color = activeTint,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                     fontWeight = FontWeight.SemiBold,
@@ -201,7 +205,7 @@ fun LiquidFloatingTabBar(
         ) {
             Icon(tab.icon, contentDescription = null, tint = inactiveTint, modifier = Modifier.size(22.dp))
             Text(
-                text = tab.label,
+                text = tab.displayLabel(uiStyle),
                 color = inactiveTint,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                 fontWeight = FontWeight.Medium,
@@ -233,6 +237,7 @@ fun LiquidFloatingSideRail(
 
     val iris = IrisKeepsake.palette
     val dark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
     val mode = LocalVisualEffectMode.current
     val accelerated = LocalView.current.isHardwareAccelerated
     val backdrop = LocalLiquidBackdrop.current.takeIf { accelerated && LiquidOpticalTokens.supportsLiquidGlass() }
@@ -500,11 +505,12 @@ fun LiquidFloatingSideRail(
                                     ) {
                                         Icon(tab.icon, null, tint = inactiveTint, modifier = Modifier.size(22.dp))
                                         Text(
-                                            tab.label,
+                                            tab.displayLabel(uiStyle),
                                             color = inactiveTint,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -538,11 +544,12 @@ fun LiquidFloatingSideRail(
                                     ) {
                                         Icon(tab.activeIcon, null, tint = activeTint, modifier = Modifier.size(23.dp))
                                         Text(
-                                            tab.label,
+                                            tab.displayLabel(uiStyle),
                                             color = activeTint,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -665,7 +672,7 @@ fun LiquidFloatingSideRail(
                                             animation.release()
                                         }
                                     }
-                                    .semantics { text = AnnotatedString(tab.label) },
+                                    .semantics { text = AnnotatedString(tab.displayLabel(uiStyle)) },
                             )
                         }
                     }
@@ -766,6 +773,7 @@ internal fun LiquidSelectionTrack(
 
     val iris = IrisKeepsake.palette
     val dark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
     val mode = LocalVisualEffectMode.current
     val accelerated = LocalView.current.isHardwareAccelerated
     val backdrop = LocalLiquidBackdrop.current.takeIf { accelerated && LiquidOpticalTokens.supportsLiquidGlass() }
@@ -1088,6 +1096,7 @@ private fun SelectionTrackLabels(
 private fun liquidTrackChrome(backdrop: Backdrop?, dock: Boolean, spotlight: OpticalPress?): Modifier {
     val iris = IrisKeepsake.palette
     val dark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
     val mode = LocalVisualEffectMode.current
     val coupledShape = CouiShape(100.dp)
     val haze = LocalAmbientHaze.current

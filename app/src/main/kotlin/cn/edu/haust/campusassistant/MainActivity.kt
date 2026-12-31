@@ -113,12 +113,12 @@ class MainActivity : ComponentActivity() {
             val visualModeKey by preferences.visualEffectMode.collectAsStateWithLifecycle(initialValue = defaultVisualKey)
             val onboardingDone by preferences.onboardingCompleted.collectAsStateWithLifecycle(initialValue = true)
             val visualEffectMode = VisualEffectMode.fromKey(visualModeKey)
-            val uiStyleKey by preferences.uiStyle.collectAsStateWithLifecycle(initialValue = UiStyle.CLASSIC.key)
+            val uiStyleKey by preferences.uiStyle.collectAsStateWithLifecycle(initialValue = UiStyle.WINTER.key)
             val uiStyle = UiStyle.fromKey(uiStyleKey)
             val sideRailPosKey by preferences.sideRailPosition.collectAsStateWithLifecycle(initialValue = SideRailPosition.LEFT.key)
             val sideRailPosition = SideRailPosition.fromKey(sideRailPosKey)
             val darkTheme = resolveDarkTheme(themeMode, systemDark)
-            var winterHeroVisible by androidx.compose.runtime.remember { mutableStateOf(false) }
+            var winterHeroVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
             SideEffect {
                 val barStyle = if (darkTheme) {
                     SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)

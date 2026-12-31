@@ -135,8 +135,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
-import kotlin.math.cos
-import kotlin.math.sin
 
 private const val RepositoryUrl = "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao"
 private const val GuideUrl = "https://docs.qq.com/doc/DZlNsbmhTSXRuUURa"
@@ -328,7 +326,7 @@ internal fun AboutAppPage(
     versionTag: String,
     termWeek: Int?,
     onReplayOnboarding: () -> Unit,
-    onPreviewNewYearSplash: () -> Unit,
+    onPreviewNewYearSplash: (() -> Unit)? = null,
     onOpenUpdate: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -457,7 +455,10 @@ internal fun AboutAppPage(
                     HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = iris.hairline)
                     AboutActionRow(
                         title = "跨年开屏预览",
-                        onClick = { showSplash = true; onPreviewNewYearSplash() },
+                        onClick = {
+                            val external = onPreviewNewYearSplash
+                            if (external != null) external() else showSplash = true
+                        },
                     )
                 }
             }
@@ -579,7 +580,7 @@ internal fun AboutAppPage(
             }
         }
     }
-    if (showSplash) NewYearSplashOverlay(autoTriggered = false) { showSplash = false }
+    if (showSplash) NewYearSplashOverlay(autoTriggered = false, previewMode = true) { showSplash = false }
 }
 
 @Composable
@@ -653,63 +654,6 @@ private fun ProfileCatIcon(modifier: Modifier) {
         painterResource(R.drawable.ic_kexiaomiao_brand), null,
         modifier.clip(CouiShape(20.dp, 2.5f)), contentScale = ContentScale.Crop,
     )
-}
-
-@Composable
-internal fun NewYearSplashOverlay(autoTriggered: Boolean = false, onDismiss: () -> Unit) {
-    var burst by remember { mutableIntStateOf(0) }
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(burst) {
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(1300))
-    }
-    Dialog(onDismissRequest = onDismiss) {
-        val shape = CouiShape(24.dp, 2.5f)
-        val gold = Color(0xFFFFD68B)
-        Box(
-            Modifier.fillMaxWidth().height(460.dp).clip(shape)
-                .background(Color.Black).border(0.75.dp, gold.copy(alpha = 0.55f), shape),
-        ) {
-            Image(
-                painterResource(R.drawable.profile_new_year_palace), null,
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(295.dp), contentScale = ContentScale.Crop,
-            )
-            Canvas(Modifier.fillMaxSize()) {
-                val fraction = progress.value
-                val origin = Offset(size.width * if (burst % 2 == 0) 0.74f else 0.27f, size.height * 0.32f)
-                for (i in 0 until 32) {
-                    val angle = i * Math.PI / 16
-                    val distance = size.width * 0.42f * fraction * (0.62f + (i % 5) * 0.08f)
-                    drawCircle(
-                        color = (if (i % 3 == 0) Color(0xFFF9778F) else gold).copy(alpha = (1f - fraction) * 0.9f),
-                        radius = (2.5f - fraction).dp.toPx(),
-                        center = origin + Offset(cos(angle).toFloat() * distance, sin(angle).toFloat() * distance),
-                    )
-                }
-            }
-            Image(
-                painterResource(R.drawable.profile_new_year_title), "2027 新年快乐",
-                Modifier.align(Alignment.TopCenter).padding(top = 48.dp).fillMaxWidth(0.8f).height(118.dp),
-                contentScale = ContentScale.Fit,
-            )
-            ProfileIconButton(Icons.Rounded.Close, "关闭跨年预览", onDismiss, Modifier.align(Alignment.TopEnd).padding(10.dp))
-            Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                LiquidButton(
-                    "点亮烟花", { burst++ },
-                    accentColor = Color(0xFF9A391D),
-                )
-                if (autoTriggered) {
-                    LiquidButton(
-                        "进入科小喵", onDismiss,
-                        primary = false,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

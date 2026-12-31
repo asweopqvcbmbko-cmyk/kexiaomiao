@@ -267,7 +267,8 @@ fun MainShellScreen(
     var showEvaluation by rememberSaveable { mutableStateOf(false) }
     var electiveInitialBucket by rememberSaveable { mutableStateOf<String?>(null) }
     var showGuide by rememberSaveable { mutableStateOf(false) }
-    var showAutoNewYearSplash by rememberSaveable { mutableStateOf(false) }
+    var showNewYearSplash by rememberSaveable { mutableStateOf(false) }
+    var newYearSplashPreview by rememberSaveable { mutableStateOf(false) }
     val appContext = LocalContext.current
     val floatingCatPrefs = remember(appContext) {
         appContext.getSharedPreferences("kxm_floating_cat", android.content.Context.MODE_PRIVATE)
@@ -414,13 +415,14 @@ fun MainShellScreen(
     val showOnboarding = (!onboardingCompleted && !onboardingExitCommitted) || forceShowOnboarding
     LaunchedEffect(today, showOnboarding) {
         if (showOnboarding) return@LaunchedEffect
-        val in2027Window = today.year == 2027 && today.monthValue == 1 && today.dayOfMonth in 1..3
+        val in2027Window = cn.edu.haust.campusassistant.feature.profile.isNewYear2027SplashWindow(today)
         if (!in2027Window) return@LaunchedEffect
         val prefs = appContext.getSharedPreferences("kxm_new_year_splash", android.content.Context.MODE_PRIVATE)
         val dayKey = today.toString()
         if (prefs.getString("last_shown_day", null) != dayKey) {
             prefs.edit().putString("last_shown_day", dayKey).apply()
-            showAutoNewYearSplash = true
+            newYearSplashPreview = false
+            showNewYearSplash = true
         }
     }
     val homeLayer = rememberGraphicsLayer()
@@ -797,7 +799,10 @@ fun MainShellScreen(
                                     forceShowOnboarding = true
                                 }
                             },
-                            onPreviewNewYearSplash = { showAutoNewYearSplash = true },
+                            onPreviewNewYearSplash = {
+                                newYearSplashPreview = true
+                                showNewYearSplash = true
+                            },
                             onLogin = viewModel::openLogin,
                             onSwitch = { viewModel.logout(switchIdentity = true) },
                             onLogout = { viewModel.logout() },
@@ -904,7 +909,7 @@ fun MainShellScreen(
             }
         }
         ShellFloatingCatHost(
-            visible = floatingCatEnabled && !update.promptVisible && !anySubpageOpen && !profileDetailVisible && !showOnboarding && !showAutoNewYearSplash && !login.visible && webAuth == null,
+            visible = floatingCatEnabled && !update.promptVisible && !anySubpageOpen && !profileDetailVisible && !showOnboarding && !showNewYearSplash && !login.visible && webAuth == null,
             opened = floatingCatOpened,
             onOpenedChange = { floatingCatOpened = it },
             onHidePet = {
@@ -1149,8 +1154,11 @@ fun MainShellScreen(
             }
         }
 
-        if (showAutoNewYearSplash && !showOnboarding) {
-            NewYearSplashOverlay(autoTriggered = true) { showAutoNewYearSplash = false }
+        if (showNewYearSplash && !showOnboarding) {
+            NewYearSplashOverlay(
+                autoTriggered = !newYearSplashPreview,
+                previewMode = newYearSplashPreview,
+            ) { showNewYearSplash = false }
         }
         if (showOnboarding) {
             OnboardingOverlay(
@@ -1171,7 +1179,7 @@ fun MainShellScreen(
     }
     }
 
-    if (update.promptVisible && !showOnboarding && !showAutoNewYearSplash && !login.visible && webAuth == null) {
+    if (update.promptVisible && !showOnboarding && !showNewYearSplash && !login.visible && webAuth == null) {
         update.available?.let { availableManifest ->
             AutoUpdatePushDialog(
                 manifest = availableManifest,
