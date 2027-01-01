@@ -46,3 +46,14 @@ for(const [id,lines,elevated] of [["kaiyuan",259,67],["xiyuan",114,22]]){
     assert.ok(entries.some(p=>p.road&&p.min>15))
   })
 }
+
+test("kaiyuan 3D roof details skip gongjiao-1..5 and avoid floating +1.2m roofs",()=>{
+  const bundle=readFileSync(new URL("../main/assets/map-web/assets/kaiyuan-reflections-DaouyG6G.js",import.meta.url),"utf8")
+  for(const id of ["gongjiao-1","gongjiao-2","gongjiao-3","gongjiao-4","gongjiao-5"]){
+    assert.ok(bundle.includes(`"${id}"`),`expected ${id} in kaiyuan skip set`)
+  }
+  assert.equal(bundle.includes('/^gongjiao-[1-5]$/.test(t)?21.4'),false,"must not draw skewed gongjiao-1..5 roof overlay")
+  assert.equal(bundle.includes('t==="r-14295483"?24.4'),false,"r-14295483 roof must align flush with geoHeight 23m")
+  assert.equal(bundle.includes(':r+1.2}'),false,"kaiyuan roof eaves must align flush with geoHeight")
+  assert.ok(bundle.includes('if(n==="kaiyuan")continue;'),"kaiyuan GLB already has native two-tier roofs")
+})
