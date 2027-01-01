@@ -716,6 +716,7 @@ fun LiquidSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    pagerPosition: Float? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -726,6 +727,7 @@ fun LiquidSegmentedControl(
         onSelect = onSelect,
         modifier = modifier,
         itemHeight = 40.dp,
+        pagerPosition = pagerPosition,
     ) { index ->
         Text(
             text = items[index],

@@ -1,11 +1,15 @@
 package cn.edu.haust.campusassistant.feature.home
 
 import android.content.Context
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -48,6 +52,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import cn.edu.haust.campusassistant.core.designsystem.MotionBottomPanel
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1070,18 +1076,29 @@ internal fun HomeScheduleCard(
 internal fun HomeCampusCardDialog(
     summary: HomeCardSummary,
     onDismiss: () -> Unit,
+    source: Rect? = null,
 ) {
     val iris = IrisKeepsake.palette
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { HomeToolBadge(HomeModule.CARD, 46.dp) },
-        title = { Text("校园卡", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(summary.headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = iris.ink)
-                Text(summary.detail, style = MaterialTheme.typography.bodySmall, color = iris.grey, lineHeight = 20.sp)
-            }
-        },
-        confirmButton = { LiquidButton(text = "知道了", onClick = onDismiss) },
-    )
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    MotionBottomPanel(source, onDismiss, fraction = 0.48f) { close ->
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            HomeToolBadge(HomeModule.CARD, 46.dp)
+            Text("校园卡", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(summary.headline, style = MaterialTheme.typography.titleMedium, color = iris.ink)
+            Text(summary.detail, style = MaterialTheme.typography.bodySmall, color = iris.grey, lineHeight = 20.sp)
+            LiquidButton(
+                text = "打开我i科大",
+                onClick = {
+                    runCatching { uriHandler.openUri("https://i.haust.edu.cn") }
+                        .onFailure { Toast.makeText(context, "无法打开我i科大，请检查浏览器", Toast.LENGTH_SHORT).show() }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LiquidButton(text = "关闭", onClick = close, primary = false, modifier = Modifier.fillMaxWidth())
+        }
+    }
 }

@@ -41,6 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import cn.edu.haust.campusassistant.core.designsystem.MotionDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +79,7 @@ internal fun ChaoxingBrowserDialog(
     onOpenDownload: (ChaoxingDownloadRecord) -> Unit,
     onOpenExternal: (String) -> Unit,
     onDismiss: () -> Unit,
+    source: Rect? = null,
 ) {
     val context = LocalContext.current
     val iris = IrisKeepsake.palette
@@ -89,14 +92,16 @@ internal fun ChaoxingBrowserDialog(
     var banner by remember(url) { mutableStateOf<ActiveDownloadBanner?>(null) }
     val downloads = remember(url) { mutableSetOf<String>() }
     val visibleTransfer = remember(url) { mutableStateOf<Any?>(null) }
-    val goBack = {
-        val webView = webViewRef
-        if (webView != null && webView.canGoBack()) webView.goBack() else onDismiss()
-    }
-    Dialog(
-        onDismissRequest = goBack,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
-    ) {
+    MotionDialog(
+        source = source,
+        onDismiss = onDismiss,
+        canClose = { webViewRef?.canGoBack() != true },
+        onBackLayer = { webViewRef?.goBack() },
+    ) { close, _ ->
+        val goBack = {
+            val webView = webViewRef
+            if (webView?.canGoBack() == true) webView.goBack() else close()
+        }
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = iris.ground,
@@ -137,7 +142,7 @@ internal fun ChaoxingBrowserDialog(
                     IrisIconAction({ onOpenExternal(webViewRef?.url ?: url) }) {
                         Icon(Icons.Outlined.OpenInBrowser, "外部浏览器打开", tint = iris.ink)
                     }
-                    IrisIconAction(onDismiss) {
+                    IrisIconAction(close) {
                         Icon(Icons.Outlined.Close, "关闭页面", tint = iris.ink)
                     }
                 }

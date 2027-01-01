@@ -167,6 +167,15 @@ class ChaoxingRepository @Inject constructor(
         prefs.edit().putString(KEY_DOWNLOAD_HISTORY, json.encodeToString(next)).apply()
     }
 
+    fun restoreDownloadHistory(records: List<ChaoxingDownloadRecord>) {
+        val next = (_downloadHistory.value + records)
+            .distinctBy { it.id }
+            .sortedByDescending { it.savedAt }
+            .take(50)
+        _downloadHistory.value = next
+        prefs.edit().putString(KEY_DOWNLOAD_HISTORY, json.encodeToString(next)).apply()
+    }
+
     suspend fun fetchDashboard(force: Boolean = false): ScrapeResult<ChaoxingDashboard> {
         if (_settings.value.examSafeMode) {
             cachedDashboard?.let { return ScrapeResult.StaleCache(it, it.fetchedAtEpochMs, "考试安全模式已开启，已暂停同步") }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -45,6 +46,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import cn.edu.haust.campusassistant.core.designsystem.MotionBottomPanel
+import cn.edu.haust.campusassistant.core.designsystem.motionBoundsOnScreen
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -787,6 +793,9 @@ private fun GradesListRowCard(
     onToggleFactor: () -> Unit,
 ) {
     val iris = IrisKeepsake.palette
+    var inspect by remember(grade) { mutableStateOf(false) }
+    var source by remember(grade) { mutableStateOf<Rect?>(null) }
+    val rowCoordinates = remember(grade) { arrayOfNulls<LayoutCoordinates>(1) }
     val gp = gradePoint(grade)
     val cp = if (gp != null && grade.credits.isFinite() && grade.credits > 0) grade.credits * gp * factor else null
     val peBucket = PublicElectiveCalculator.normalizeBucket(grade.category)
@@ -805,9 +814,12 @@ private fun GradesListRowCard(
     IrisCard(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (excluded) 0.45f else 1f),
+            .alpha(if (excluded) 0.45f else 1f)
+            .onGloballyPositioned { rowCoordinates[0] = it },
         shape = CouiShape(16.dp, 2.5f),
-        onClick = if (simMode) onToggleExclude else null,
+        onClick = if (simMode) onToggleExclude else {
+            { source = rowCoordinates[0]?.motionBoundsOnScreen(); inspect = true }
+        },
     ) {
         Row(
             modifier = Modifier
@@ -908,6 +920,21 @@ private fun GradesListRowCard(
                     color = iris.grey,
                     maxLines = 1,
                 )
+            }
+        }
+    }
+    if (inspect) {
+        MotionBottomPanel(source, onDismiss = { inspect = false }, fraction = 0.52f) { close ->
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(grade.courseName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(grade.scoreText.ifBlank { "成绩未公布" }, style = MaterialTheme.typography.headlineSmall)
+                if (grade.courseCode.isNotBlank()) Text("课程编号 ${grade.courseCode}", color = iris.grey)
+                detailParts.forEach { Text(it, color = iris.body) }
+                if (gp != null) Text("绩点 ${String.format(Locale.ROOT, "%.2f", gp)}", color = iris.body)
+                LiquidButton("关闭成绩详情", onClick = close, modifier = Modifier.fillMaxWidth())
             }
         }
     }

@@ -33,6 +33,8 @@ sealed interface ChargeGuideModal {
     data object LivePromoted : ChargeGuideModal
 }
 
+data class ChargeWatchRemoval(val row: ChargerSiteRow, val stationId: String? = null, val connectorId: String? = null)
+
 data class ChargersUiState(
     val snapshot: ChargerSnapshot = ChargerSnapshot(),
     val announcements: List<ChargerAnnouncement> = emptyList(),
@@ -50,6 +52,7 @@ data class ChargersUiState(
     val locating: Boolean = false,
     val message: String? = null,
     val guideModal: ChargeGuideModal? = null,
+    val watchRemoval: ChargeWatchRemoval? = null,
 )
 
 @HiltViewModel
@@ -136,35 +139,51 @@ class ChargersViewModel @Inject constructor(
         _uiState.update { it.copy(guideModal = null) }
     }
 
-    fun toggleWatch(row: ChargerSiteRow) = runWatchUpdate(
+    fun toggleWatch(row: ChargerSiteRow) = updateStationWatch(row)
+
+    private fun updateStationWatch(row: ChargerSiteRow, restore: Boolean = false) = runWatchUpdate(
         targetKey = row.key,
-        onEnabledGuide = { ChargeGuideModal.SubscribeBg },
+        onEnabledGuide = if (restore) null else ({ ChargeGuideModal.SubscribeBg }),
+        removal = ChargeWatchRemoval(row),
     ) { current ->
-        val enable = row.key !in current
+        val enable = restore || row.key !in current
         val saved = repository.setStationWatch(row, enable).getOrThrow()
         Triple(row.key, enable, saved)
     }
 
-    fun togglePortWatch(row: ChargerSiteRow, stationId: String, connectorId: String) {
+    fun togglePortWatch(row: ChargerSiteRow, stationId: String, connectorId: String) = updatePortWatch(row, stationId, connectorId)
+
+    private fun updatePortWatch(row: ChargerSiteRow, stationId: String, connectorId: String, restore: Boolean = false) {
         val portKey = ChargerCore.notifyPortKeyOf(row.provider, stationId, connectorId)
         if (portKey.isBlank()) return
         runWatchUpdate(
             targetKey = portKey,
-            onEnabledGuide = { ChargeGuideModal.SubscribePort(row, stationId, connectorId) },
+            onEnabledGuide = if (restore) null else ({ ChargeGuideModal.SubscribePort(row, stationId, connectorId) }),
+            removal = ChargeWatchRemoval(row, stationId, connectorId),
         ) { current ->
-            val enable = portKey !in current
+            val enable = restore || portKey !in current
             val saved = repository.setPortWatch(row, stationId, connectorId, enable).getOrThrow()
             Triple(portKey, enable, saved)
         }
     }
 
+    fun settleWatchRemoval(removal: ChargeWatchRemoval, restore: Boolean) {
+        if (_uiState.value.watchRemoval !== removal) return
+        _uiState.update { it.copy(watchRemoval = null) }
+        if (!restore) return
+        val (row, station, connector) = removal
+        if (station != null && connector != null) updatePortWatch(row, station, connector, restore = true)
+        else updateStationWatch(row, restore = true)
+    }
+
     private fun runWatchUpdate(
         targetKey: String,
         onEnabledGuide: (() -> ChargeGuideModal)? = null,
+        removal: ChargeWatchRemoval,
         action: suspend (Set<String>) -> Triple<String, Boolean, Set<String>>,
     ) {
         if (_uiState.value.watchBusyKey != null) return
-        _uiState.update { it.copy(watchBusyKey = targetKey, message = null) }
+        _uiState.update { it.copy(watchBusyKey = targetKey, message = null, watchRemoval = null) }
         viewModelScope.launch {
             try {
                 watchLock.withLock {
@@ -174,6 +193,7 @@ class ChargersViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 watched = saved,
+                                watchRemoval = removal.takeIf { !enable && key !in saved },
                                 guideModal = if (enable && (key in saved) && onEnabledGuide != null) {
                                     if (!granted && !key.startsWith("port:")) ChargeGuideModal.LivePermission
                                     else onEnabledGuide()
@@ -190,7 +210,7 @@ class ChargersViewModel @Inject constructor(
                             else -> "已关闭该站点提醒"
                         }
                     }.onSuccess { message ->
-                        _uiState.update { it.copy(message = message) }
+                        _uiState.update { if (it.watchRemoval == null) it.copy(message = message) else it }
                     }.onFailure { failure ->
                         if (failure is CancellationException) throw failure
                         _uiState.update { it.copy(message = failure.message ?: "提醒订阅失败") }

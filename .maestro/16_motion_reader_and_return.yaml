@@ -1,0 +1,19 @@
+# Run with a populated charger feed and a station that has a notice image.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "充电桩"
+- scrollUntilVisible:
+    element: "${SITE}"
+    direction: DOWN
+- tapOn: "${SITE}"
+- scrollUntilVisible:
+    element: "充电须知配图（点击放大）"
+    direction: DOWN
+- tapOn: "充电须知配图（点击放大）"
+- assertVisible: "充电须知大图"
+- back
+- waitForAnimationToEnd
+- assertNotVisible: "充电须知大图"
+- assertVisible: "充电须知配图（点击放大）"
+- assertVisible: "刷新站点"

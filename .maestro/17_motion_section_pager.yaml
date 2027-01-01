@@ -1,0 +1,17 @@
+# 在已完成引导的冬夜 UI 上运行，横滑资料与校园消息的正文。
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "资料&信息"
+- tapOn: "资料库"
+- assertVisible: "搜索课程、教材、讲义或试卷"
+- swipe:
+    start: 83%, 58%
+    end: 16%, 58%
+    duration: 380
+- assertVisible: "筛选校园信息"
+- swipe:
+    start: 16%, 58%
+    end: 83%, 58%
+    duration: 380
+- assertVisible: "搜索课程、教材、讲义或试卷"

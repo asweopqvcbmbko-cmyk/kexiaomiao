@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,11 +102,13 @@ private fun IrisStateCard(
     }
 }
 
+internal val LocalMotionPageVisible = staticCompositionLocalOf { true }
+
 /** Only draw the pulse, keep text, layout and accessibility stable. */
 @Composable
 fun IrisLoadingState(label: String, modifier: Modifier = Modifier) {
     val iris = IrisKeepsake.palette
-    val pulse = if (LocalVisualEffectMode.current == VisualEffectMode.LOW_POWER) null else {
+    val pulse = if (LocalVisualEffectMode.current == VisualEffectMode.LOW_POWER || !LocalMotionPageVisible.current) null else {
         rememberInfiniteTransition(label = "Loading").animateFloat(
             0.45f, 0.86f, infiniteRepeatable(tween(980), RepeatMode.Reverse), label = "Skeleton opacity",
         )

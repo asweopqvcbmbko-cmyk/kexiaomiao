@@ -3,6 +3,7 @@ package cn.edu.haust.campusassistant.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.edu.haust.campusassistant.core.designsystem.IrisKeepsake
 import cn.edu.haust.campusassistant.core.designsystem.KeXiaoMiaoTheme
@@ -110,6 +114,23 @@ class ResourcesVisualParityTest {
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/ui_style_winter_resources.png")
         composeRule.onNodeWithText("成绩绩点").performClick()
         composeRule.onNodeWithText("登录教务后查看成绩与绩点").assertIsDisplayed()
+    }
+
+    @Test
+    fun bodySwipeSwitchesSectionsAndReturnsToTheCatalog() {
+        composeRule.setContent {
+            KeXiaoMiaoTheme(darkTheme = false, uiStyle = UiStyle.WINTER) {
+                ResourcesContent(
+                    state = sampleState(),
+                    noticesContent = { Text("校园公告正文") },
+                )
+            }
+        }
+        composeRule.onNodeWithText("河科汇资料库 · ", substring = true).assertIsDisplayed()
+        composeRule.onRoot().performTouchInput { swipeLeft() }
+        composeRule.onNodeWithText("校园公告正文").assertIsDisplayed()
+        composeRule.onRoot().performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("河科汇资料库 · ", substring = true).assertIsDisplayed()
     }
 
     @Test

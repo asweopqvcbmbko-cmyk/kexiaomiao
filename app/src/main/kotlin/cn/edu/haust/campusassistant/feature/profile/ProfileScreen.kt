@@ -56,11 +56,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Alarm
@@ -84,9 +82,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -99,10 +95,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.outlined.Search
+import cn.edu.haust.campusassistant.core.designsystem.MotionBottomPanel
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -478,58 +475,16 @@ fun ProfileScreen(
                 scrollCollapseProgress = { headerCollapse.value },
                 modifier = listModifier.background(iris.ground),
                 headerExtra = {
-                    if (uiStyle == UiStyle.WINTER) {
-                        if (searchOpen || searchQuery.isNotEmpty()) WinterSearchBar(
+                    if (uiStyle != UiStyle.WINTER || searchOpen || searchQuery.isNotEmpty()) {
+                        WinterSearchBar(
                             query = searchQuery,
                             onQueryChange = {
                                 searchQuery = it
                                 listState.requestScrollToItem(0)
                             },
-                            placeholder = "搜索设置项（外观、闹钟、校区、更新…）",
+                            placeholder = if (uiStyle == UiStyle.WINTER) "搜索设置项（外观、闹钟、校区、更新…）" else "搜索设置项",
+                            accessibilityLabel = "搜索设置项",
                         )
-                    } else Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .clip(CouiShape(22.dp, 2.5f))
-                            .background(iris.chip)
-                            .padding(start = 14.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Outlined.Search, null, tint = iris.grey, modifier = Modifier.size(18.dp))
-                        Box(Modifier.weight(1f).padding(vertical = 9.dp)) {
-                            if (searchQuery.isEmpty()) {
-                                Text("搜索设置项", style = MaterialTheme.typography.bodyMedium, color = iris.grey)
-                            }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = {
-                                    searchQuery = it
-                                    listState.requestScrollToItem(0)
-                                },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = iris.ink),
-                                cursorBrush = SolidColor(iris.iris),
-                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "搜索设置项" },
-                            )
-                        }
-                        if (searchQuery.isNotEmpty()) {
-                            LiquidCircleButton(
-                                onClick = {
-                                    searchQuery = ""
-                                    listState.requestScrollToItem(0)
-                                },
-                                size = 34.dp,
-                                contentDescription = "清空搜索",
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = null,
-                                    modifier = Modifier.align(Alignment.Center).size(17.dp),
-                                    tint = iris.ink,
-                                )
-                            }
-                        }
                     }
                 },
             ) { headerInsets ->
@@ -655,7 +610,7 @@ fun ProfileScreen(
     }
 
     when (activeModal) {
-        ProfileModal.THEME -> ProfileSheet(onDismiss = closeSheet) {
+        ProfileModal.THEME -> ProfileSheet(onDismiss = closeSheet) { close ->
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -667,7 +622,7 @@ fun ProfileScreen(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
-                LiquidCircleButton(onClick = closeSheet, contentDescription = "关闭", size = 44.dp) {
+                LiquidCircleButton(onClick = close, contentDescription = "关闭", size = 44.dp) {
                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.align(Alignment.Center), tint = iris.ink)
                 }
             }
@@ -714,7 +669,7 @@ fun ProfileScreen(
                 Text("平板或横屏大屏（≥ 600dp）下生效，也可点侧栏底部按钮一键换边", style = MaterialTheme.typography.bodySmall, color = iris.grey)
             }
         }
-        ProfileModal.CAMPUS -> ProfileSheet(onDismiss = closeSheet) {
+        ProfileModal.CAMPUS -> ProfileSheet(onDismiss = closeSheet, fraction = 0.52f) { close ->
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -726,7 +681,7 @@ fun ProfileScreen(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
-                LiquidCircleButton(onClick = closeSheet, contentDescription = "关闭", size = 44.dp) {
+                LiquidCircleButton(onClick = close, contentDescription = "关闭", size = 44.dp) {
                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.align(Alignment.Center), tint = iris.ink)
                 }
             }
@@ -785,7 +740,7 @@ fun ProfileScreen(
     }
 
     if (accountActionsOpen) {
-        ProfileSheet(onDismiss = closeAccountActions) {
+        ProfileSheet(onDismiss = closeAccountActions, fraction = 0.53f) { _ ->
             Text("教务账号", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (signedIn) {
                 Text(
@@ -888,16 +843,11 @@ fun ProfileScreen(
 @Composable
 private fun ProfileSheet(
     onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+    fraction: Float = 0.82f,
+    content: @Composable ColumnScope.(() -> Unit) -> Unit,
 ) {
     val iris = IrisKeepsake.palette
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = iris.ground,
-        contentColor = iris.ink,
-        shape = CouiShape(26.dp, 2.5f),
-    ) {
+    MotionBottomPanel(source = null, onDismiss = onDismiss, fraction = fraction) { close ->
         val backdrop = rememberOpticalBackdrop()
         Box(Modifier.fillMaxWidth()) {
             Box(
@@ -910,8 +860,7 @@ private fun ProfileSheet(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                         .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    content = content,
-                )
+                ) { content(close) }
             }
         }
     }

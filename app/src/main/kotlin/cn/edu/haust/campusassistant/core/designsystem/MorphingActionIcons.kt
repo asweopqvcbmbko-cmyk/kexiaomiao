@@ -368,7 +368,7 @@ fun MorphingDownloadIcon(
         }
     }
 
-    val spinAngle = if (state.status == DownloadVisualState.INDETERMINATE && !lowPower) {
+    val spinAngle = if (state.status == DownloadVisualState.INDETERMINATE && !lowPower && LocalMotionPageVisible.current) {
         val inf = rememberInfiniteTransition(label = "downloadSpin")
         val deg by inf.animateFloat(
             initialValue = 0f,

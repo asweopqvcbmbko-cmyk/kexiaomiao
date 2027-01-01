@@ -408,7 +408,7 @@ fun CatPullToRefreshContainer(
                 CatPullVisualPhase.ARMED -> iris.iris
                 else -> iris.grey
             }
-            val busyTilt = if (visualPhase == CatPullVisualPhase.REFRESHING && !lowPower) {
+            val busyTilt = if (visualPhase == CatPullVisualPhase.REFRESHING && !lowPower && LocalMotionPageVisible.current) {
                 val inf = rememberInfiniteTransition(label = "catPullBusy")
                 val tilt by inf.animateFloat(
                     initialValue = -6f,

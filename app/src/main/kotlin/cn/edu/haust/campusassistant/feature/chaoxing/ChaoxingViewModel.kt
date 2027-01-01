@@ -247,6 +247,13 @@ class ChaoxingViewModel @Inject constructor(
 
     fun removeDownloadHistory(id: String) = repository.removeDownloadHistory(id)
 
+    fun restoreDownloadHistory(records: List<ChaoxingDownloadRecord>) {
+        val state = _uiState.value
+        if (!state.loggingOut && !state.showLogin && !state.authExpired && state.dashboard != null) {
+            repository.restoreDownloadHistory(records)
+        }
+    }
+
     fun openLogin() {
         val state = _uiState.value
         if (state.loading || state.loggingOut || state.showLogin || state.settings.examSafeMode) return

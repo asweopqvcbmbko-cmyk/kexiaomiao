@@ -58,6 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -297,6 +298,7 @@ fun Campus3DMapView(
     onLoaded: (LoadedCampusGeoData) -> Unit = {},
     onSelectPoi: (CampusBuildingPoi) -> Unit = {},
     onTapEmpty: () -> Unit = {},
+    onSelectPoiAt: ((CampusBuildingPoi, Offset?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -312,6 +314,7 @@ fun Campus3DMapView(
     val latestLoaded by rememberUpdatedState(loaded)
     val latestCampusId by rememberUpdatedState(campusId)
     val latestOnSelectPoi by rememberUpdatedState(onSelectPoi)
+    val latestOnSelectPoiAt by rememberUpdatedState(onSelectPoiAt)
     val latestOnTapEmpty by rememberUpdatedState(onTapEmpty)
     val latestPaused by rememberUpdatedState(paused)
 
@@ -348,7 +351,11 @@ fun Campus3DMapView(
                 val id = obj.optString("id")
                 val poi = latestLoaded?.takeIf { it.campusId == latestCampusId }
                     ?.pois?.firstOrNull { it.id == id } ?: return@select
-                latestOnSelectPoi(poi)
+                val x = obj.optDouble("touchX")
+                val y = obj.optDouble("touchY")
+                val touch = if (x in 0.0..1.0 && y in 0.0..1.0) Offset(x.toFloat(), y.toFloat()) else null
+                val handler = latestOnSelectPoiAt
+                if (handler != null) handler(poi, touch) else latestOnSelectPoi(poi)
             },
             onTapEmptyCallback = { if (!latestPaused) latestOnTapEmpty() },
         )
@@ -447,7 +454,9 @@ fun CampusMapScreen(
     var resetSequence by remember { mutableIntStateOf(0) }
     var initialBuildingPending by remember(initialBuildingHint) { mutableStateOf(!initialBuildingHint.isNullOrBlank()) }
 
-    fun select(poi: CampusBuildingPoi?) {
+    var poiOrigin by remember { mutableStateOf<Offset?>(null) }
+    fun select(poi: CampusBuildingPoi?, origin: Offset? = null) {
+        if (poi != null) poiOrigin = origin
         selectedPoi = poi
         searchQuery = ""
         searchExpanded = false
@@ -501,7 +510,7 @@ fun CampusMapScreen(
                         }
                     }
                 },
-                onSelectPoi = ::select,
+                onSelectPoiAt = ::select,
                 onTapEmpty = { select(null) },
             )
         }
@@ -608,6 +617,7 @@ fun CampusMapScreen(
                 onClassrooms = onOpenClassroomsForBuilding,
                 maxHeight = maxHeight * 0.5f,
                 onHeight = { panelHeight = it },
+                origin = poiOrigin,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

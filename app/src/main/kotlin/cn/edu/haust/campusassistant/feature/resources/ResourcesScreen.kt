@@ -56,6 +56,9 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import cn.edu.haust.campusassistant.core.designsystem.rememberFavoriteToggleWithUndo
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,9 +77,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.runtime.CompositionLocalProvider
+import cn.edu.haust.campusassistant.core.designsystem.rememberSectionPager
+import cn.edu.haust.campusassistant.core.designsystem.LocalMotionPageVisible
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import cn.edu.haust.campusassistant.core.designsystem.motionBoundsOnScreen
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -319,7 +331,10 @@ fun ResourcesContent(
     var discipline by rememberSaveable { mutableStateOf("全部") }
     var visibleCount by rememberSaveable { mutableIntStateOf(RESOURCE_PAGE_SIZE) }
     var aiCategory by rememberSaveable { mutableStateOf("全部") }
+    val favoriteSnackbar = remember { SnackbarHostState() }
+    val toggleFavorite = rememberFavoriteToggleWithUndo(state.favorites, onToggleFavorite, favoriteSnackbar, "已取消收藏资料")
     var previewResource by remember { mutableStateOf(initialPreviewResource) }
+    var previewSource by remember { mutableStateOf<Rect?>(null) }
     var openAiItem by remember { mutableStateOf<AiNewsItem?>(null) }
     var openCampusItem by remember { mutableStateOf<HubArticle?>(null) }
 
@@ -392,7 +407,11 @@ fun ResourcesContent(
     val aiKeys = remember(filteredAi) { filteredAi.itemKeys("ai") { it.id.ifBlank { it.title } } }
     val noticeKeys = remember(catalog.announcements) { catalog.announcements.itemKeys("notice") { it.id.ifBlank { it.title } } }
     val jobKeys = remember(catalog.jobs) { catalog.jobs.itemKeys("job") { it.id.ifBlank { it.title } } }
-    val list = key(hubTab) { rememberLazyListState() }
+    val sectionLists = ResourcesHubTab.entries.associateWith { page ->
+        key(page) { rememberLazyListState() }
+    }
+    val list = sectionLists.getValue(hubTab)
+    val embeddedState = rememberSaveableStateHolder()
     val collapseProgress = rememberLazyListCollapseProgress(list)
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -415,8 +434,10 @@ fun ResourcesContent(
         }
     }
     val tabs = shownTabs.map { it.label }
-
     val focus = LocalFocusManager.current
+    val selectTab: (Int) -> Unit = { index -> focus.clearFocus(); hubTab = shownTabs[index] }
+    val pager = key(shownTabs) { rememberSectionPager(shownTabs.size, shownTabs.indexOf(hubTab).coerceAtLeast(0), selectTab) }
+
     val offline = state.syncNote == "离线缓存" || state.ugcCatalogOffline
 
 
@@ -543,27 +564,36 @@ fun ResourcesContent(
                     }
                     WinterTabItem(label, unreadDot = it == ResourcesHubTab.NOTICES && noticeUnreadCount > 0)
                 },
+                pagerPosition = { pager.currentPage + pager.currentPageOffsetFraction },
                 selectedIndex = shownTabs.indexOf(hubTab).coerceAtLeast(0),
-                onSelect = { focus.clearFocus(); hubTab = shownTabs[it] },
+                onSelect = selectTab,
             ) else LiquidSegmentedControl(
                 items = tabs,
                 selectedIndex = shownTabs.indexOf(hubTab).coerceAtLeast(0),
-                onSelect = { focus.clearFocus(); hubTab = shownTabs[it] },
+                onSelect = selectTab,
+                pagerPosition = pager.currentPage + pager.currentPageOffsetFraction,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
     ) { insets ->
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { shownTabs[it].name }) { page ->
+        val hubTab = shownTabs[page]
+        val list = sectionLists.getValue(hubTab)
+        val active = page == pager.settledPage && LocalMotionPageVisible.current
+        CompositionLocalProvider(LocalMotionPageVisible provides active) section@{
         if (hubTab == ResourcesHubTab.NOTICES || hubTab == ResourcesHubTab.MENTORS) {
             Box(Modifier.fillMaxSize().padding(top = insets.calculateTopPadding())) {
-                if (hubTab == ResourcesHubTab.NOTICES) noticesContent?.invoke(bottomPadding)
-                else mentorsContent?.invoke(bottomPadding)
+                embeddedState.SaveableStateProvider(hubTab.name) {
+                    if (hubTab == ResourcesHubTab.NOTICES) noticesContent?.invoke(bottomPadding)
+                    else mentorsContent?.invoke(bottomPadding)
+                }
             }
-            return@LiquidDetailScaffold
+            return@section
         }
         val resRefreshing = if (hubTab == ResourcesHubTab.GPA) gradesRefreshing else state.syncing
         CatPullToRefreshContainer(
             refreshing = resRefreshing,
-            enabled = !resRefreshing,
+            enabled = active && !resRefreshing,
             outcome = when {
                 resRefreshing -> CatRefreshOutcome.REFRESHING
                 state.syncNote == "离线缓存" -> CatRefreshOutcome.FAILURE
@@ -611,37 +641,13 @@ fun ResourcesContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (winter) WinterSearchBar(
+                            WinterSearchBar(
                                 query = query,
                                 onQueryChange = {
                                     query = it
                                     visibleCount = RESOURCE_PAGE_SIZE
                                 },
                                 placeholder = "搜索课程、教材、讲义或试卷",
-                                modifier = Modifier.weight(1f),
-                            ) else OutlinedTextField(
-                                value = query,
-                                onValueChange = {
-                                    query = it
-                                    visibleCount = RESOURCE_PAGE_SIZE
-                                },
-                                placeholder = { Text("搜课程或资料", style = MaterialTheme.typography.bodyMedium, maxLines = 1) },
-                                trailingIcon = if (query.isBlank()) null else ({
-                                    IrisIconAction({ query = "" }) {
-                                        Icon(Icons.Outlined.Close, "清空搜索", tint = iris.grey, modifier = Modifier.size(17.dp))
-                                    }
-                                }),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                                leadingIcon = { Icon(Icons.Outlined.Search, "搜索资料", tint = iris.grey, modifier = Modifier.size(20.dp)) },
-                                singleLine = true,
-                                shape = CircleShape,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = iris.iris,
-                                    unfocusedBorderColor = iris.hairline,
-                                    focusedContainerColor = iris.card,
-                                    unfocusedContainerColor = iris.card,
-                                ),
                                 modifier = Modifier.weight(1f),
                             )
                             LiquidButton(
@@ -748,7 +754,7 @@ fun ResourcesContent(
                                 ExamResourceCard(
                                     pin = pin,
                                     now = now,
-                                    onPreview = { previewResource = it },
+                                    onPreview = { previewSource = null; previewResource = it },
                                     onRequest = {
                                         requestedCourse = pin.occurrence.exam.courseName
                                         ugcOpen = true
@@ -774,12 +780,16 @@ fun ResourcesContent(
                         }
                     } else {
                         itemsIndexed(visibleResources, key = { i, _ -> resourceKeys[i] }, contentType = { _, _ -> "resource" }) { _, item ->
+                            val coordinates = remember(item.id) { arrayOfNulls<LayoutCoordinates>(1) }
                             ResourceCard(
                                 item = item,
                                 favorited = item.id in state.favorites,
-                                onToggleFavorite = { onToggleFavorite(item.id) },
-                                onClick = { previewResource = item },
-                                modifier = Modifier.animateItem(),
+                                onToggleFavorite = { toggleFavorite(item.id) },
+                                onClick = {
+                                    previewSource = coordinates[0]?.motionBoundsOnScreen()
+                                    previewResource = item
+                                },
+                                modifier = Modifier.animateItem().onGloballyPositioned { coordinates[0] = it },
                             )
                         }
                         if (visibleCount < filteredResources.size) {
@@ -1013,6 +1023,8 @@ fun ResourcesContent(
         }
     }
 
+    }
+    }
     if (ugcOpen) {
         HekehuiUgcSheet(
             requestCourse = requestedCourse,
@@ -1025,11 +1037,15 @@ fun ResourcesContent(
         )
     }
 
+    Box(Modifier.fillMaxSize()) {
+        SnackbarHost(favoriteSnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
+    }
     previewResource?.let { res ->
         NativeDocumentPreviewDialog(
             resource = res,
+            source = previewSource,
             favorited = res.id in state.favorites,
-            onToggleFavorite = { onToggleFavorite(res.id) },
+            onToggleFavorite = { toggleFavorite(res.id) },
             onDownloadDocument = onDownloadDocument,
             onOpenFileWithSystem = onOpenFileWithSystem,
             onOpenExternalUrl = onOpenExternalUrl,
@@ -1267,7 +1283,7 @@ private fun ResourceCard(
 ) {
     val iris = IrisKeepsake.palette
     if (LocalUiStyle.current == UiStyle.WINTER) {
-        WinterResourceCard(item, favorited, onToggleFavorite, onClick)
+        WinterResourceCard(item, favorited, onToggleFavorite, onClick, modifier)
         return
     }
     val gallery = item.images.isNotEmpty() || item.fileType.equals("image", ignoreCase = true)
@@ -1324,6 +1340,7 @@ private fun WinterResourceCard(
     favorited: Boolean,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val iris = IrisKeepsake.palette
     val colors = rememberWinterColors()
@@ -1338,7 +1355,7 @@ private fun WinterResourceCard(
         HekehuiParser.formatBytes(item.fileSizeBytes),
     ).filter { it.isNotBlank() }.joinToString(" · ")
 
-    WinterPanel {
+    WinterPanel(modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

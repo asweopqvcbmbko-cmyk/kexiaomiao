@@ -1277,9 +1277,22 @@ fun ScheduleScreen(
                 editLocally(next)
             },
             onDelete = {
-                val next = if (originalKey != null) edits.copy(overrides = edits.overrides - originalKey)
-                else edits.copy(custom = edits.custom.filterNot { it.id == course.id })
-                editLocally(next)
+                val previous = edits
+                val next = if (originalKey != null) previous.copy(overrides = previous.overrides - originalKey)
+                else previous.copy(custom = previous.custom.filterNot { it.id == course.id })
+                val saved = editLocally(next)
+                if (saved) {
+                    weekScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = if (originalKey == null) "已删除课程" else "已恢复原课表",
+                            actionLabel = "撤销",
+                            duration = SnackbarDuration.Short,
+                        )
+                        if (result == SnackbarResult.ActionPerformed && edits == next) editLocally(previous)
+                    }
+                }
+                saved
             },
         )
     }

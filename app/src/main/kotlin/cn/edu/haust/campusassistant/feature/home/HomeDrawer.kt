@@ -64,6 +64,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import cn.edu.haust.campusassistant.core.designsystem.motionBoundsOnScreen
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -251,6 +255,8 @@ internal fun HomeDrawerContent(
     var customModule by remember { mutableStateOf<HomeModule?>(null) }
     var foodIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var openCard by rememberSaveable(data.username) { mutableStateOf(false) }
+    var cardSource by remember { mutableStateOf<Rect?>(null) }
+    val cardCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var openPower by rememberSaveable { mutableStateOf(false) }
     val school = rememberHomeSchoolData(
         username = data.username,
@@ -292,7 +298,12 @@ internal fun HomeDrawerContent(
             else chargerSnapshot.error ?: "按站点查看剩余插口",
         ),
         HomeModule.CARD to HomeCardData(
-            { if (signedIn) openCard = true else onLogin() },
+            {
+                if (signedIn) {
+                    cardSource = cardCoordinates[0]?.motionBoundsOnScreen()
+                    openCard = true
+                } else onLogin()
+            },
             school.card.headline,
             school.card.detail,
         ),
@@ -364,7 +375,8 @@ internal fun HomeDrawerContent(
                             items(heroPinned, key = { it.key }, contentType = { it }) { module ->
                                 val entry = cardData.getValue(module)
                                 val open = if (module == HomeModule.POWER) onOpenElectricity else entry.onOpen
-                                val gestures = Modifier.homeModuleGesture(open, "移到工具") { customModule = module }
+                                val anchor = if (module == HomeModule.CARD) Modifier.onGloballyPositioned { cardCoordinates[0] = it } else Modifier
+                                val gestures = anchor.homeModuleGesture(open, "移到工具") { customModule = module }
                                 when (module) {
                                     HomeModule.FOCUS -> if (nextSlot != null) {
                                         IrisNextClassFocusCard(nextSlot, now, today, gestures)
@@ -408,7 +420,8 @@ internal fun HomeDrawerContent(
                                     ) {
                                         row.forEach { module ->
                                             val entry = cardData.getValue(module)
-                                            val gestures = Modifier
+                                            val anchor = if (module == HomeModule.CARD) Modifier.onGloballyPositioned { cardCoordinates[0] = it } else Modifier
+                                            val gestures = anchor
                                                 .weight(1f)
                                                 .fillMaxHeight()
                                                 .homeModuleGesture(entry.onOpen, "移到工具") { customModule = module }
@@ -505,7 +518,7 @@ internal fun HomeDrawerContent(
         )
     }
     if (openCard) {
-        HomeCampusCardDialog(school.card, onDismiss = { openCard = false })
+        HomeCampusCardDialog(school.card, source = cardSource, onDismiss = { openCard = false })
     }
 }
 

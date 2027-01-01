@@ -35,6 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import cn.edu.haust.campusassistant.core.designsystem.motionBoundsOnScreen
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -118,6 +123,8 @@ internal fun CourseGroupCard(
     }
 }
 
+internal val LocalTaskBrowserSource = staticCompositionLocalOf<(Rect?) -> Unit> { {} }
+
 @Composable
 internal fun TaskRow(
     title: String,
@@ -135,6 +142,8 @@ internal fun TaskRow(
         urgent -> iris.hueRose
         else -> iris.iris
     }
+    val browserSource = LocalTaskBrowserSource.current
+    val rowCoordinates = remember(itemId) { arrayOfNulls<LayoutCoordinates>(1) }
     val stroke = animateFloatAsState(
         if (done && onCheck != null) 1f else 0f,
         tween(durationMillis = if (done) 240 else 130, delayMillis = if (done) 85 else 0),
@@ -148,7 +157,13 @@ internal fun TaskRow(
             TaskCheckCircle(itemId, done, title, if (urgent) iris.hueRose else iris.grey, onCheck)
         } else Spacer(Modifier.width(10.dp))
         Row(
-            Modifier.weight(1f).irisPress(onClick).padding(vertical = 10.dp),
+            Modifier.weight(1f)
+                .onGloballyPositioned { rowCoordinates[0] = it }
+                .irisPress(onClick = {
+                    browserSource(rowCoordinates[0]?.motionBoundsOnScreen())
+                    onClick()
+                })
+                .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

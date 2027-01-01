@@ -42,14 +42,15 @@ import kotlinx.coroutines.CancellationException
 
 internal enum class SharedDetailMotion(
     val duration: Int,
-    interactive: Boolean = false,
+    private val interactive: Boolean = false,
     enterMillis: Int = duration,
     enterDelay: Int = 0,
     exitMillis: Int = duration,
+    separatedPageFade: Boolean = false,
 ) {
     Open(520, enterMillis = 260, enterDelay = 60, exitMillis = 180),
     Close(420, enterMillis = 220, enterDelay = 40, exitMillis = 200),
-    Gesture(420, interactive = true),
+    Gesture(420, interactive = true, separatedPageFade = true),
     Reduced(220, interactive = true);
 
     // Dragging and the release spring already drive progress. Only taps need an easing curve.
@@ -57,8 +58,20 @@ internal enum class SharedDetailMotion(
     val card = tween<Rect>(duration, easing = curve)
     val badge = tween<Rect>(if (interactive) duration else 360, easing = curve)
 
-    val pageEnter = fadeIn(if (interactive) tween(duration, easing = LinearEasing) else tween(enterMillis, enterDelay))
-    val pageExit = fadeOut(if (interactive) tween(duration, easing = LinearEasing) else tween(exitMillis))
+    // Stagger chrome and body opacity so text from both pages does not overlap at mid-gesture.
+    // Shared elements use the full interval and remain visible independently in the overlay.
+    val pageEnter = fadeIn(
+        if (separatedPageFade) tween(210, 210, LinearEasing)
+        else if (interactive) tween(duration, easing = LinearEasing)
+        else tween(enterMillis, enterDelay),
+    )
+    val pageExit = fadeOut(
+        if (separatedPageFade) tween(210, easing = LinearEasing)
+        else if (interactive) tween(duration, easing = LinearEasing)
+        else tween(exitMillis),
+    )
+    val sharedEnter get() = if (interactive) fadeIn(tween(duration, easing = LinearEasing)) else pageEnter
+    val sharedExit get() = if (interactive) fadeOut(tween(duration, easing = LinearEasing)) else pageExit
 
     companion object {
         val settle = spring<Float>(dampingRatio = 1f, stiffness = 340f, visibilityThreshold = 0.005f)
@@ -70,14 +83,18 @@ private enum class BackPhase { Idle, Dragging, Commit, Cancel }
 
 // Going back to the start on the same timeline avoids creating a new 0% transition.
 // This also lets a second drag catch a spring that's still returning to the open page.
-private suspend fun <T> SeekableTransitionState<T>.settleAt(destination: T) {
-    if (destination != currentState || destination == targetState) {
+private suspend fun <T> SeekableTransitionState<T>.settleAt(destination: T, velocity: Float) {
+    if (currentState == targetState || (destination != currentState && destination != targetState)) {
         animateTo(destination, SharedDetailMotion.settle)
         return
     }
     val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    if (scale > 0f && fraction > 0f) {
-        val spring = TargetBasedAnimation(SharedDetailMotion.settle, Float.VectorConverter, fraction, 0f)
+    val finalFraction = if (destination == targetState) 1f else 0f
+    if (scale > 0f && fraction != finalFraction) {
+        val spring = TargetBasedAnimation(
+            SharedDetailMotion.settle, Float.VectorConverter, fraction, finalFraction,
+            initialVelocityVector = Float.VectorConverter.convertToVector(velocity * scale),
+        )
         val start = withFrameNanos { it }
         while (true) {
             val elapsed = withFrameNanos { ((it - start) / scale).toLong() }
@@ -102,6 +119,7 @@ internal fun <T> SharedDetailLayout(
     val state = remember { SeekableTransitionState(target) }
     val transition = rememberTransition(state, label = "SharedDetail")
     var phase by remember(target) { mutableStateOf(BackPhase.Idle) }
+    var releaseVelocity by remember(target) { mutableStateOf(0f) }
     val latestOnBack by rememberUpdatedState(onBack)
     val latestTarget by rememberUpdatedState(target)
     val ownsBack by rememberUpdatedState(backEnabled)
@@ -119,14 +137,14 @@ internal fun <T> SharedDetailLayout(
             }
             BackPhase.Dragging -> Unit
             BackPhase.Commit -> {
-                state.settleAt(backTarget)
+                state.settleAt(backTarget, releaseVelocity)
                 if (phase == BackPhase.Commit && latestTarget == target && ownsBack) {
                     latestOnBack()
                     // The new target resets the phase, even if the ViewModel emits it asynchronously.
                 }
             }
             BackPhase.Cancel -> {
-                state.settleAt(target)
+                state.settleAt(target, releaseVelocity)
                 phase = BackPhase.Idle
             }
         }
@@ -137,6 +155,11 @@ internal fun <T> SharedDetailLayout(
         var reversingOpen = false
         var anchor = 0f
         var ticked = false
+        var lastFraction = 0f
+        var lastNanos = 0L
+        var velocity = 0f
+        fun recentVelocity(): Float =
+            if (System.nanoTime() - lastNanos < 90_000_000L) velocity else 0f
         try {
             events.collect { event ->
                 if (latestTarget != target || !ownsBack) return@collect
@@ -148,11 +171,16 @@ internal fun <T> SharedDetailLayout(
                     phase = BackPhase.Dragging
                 }
                 val fraction = event.progress.coerceIn(0f, 1f)
-                if (reversingOpen) {
-                    state.seekTo(anchor * (1f - fraction), target)
-                } else {
-                    state.seekTo(anchor + (1f - anchor) * fraction, backTarget)
+                val position = if (reversingOpen) anchor * (1f - fraction) else anchor + (1f - anchor) * fraction
+                val now = System.nanoTime()
+                val elapsed = (now - lastNanos) / 1_000_000_000f
+                if (lastNanos != 0L && elapsed >= 0.001f) {
+                    val sample = ((position - lastFraction) / elapsed).coerceIn(-8f, 8f)
+                    velocity += (sample - velocity) * (1f - kotlin.math.exp(-elapsed / 0.024f))
                 }
+                lastNanos = now
+                lastFraction = position
+                state.seekTo(position, if (reversingOpen) target else backTarget)
                 if (!ticked && fraction >= 0.25f) {
                     ticked = true
                     haptics.perform(HapticKind.GESTURE_THRESHOLD)
@@ -163,10 +191,16 @@ internal fun <T> SharedDetailLayout(
             if (latestTarget == target && ownsBack && phase != BackPhase.Commit) {
                 haptics.perform(HapticKind.CLICK)
                 // A hardware back key / three-button navigation sends an empty flow.
-                if (dragged) phase = BackPhase.Commit else latestOnBack()
+                if (dragged) {
+                    releaseVelocity = recentVelocity()
+                    phase = BackPhase.Commit
+                } else latestOnBack()
             }
         } catch (_: CancellationException) {
-            if (dragged && phase == BackPhase.Dragging) phase = BackPhase.Cancel
+            if (dragged && phase == BackPhase.Dragging) {
+                releaseVelocity = recentVelocity()
+                phase = BackPhase.Cancel
+            }
         }
     }
 
@@ -214,8 +248,8 @@ internal fun Modifier.sharedDetailBounds(
             boundsTransform = { _, _ -> spec },
             // Matched bounds are hoisted out of the fading parent. Crossfade their contents
             // on the same clock so text from the outgoing card cannot show through.
-            enter = motion.pageEnter,
-            exit = motion.pageExit,
+            enter = motion.sharedEnter,
+            exit = motion.sharedExit,
             zIndexInOverlay = if (badge) 1f else 0f,
             clipInOverlayDuringTransition = OverlayClip(clipShape),
             resizeMode = resizeMode,

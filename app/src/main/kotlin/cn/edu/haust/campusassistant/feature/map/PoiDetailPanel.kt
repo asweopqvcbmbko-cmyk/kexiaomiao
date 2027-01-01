@@ -1,6 +1,15 @@
 package cn.edu.haust.campusassistant.feature.map
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import cn.edu.haust.campusassistant.core.designsystem.LocalVisualEffectMode
+import cn.edu.haust.campusassistant.core.designsystem.SleepDownMotionSpecs
+import cn.edu.haust.campusassistant.core.designsystem.VisualEffectMode
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +75,7 @@ internal fun PoiDetailPanel(
     modifier: Modifier = Modifier,
     location: Pair<Double, Double>? = null,
     onSchedule: (() -> Unit)? = null,
+    origin: Offset? = null,
 ) {
     // Retain only through exit, never put GPS or the selected place in saved state.
     var previous by remember { mutableStateOf(selected) }
@@ -73,6 +83,15 @@ internal fun PoiDetailPanel(
     val density = LocalDensity.current.density
     val context = LocalContext.current
     val iris = IrisKeepsake.palette
+    val reduced = LocalVisualEffectMode.current == VisualEffectMode.LOW_POWER
+    val position = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val open = remember { Animatable(1f) }
+    LaunchedEffect(selected?.id, origin, reduced) {
+        if (selected != null && origin != null && !reduced) {
+            open.snapTo(0f)
+            open.animateTo(1f, SleepDownMotionSpecs.spatialSpring)
+        } else open.snapTo(1f)
+    }
     IrisPanelTransition(selected != null, modifier) {
         val poi = selected ?: previous ?: return@IrisPanelTransition
         val tip = remember(poi) { poi.desc.ifBlank { CampusMapCatalog.getBuildingGuideTip(poi.name) } }
@@ -80,7 +99,22 @@ internal fun PoiDetailPanel(
         val canFindRoom = poi.category == "teaching" || poi.category == "lab" || poi.category == "library"
         IrisCard(
             Modifier.fillMaxWidth().heightIn(max = maxHeight.coerceAtLeast(122.dp))
-                .onSizeChanged { onHeight((it.height / density).roundToInt()) },
+                .onSizeChanged { onHeight((it.height / density).roundToInt()) }
+                .onGloballyPositioned { position[0] = it }
+                .graphicsLayer {
+                    val start = origin
+                    val coords = position[0]
+                    if (start != null && coords?.isAttached == true) {
+                        var root: LayoutCoordinates = coords
+                        while (root.parentLayoutCoordinates != null) root = checkNotNull(root.parentLayoutCoordinates)
+                        val rest = 1f - open.value.coerceIn(0f, 1f)
+                        val center = coords.positionInRoot() + Offset(size.width / 2, size.height / 2)
+                        translationX = (root.size.width * start.x - center.x) * rest
+                        translationY = (root.size.height * start.y - center.y) * rest
+                        scaleX = 1f - rest * 0.82f
+                        scaleY = scaleX
+                    }
+                },
         ) {
             key(poi.id) {
                 Column(

@@ -50,7 +50,7 @@ function campusData(id) {
   }
   return campuses.get(id)
 }
-function pick(poi) {
+function pick(poi, point) {
   if (rendered?.campusId !== state.campusId || state.paused) return
   if (poi.group) {
     move(focusCamera(state.viewMode, poi.center, map.getZoom() + 0.65, padding()), false)
@@ -66,6 +66,8 @@ function pick(poi) {
         lat: poi.center[1],
         desc: poi.desc ?? "",
         badge: poi.badge ?? "",
+        touchX: point ? point.x / canvas.clientWidth : undefined,
+        touchY: point ? point.y / canvas.clientHeight : undefined,
       }),
     )
   }
@@ -76,7 +78,7 @@ function selectAt(event) {
   for (const hit of hits) {
     const place = lookup.get(hit.properties.id)
     if (place) {
-      pick(place)
+      pick(place, event.point)
       return
     }
   }

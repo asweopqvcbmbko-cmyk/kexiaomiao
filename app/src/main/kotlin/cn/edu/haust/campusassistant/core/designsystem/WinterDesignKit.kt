@@ -8,7 +8,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -60,11 +71,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -354,6 +371,8 @@ fun WinterUnderlineTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     evenlySpaced: Boolean = false,
+    swipeToSelect: Boolean = false,
+    pagerPosition: (() -> Float)? = null,
 ) {
     if (tabs.isEmpty()) return
     val iris = IrisKeepsake.palette
@@ -364,13 +383,38 @@ fun WinterUnderlineTabs(
             BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                 val tabWidth = maxWidth / tabs.size
                 val indicatorWidth = 24.dp
-                val indicatorOffset by animateDpAsState(
-                    targetValue = tabWidth * selectedIndex + (tabWidth - indicatorWidth) / 2f,
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                    label = "underlineOffset",
-                )
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val tabPixels = with(LocalDensity.current) { tabWidth.toPx() }.coerceAtLeast(1f)
+                val reduced = LocalVisualEffectMode.current == VisualEffectMode.LOW_POWER
+                var draggedIndex by remember { mutableStateOf<Float?>(null) }
+                val latestSelection by rememberUpdatedState(onSelect)
+                val dragState = rememberDraggableState { delta ->
+                    val next = (draggedIndex ?: selectedIndex.toFloat()) - (if (rtl) -delta else delta) / tabPixels
+                    draggedIndex = next.coerceIn(0f, tabs.lastIndex.toFloat())
+                }
+                val marker = remember { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
+                LaunchedEffect(selectedIndex, draggedIndex, reduced) {
+                    val live = draggedIndex
+                    val next = live ?: selectedIndex.coerceAtLeast(0).toFloat()
+                    if (live != null || reduced) marker.snapTo(next)
+                    else marker.animateTo(next, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+                }
+                val indicatorOffset = tabWidth * (draggedIndex ?: pagerPosition?.invoke() ?: marker.value) + (tabWidth - indicatorWidth) / 2f
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().draggable(
+                        state = dragState,
+                        orientation = Orientation.Horizontal,
+                        enabled = swipeToSelect && tabs.size > 1,
+                        onDragStarted = { draggedIndex = marker.value },
+                        onDragStopped = { velocity ->
+                            val direction = if (rtl) velocity else -velocity
+                            val projected = (draggedIndex ?: marker.value) + (direction / tabPixels * 0.12f).coerceIn(-0.5f, 0.5f)
+                            val next = kotlin.math.round(projected).toInt().coerceIn(0, tabs.lastIndex)
+                            marker.snapTo(draggedIndex ?: marker.value)
+                            draggedIndex = null
+                            if (next != selectedIndex) latestSelection(next)
+                        },
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     tabs.forEachIndexed { index, item ->
@@ -450,11 +494,29 @@ fun WinterUnderlineTabs(
                 )
             }
         } else {
+            val tabCenters = remember(tabs.map { it.label }) { mutableStateMapOf<Int, Float>() }
+            val trackPager = if (pagerPosition == null) Modifier else Modifier.drawWithContent {
+                drawContent()
+                val position = pagerPosition().coerceIn(0f, tabs.lastIndex.toFloat())
+                val first = position.toInt()
+                val second = (first + 1).coerceAtMost(tabs.lastIndex)
+                val start = tabCenters[first] ?: return@drawWithContent
+                val end = tabCenters[second] ?: start
+                val center = start + (end - start) * (position - first)
+                val height = 3.dp.toPx()
+                drawRoundRect(
+                    color = iris.iris,
+                    topLeft = Offset(center - 11.dp.toPx(), size.height - height),
+                    size = Size(22.dp.toPx(), height),
+                    cornerRadius = CornerRadius(height / 2),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState())
+                    .then(trackPager),
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -472,6 +534,9 @@ fun WinterUnderlineTabs(
                         modifier = Modifier
                             .fillMaxHeight()
                             .bringIntoViewRequester(bringIntoView)
+                            .then(if (pagerPosition == null) Modifier else Modifier.onPlaced {
+                                tabCenters[index] = it.positionInParent().x + it.size.width / 2f
+                            })
                             .semantics { this.selected = selected }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -526,7 +591,7 @@ fun WinterUnderlineTabs(
                                 }
                             }
                         }
-                        if (selected) {
+                        if (selected && pagerPosition == null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -754,14 +819,32 @@ fun WinterSearchBar(
     onQueryChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    accessibilityLabel: String = placeholder,
 ) {
     val iris = IrisKeepsake.palette
     val focus = LocalFocusManager.current
+    val reduced = LocalVisualEffectMode.current == VisualEffectMode.LOW_POWER
+    var focused by remember { mutableStateOf(false) }
+    var recovery by remember { mutableStateOf(0) }
+    val motion = remember { Animatable(0f) }
+    LaunchedEffect(focused, reduced, recovery) {
+        if (reduced) motion.snapTo(0f)
+        else motion.animateTo(if (focused) 1f else 0f, SleepDownMotionSpecs.spatialSpring)
+    }
+    PredictiveBackHandler(enabled = focused && LocalMotionPageVisible.current) { events ->
+        val start = motion.value
+        try {
+            events.collect { event -> if (!reduced) motion.snapTo(start * (1f - event.progress)) }
+            focus.clearFocus()
+        } catch (_: CancellationException) {
+            recovery++
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .height(46.dp + 4.dp * motion.value.coerceIn(0f, 1f))
+            .clip(RoundedCornerShape(15.dp + 8.dp * motion.value.coerceIn(0f, 1f)))
             .background(iris.chip)
             .padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -781,7 +864,8 @@ fun WinterSearchBar(
             cursorBrush = SolidColor(iris.iris),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            modifier = Modifier.weight(1f).semantics { contentDescription = placeholder },
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = accessibilityLabel },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
