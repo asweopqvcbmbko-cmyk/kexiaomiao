@@ -118,6 +118,7 @@ import cn.edu.haust.campusassistant.data.CampusData
 import cn.edu.haust.campusassistant.data.CampusSnapshot
 import cn.edu.haust.campusassistant.data.CampusZone
 import cn.edu.haust.campusassistant.data.ChaoxingSummary
+import cn.edu.haust.campusassistant.data.ChargerSnapshot
 import cn.edu.haust.campusassistant.data.termMonday
 import androidx.compose.ui.platform.LocalContext
 import cn.edu.haust.campusassistant.core.shortcuts.AppShortcutsManager
@@ -571,6 +572,7 @@ fun MainShellScreen(
                         when (tabs[page]) {
                     AppTab.HOME -> if (winter) WinterHomeTabHost(
                         data = data, settings = settings, chaoxingSummary = chaoxingSummary,
+                        chargerSnapshot = chargerSnapshot,
                         selectedCampus = selectedCampus, noticeReadRevision = noticeReadRevision,
                         today = today, termStart = termStart, week = week, busy = busy,
                         refreshing = activity.refreshing, bottomPadding = bottomPadding,
@@ -585,6 +587,7 @@ fun MainShellScreen(
                         onOpenGradesTab = { showExams = false; showAcademics = true },
                         onOpenFocus = { showFocus = true },
                         onUpdatePinnedTools = viewModel::setHomePinnedToolIds,
+                        onUpdateHomeWidgets = viewModel::setHomeWidgetsRaw,
                         onOpenChargersTab = { scope.launch { pager.animateScrollToPage(AppTab.CHARGERS.ordinal) } },
                         onOpenSchedule = { showSchedule = true },
                         onOpenClassrooms = { classroomCampusHint = selectedCampus.shortLabel; classroomBuildingHint = null; showClassrooms = true },
@@ -1394,6 +1397,7 @@ private fun WinterHomeTabHost(
     data: CampusSnapshot,
     settings: AppSettings,
     chaoxingSummary: ChaoxingSummary,
+    chargerSnapshot: ChargerSnapshot,
     selectedCampus: MapCampusId,
     noticeReadRevision: Int,
     today: LocalDate,
@@ -1411,6 +1415,7 @@ private fun WinterHomeTabHost(
     onOpenGradesTab: () -> Unit,
     onOpenFocus: () -> Unit,
     onUpdatePinnedTools: (List<String>) -> Unit,
+    onUpdateHomeWidgets: (String) -> Unit,
     onOpenChargersTab: () -> Unit,
     onOpenSchedule: () -> Unit,
     onOpenClassrooms: () -> Unit,
@@ -1442,6 +1447,7 @@ private fun WinterHomeTabHost(
         data = data,
         settings = settings,
         chaoxingSummary = chaoxingSummary,
+        chargerSnapshot = chargerSnapshot,
         selectedCampus = selectedCampus,
         noticeUnreadCount = noticeUnreadCount,
         today = today,
@@ -1460,6 +1466,7 @@ private fun WinterHomeTabHost(
         onOpenGradesTab = onOpenGradesTab,
         onOpenFocus = onOpenFocus,
         onUpdatePinnedTools = onUpdatePinnedTools,
+        onUpdateHomeWidgets = onUpdateHomeWidgets,
         onOpenChargersTab = onOpenChargersTab,
         onOpenSchedule = onOpenSchedule,
         onOpenClassrooms = onOpenClassrooms,

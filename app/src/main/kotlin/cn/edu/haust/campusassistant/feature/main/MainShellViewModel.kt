@@ -707,6 +707,9 @@ class MainShellViewModel @Inject constructor(
     fun setHomePinnedToolIds(ids: List<String>) =
         updateSettings(requiresStableAccount = false) { preferences.setHomePinnedToolIds(ids) }
 
+    fun setHomeWidgetsRaw(raw: String) =
+        updateSettings(requiresStableAccount = false) { preferences.setHomeWidgetsRaw(raw) }
+
     private suspend fun refreshData(showResult: Boolean = false) {
         activityState.update { it.copy(refreshing = true, message = null) }
         try {

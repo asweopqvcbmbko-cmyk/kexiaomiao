@@ -135,7 +135,9 @@ import cn.edu.haust.campusassistant.data.CampusLifeShortcutAction
 import cn.edu.haust.campusassistant.data.CampusSnapshot
 import cn.edu.haust.campusassistant.data.CampusZone
 import cn.edu.haust.campusassistant.data.ChaoxingSummary
+import cn.edu.haust.campusassistant.data.ChargerSnapshot
 import cn.edu.haust.campusassistant.feature.academics.examOccurrences
+import cn.edu.haust.campusassistant.feature.focus.FocusSessionStore
 import cn.edu.haust.campusassistant.feature.profile.ChaoxingDdlSheet
 import cn.edu.haust.campusassistant.feature.profile.CourseAlarmDrawer
 import cn.edu.haust.campusassistant.feature.profile.TermReportDrawer
@@ -372,6 +374,7 @@ fun WinterHomeDashboardScreen(
     busy: Boolean,
     refreshing: Boolean,
     bottomPadding: Dp,
+    chargerSnapshot: ChargerSnapshot = ChargerSnapshot(),
     onToggleCampus: () -> Unit,
     onRefresh: () -> Unit,
     onLogin: () -> Unit,
@@ -397,6 +400,7 @@ fun WinterHomeDashboardScreen(
     onOpenFocus: () -> Unit = {},
     onOpenGuide: () -> Unit,
     onUpdatePinnedTools: ((List<String>) -> Unit)? = null,
+    onUpdateHomeWidgets: ((String) -> Unit)? = null,
     onLocateCampusBuilding: (campus: MapCampusId, building: String) -> Unit = { _, _ -> onOpenMap() },
     refreshOutcome: CatRefreshOutcome? = null,
     currentTime: LocalTime? = null,
@@ -438,10 +442,25 @@ fun WinterHomeDashboardScreen(
     }
 
     var showAllToolsSheet by rememberSaveable { mutableStateOf(false) }
+    var showWidgetGallery by rememberSaveable { mutableStateOf(false) }
+    var editingWidgets by rememberSaveable { mutableStateOf(false) }
     var showTermReport by rememberSaveable { mutableStateOf(false) }
     var showCourseAlarm by rememberSaveable { mutableStateOf(false) }
     var showDdlSheet by rememberSaveable { mutableStateOf(false) }
     var toolEditToast by remember { mutableStateOf<String?>(null) }
+    var widgetEditFeedback by remember { mutableStateOf<String?>(null) }
+
+    var localHomeWidgets by remember { mutableStateOf(parseHomeWidgets(settings.homeWidgetsRaw)) }
+    LaunchedEffect(settings.homeWidgetsRaw) {
+        localHomeWidgets = parseHomeWidgets(settings.homeWidgetsRaw)
+    }
+
+    fun commitHomeWidgets(next: List<HomeWidgetPlacement>, feedback: String? = null) {
+        val clean = next.distinctBy { it.type }
+        localHomeWidgets = clean
+        onUpdateHomeWidgets?.invoke(encodeHomeWidgets(clean))
+        if (feedback != null) widgetEditFeedback = feedback
+    }
 
     var localPinnedToolIds by remember { mutableStateOf(resolveHomePinnedToolIds(settings.homePinnedToolIds)) }
     LaunchedEffect(settings.homePinnedToolIds) {
@@ -487,6 +506,52 @@ fun WinterHomeDashboardScreen(
     }
     val exams = remember(data.exams.items) { examOccurrences(data.exams.items) }
     val nextExam = remember(exams, now) { exams.firstOrNull { it.isUpcoming(now) } }
+    val parcelsSummary = homeParcels()
+    val focusSummary = remember(context, data.username, today, now / 60_000L) {
+        FocusSessionStore.readSummary(context, data.username, today)
+    }
+    val widgetRenderData = remember(
+        data,
+        settings,
+        chaoxingSummary,
+        chargerSnapshot,
+        selectedCampus,
+        today,
+        week,
+        now,
+        signedIn,
+        todayClasses,
+        nextExam,
+        parcelsSummary,
+        focusSummary,
+        ambientWeather,
+    ) {
+        HomeWidgetRenderData(
+            data = data,
+            settings = settings,
+            chaoxingSummary = chaoxingSummary,
+            chargerSnapshot = chargerSnapshot,
+            selectedCampus = selectedCampus,
+            today = today,
+            week = week,
+            now = now,
+            signedIn = signedIn,
+            todayClasses = todayClasses,
+            nextExam = nextExam,
+            parcelsSummary = parcelsSummary,
+            focusSummary = focusSummary,
+            ambientWeather = ambientWeather,
+            onLogin = onLogin,
+            onOpenSchedule = onOpenSchedule,
+            onOpenChaoxingTab = onOpenChaoxingTab,
+            onOpenElectricity = onOpenElectricity,
+            onOpenChargersTab = onOpenChargersTab,
+            onOpenExams = onOpenExams,
+            onOpenParcels = onOpenParcels,
+            onOpenFocus = onOpenFocus,
+            onOpenMap = onOpenMap,
+        )
+    }
 
     val nextAgenda = remember(
         data,
@@ -976,6 +1041,49 @@ fun WinterHomeDashboardScreen(
                     }
                 }
             }
+            }
+        }
+
+        // 3.5 可编辑首页小组件（紧跟常用工具，支持长按/按钮原地编辑、增删、排序与宽卡/小卡切换）
+        item(key = "home_widgets") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = safeStartInset, end = safeEndInset),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                HomeWidgetsSection(
+                    widgets = localHomeWidgets,
+                    editing = editingWidgets,
+                    renderData = widgetRenderData,
+                    onEditingChange = { editingWidgets = it },
+                    onOpenGallery = {
+                        widgetEditFeedback = null
+                        showWidgetGallery = true
+                    },
+                    onRemoveWidget = { type ->
+                        commitHomeWidgets(
+                            removeHomeWidget(localHomeWidgets, type),
+                            "已将「${type.title}」小组件移出首页",
+                        )
+                    },
+                    onMoveWidget = { type, delta ->
+                        commitHomeWidgets(moveHomeWidget(localHomeWidgets, type, delta))
+                    },
+                    onToggleWidgetSpan = { type ->
+                        val next = toggleHomeWidgetSpan(localHomeWidgets, type)
+                        val spanLabel = next.firstOrNull { it.type == type }?.span?.label ?: ""
+                        commitHomeWidgets(next, "已将「${type.title}」切换为$spanLabel")
+                    },
+                    onResetDefault = {
+                        commitHomeWidgets(DEFAULT_HOME_WIDGETS, "已恢复默认首页小组件")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (maxBodyWidth != Dp.Unspecified) Modifier.widthIn(max = maxBodyWidth) else Modifier)
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 18.dp),
+                )
             }
         }
 
@@ -1663,6 +1771,36 @@ fun WinterHomeDashboardScreen(
         }
     }
 
+    if (showWidgetGallery) {
+        HomeWidgetGallerySheet(
+            widgets = localHomeWidgets,
+            feedback = widgetEditFeedback,
+            onDismiss = { showWidgetGallery = false },
+            onAddWidget = { type ->
+                commitHomeWidgets(
+                    addHomeWidget(localHomeWidgets, type),
+                    "已添加「${type.title}」小组件到首页",
+                )
+            },
+            onRemoveWidget = { type ->
+                commitHomeWidgets(
+                    removeHomeWidget(localHomeWidgets, type),
+                    "已将「${type.title}」小组件移出首页",
+                )
+            },
+            onMoveWidget = { type, delta ->
+                commitHomeWidgets(moveHomeWidget(localHomeWidgets, type, delta))
+            },
+            onToggleWidgetSpan = { type ->
+                val next = toggleHomeWidgetSpan(localHomeWidgets, type)
+                val spanLabel = next.firstOrNull { it.type == type }?.span?.label ?: ""
+                commitHomeWidgets(next, "已将「${type.title}」切换为$spanLabel")
+            },
+            onResetDefault = {
+                commitHomeWidgets(DEFAULT_HOME_WIDGETS, "已恢复默认首页小组件")
+            },
+        )
+    }
     if (showTermReport) {
         TermReportDrawer(data = data, onDismiss = { showTermReport = false })
     }
