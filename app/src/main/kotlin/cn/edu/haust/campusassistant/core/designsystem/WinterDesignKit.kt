@@ -1,5 +1,11 @@
 package cn.edu.haust.campusassistant.core.designsystem
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -161,6 +167,7 @@ fun Modifier.winterPressScale(interactionSource: MutableInteractionSource): Modi
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun WinterPageHeader(
     title: String,
     modifier: Modifier = Modifier,
@@ -168,7 +175,7 @@ fun WinterPageHeader(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val iris = IrisKeepsake.palette
-    Row(
+    FlowRow(
         modifier = modifier
             .fillMaxWidth()
             .then(if (includeStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
@@ -176,7 +183,7 @@ fun WinterPageHeader(
             .padding(top = 10.dp, bottom = 14.dp)
             .heightIn(min = 44.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
         Text(
             text = title,
@@ -189,9 +196,10 @@ fun WinterPageHeader(
             color = iris.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 6.dp).semantics { heading() },
         )
         Row(
+            modifier = Modifier.align(Alignment.CenterVertically),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = actions,
@@ -452,6 +460,10 @@ fun WinterUnderlineTabs(
             ) {
                 tabs.forEachIndexed { index, item ->
                     val selected = index == selectedIndex
+                    val bringIntoView = remember { BringIntoViewRequester() }
+                    LaunchedEffect(selected, item.label) {
+                        if (selected) bringIntoView.bringIntoView()
+                    }
                     val textColor by animateColorAsState(
                         targetValue = if (selected) iris.ink else iris.grey,
                         label = "tabColor",
@@ -459,6 +471,8 @@ fun WinterUnderlineTabs(
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
+                            .bringIntoViewRequester(bringIntoView)
+                            .semantics { this.selected = selected }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

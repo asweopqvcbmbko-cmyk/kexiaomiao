@@ -1,0 +1,22 @@
+# 全新安装后由测试人员确认隐私政策，进入功能预览第一页再运行。脚本不会替用户同意或授权。
+appId: ${APP_ID}
+---
+- repeat:
+    times: 4
+    commands:
+      - tapOn: "下一步"
+      - waitForAnimationToEnd
+- tapOn: "应用视效并继续"
+- assertVisible: "权限与教务登录"
+- assertVisible: "只开启需要的功能"
+- scrollUntilVisible:
+    element: "安装应用更新.*"
+    direction: DOWN
+- tapOn: "继续，可稍后授权"
+- tapOn: "开启科小喵"
+- assertVisible: "首页"
+- stopApp
+- launchApp
+- assertVisible: "首页"
+- assertNotVisible: "权限与教务登录"
+- assertNotVisible: "只开启需要的功能"

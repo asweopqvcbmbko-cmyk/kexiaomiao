@@ -1,5 +1,6 @@
 package cn.edu.haust.campusassistant.feature.main
 
+import cn.edu.haust.campusassistant.core.designsystem.AccentPaletteMode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cn.edu.haust.campusassistant.BuildConfig
@@ -671,6 +672,9 @@ class MainShellViewModel @Inject constructor(
 
     fun consumeRoute() = push.consumePendingRoute()
     fun clearMessage() = activityState.update { it.copy(message = null) }
+
+    fun setAccentPalette(accent: AccentPaletteMode) =
+        updateSettings(requiresStableAccount = false) { preferences.setAccentPalette(accent) }
 
     fun setUiStyle(style: cn.edu.haust.campusassistant.core.designsystem.UiStyle) =
         updateSettings(requiresStableAccount = false) { preferences.setUiStyle(style) }

@@ -1,5 +1,9 @@
 package cn.edu.haust.campusassistant.feature.main
 
+import cn.edu.haust.campusassistant.core.database.LaunchGuide
+import cn.edu.haust.campusassistant.feature.onboarding.PermissionPage
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cn.edu.haust.campusassistant.core.designsystem.LocalNavChromeCollapse
 import cn.edu.haust.campusassistant.core.designsystem.NavChromeCollapseState
 import cn.edu.haust.campusassistant.core.designsystem.TrustedAmbientWeather
@@ -222,7 +226,7 @@ fun MainShellScreen(
     themeMode: String,
     visualEffectMode: VisualEffectMode = VisualEffectMode.LIQUID_GLASS,
     sideRailPosition: SideRailPosition = SideRailPosition.LEFT,
-    onboardingCompleted: Boolean = true,
+    launchGuide: LaunchGuide = LaunchGuide.DONE,
     onWinterHeroVisibilityChange: (Boolean) -> Unit = {},
     viewModel: MainShellViewModel = hiltViewModel(),
 ) {
@@ -389,19 +393,33 @@ fun MainShellScreen(
         val target = resolveShellRoute(route) ?: return@LaunchedEffect
         closeAllSubpages()
         when (target) {
-            ShellRouteTarget.NOTICES -> showNotices = true
+            ShellRouteTarget.NOTICES -> if (winter) {
+                requestedResourcesTab = ResourcesHubTab.NOTICES
+                pager.scrollToPage(AppTab.RESOURCES.ordinal)
+            } else showNotices = true
             ShellRouteTarget.SCHEDULE -> {
                 showSchedule = true
                 AppShortcutsManager.reportUsed(appContext, AppShortcutsManager.ROUTE_SCHEDULE)
             }
-            ShellRouteTarget.MENTORS -> showMentors = true
-            ShellRouteTarget.EXAMS -> {
+            ShellRouteTarget.MENTORS -> if (winter) {
+                requestedResourcesTab = ResourcesHubTab.MENTORS
+                pager.scrollToPage(AppTab.RESOURCES.ordinal)
+            } else showMentors = true
+            ShellRouteTarget.EXAMS -> if (winter) {
+                requestedStudySection = ChaoxingSection.EXAMS
+                pager.scrollToPage(AppTab.STUDY.ordinal)
+            } else {
                 showExams = true
                 showAcademics = true
             }
             ShellRouteTarget.GRADES -> {
-                showExams = false
-                showAcademics = true
+                if (winter) {
+                    requestedResourcesTab = ResourcesHubTab.GPA
+                    pager.scrollToPage(AppTab.RESOURCES.ordinal)
+                } else {
+                    showExams = false
+                    showAcademics = true
+                }
                 AppShortcutsManager.reportUsed(appContext, AppShortcutsManager.ROUTE_GRADES)
             }
             ShellRouteTarget.ELECTIVES -> {
@@ -439,9 +457,10 @@ fun MainShellScreen(
 
     var forceShowOnboarding by rememberSaveable { mutableStateOf(false) }
     var onboardingExitCommitted by rememberSaveable { mutableStateOf(false) }
-    val showOnboarding = (!onboardingCompleted && !onboardingExitCommitted) || forceShowOnboarding
-    LaunchedEffect(today, showOnboarding) {
-        if (showOnboarding) return@LaunchedEffect
+    val showOnboarding = (launchGuide == LaunchGuide.ONBOARDING && !onboardingExitCommitted) || forceShowOnboarding
+    val showPermissionGuide = launchGuide == LaunchGuide.PERMISSIONS && !onboardingExitCommitted && !showOnboarding
+    LaunchedEffect(today, showOnboarding, showPermissionGuide) {
+        if (showOnboarding || showPermissionGuide) return@LaunchedEffect
         val in2027Window = cn.edu.haust.campusassistant.feature.profile.isNewYear2027SplashWindow(today)
         if (!in2027Window) return@LaunchedEffect
         val prefs = appContext.getSharedPreferences("kxm_new_year_splash", android.content.Context.MODE_PRIVATE)
@@ -584,7 +603,10 @@ fun MainShellScreen(
                             scope.launch { pager.scrollToPage(AppTab.RESOURCES.ordinal) }
                         },
                         onOpenChaoxingTab = { scope.launch { pager.animateScrollToPage(AppTab.STUDY.ordinal) } },
-                        onOpenGradesTab = { showExams = false; showAcademics = true },
+                        onOpenGradesTab = {
+                            requestedResourcesTab = ResourcesHubTab.GPA
+                            scope.launch { pager.scrollToPage(AppTab.RESOURCES.ordinal) }
+                        },
                         onOpenFocus = { showFocus = true },
                         onUpdatePinnedTools = viewModel::setHomePinnedToolIds,
                         onUpdateHomeWidgets = viewModel::setHomeWidgetsRaw,
@@ -824,6 +846,7 @@ fun MainShellScreen(
                             onVisualEffectModeChange = viewModel::setVisualEffectMode,
                             onSideRailPositionChange = viewModel::setSideRailPosition,
                             onUiStyleChange = viewModel::setUiStyle,
+                            onAccentChange = viewModel::setAccentPalette,
                             onReplayOnboarding = {
                                 scope.launch {
                                     pager.scrollToPage(AppTab.HOME.ordinal)
@@ -1212,7 +1235,17 @@ fun MainShellScreen(
     }
     }
 
-    if (update.promptVisible && !showOnboarding && !showNewYearSplash && !login.visible && webAuth == null) {
+    if (showPermissionGuide && !login.visible && webAuth == null) {
+        val finishGuide = {
+            onboardingExitCommitted = true
+            viewModel.setOnboardingCompleted(true)
+            Unit
+        }
+        Dialog(onDismissRequest = finishGuide, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            PermissionPage(onClose = finishGuide, firstVisit = true)
+        }
+    }
+    if (update.promptVisible && !showPermissionGuide && !showOnboarding && !showNewYearSplash && !login.visible && webAuth == null) {
         update.available?.let { availableManifest ->
             AutoUpdatePushDialog(
                 manifest = availableManifest,

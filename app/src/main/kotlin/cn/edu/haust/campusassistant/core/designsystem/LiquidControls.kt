@@ -396,6 +396,7 @@ fun LiquidDetailScaffold(
     floatingBottom: (@Composable BoxScope.() -> Unit)? = null,
     titleStyle: TextStyle? = null,
     scrollCollapseProgress: (() -> Float)? = null,
+    winterHeader: Boolean = false,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     val iris = IrisKeepsake.palette
@@ -437,9 +438,11 @@ fun LiquidDetailScaffold(
                         .fillMaxWidth()
                         .then(if (maxBodyWidth != Dp.Unspecified) Modifier.widthIn(max = maxBodyWidth) else Modifier)
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = if (winterHeader) 0.dp else 16.dp),
                 ) {
-                    Row(
+                    if (winterHeader) {
+                        WinterPageHeader(title, includeStatusBarPadding = false, actions = actions)
+                    } else Row(
                         modifier = Modifier.fillMaxWidth().heightIn(min = if (onBack == null) 62.dp else 54.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -506,7 +509,9 @@ fun LiquidDetailScaffold(
                         )
                     }
                     if (headerExtra != null) {
-                        headerExtra()
+                        Column(Modifier.fillMaxWidth().padding(horizontal = if (winterHeader) 18.dp else 0.dp)) {
+                            headerExtra()
+                        }
                         Box(Modifier.heightIn(min = 8.dp))
                     }
                 }

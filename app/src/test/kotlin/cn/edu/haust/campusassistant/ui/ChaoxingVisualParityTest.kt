@@ -166,12 +166,12 @@ class ChaoxingVisualParityTest {
         composeRule.onNodeWithText("剩 3h 20m").assertIsDisplayed()
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/chaoxing_todos_light.png")
 
-        composeRule.onNodeWithText("资料").performClick()
+        composeRule.onNodeWithText("课程资料").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("本学期课程").assertIsDisplayed()
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/chaoxing_materials_light.png")
 
-        composeRule.onNodeWithText("进度").performClick()
+        composeRule.onNodeWithText("学习进度").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("左滑课程卡片可快速忽略").assertIsDisplayed()
         composeRule.onNodeWithText("70%").assertIsDisplayed()
@@ -304,7 +304,7 @@ class ChaoxingVisualParityTest {
         composeRule.onNodeWithText("单片机原理及应用").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("清空搜索").performClick()
         composeRule.onNodeWithText("单片机原理及应用").assertIsDisplayed()
-        composeRule.onNodeWithText("进度").performClick()
+        composeRule.onNodeWithText("学习进度").performClick()
         composeRule.onNodeWithContentDescription("忽略课程：机械精度设计与检测").performClick()
         composeRule.onNodeWithText("忽略").performClick()
         composeRule.runOnIdle { assertNull(ignored) }

@@ -1,5 +1,8 @@
 package cn.edu.haust.campusassistant.feature.chargers
 
+import cn.edu.haust.campusassistant.core.designsystem.WinterCampusChip
+import cn.edu.haust.campusassistant.core.designsystem.WinterCircleIconButton
+import cn.edu.haust.campusassistant.core.designsystem.WinterSearchBar
 import cn.edu.haust.campusassistant.core.designsystem.CatPullToRefreshContainer
 import cn.edu.haust.campusassistant.core.designsystem.CatRefreshOutcome
 import cn.edu.haust.campusassistant.core.designsystem.MorphingFavoriteIcon
@@ -848,46 +851,81 @@ private fun ChargersPage(
         }
         prevRefreshing = state.refreshing
     }
+    fun switchCampus(next: ChargerCampus) {
+        campus = next
+        next.mapCampus?.let { onSelectCampus?.invoke(it) }
+        preferences.edit().putString("campus", next.name).apply()
+        onTrackCampusSwitch?.invoke(next.name.lowercase(Locale.ROOT))
+    }
+
     LiquidDetailScaffold(
         title = "充电桩",
+        winterHeader = winter,
         subtitle = if (snap.error != null && snap.rows.isEmpty()) "暂未取得站点数据 · 由 谴责 维护"
         else "空闲 $freePorts / $totalPorts · 由 谴责 维护",
         scrollCollapseProgress = { headerCollapse.value },
         modifier = modifier.background(iris.ground),
         actions = {
-            ContributorSupportHeaderPill(
-                recipient = SponsorRecipient.QIANZE,
-                onToast = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
-            )
-            LiquidCircleButton(
-                onClick = { onOpenMap(campus.mapCampus ?: MapCampusId.KAIYUAN) },
-                contentDescription = "在 3D 地图查看充电桩",
-                size = 38.dp,
-            ) {
-                Icon(Icons.Outlined.Map, null, Modifier.align(Alignment.Center).size(18.dp), tint = iris.iris)
-            }
-            LiquidCircleButton(
-                onClick = {
-                    if (!state.refreshing) {
+            if (winter) {
+                WinterCampusChip(
+                    campusId = campus.mapCampus ?: (selectedCampus ?: MapCampusId.XIYUAN),
+                    allCampusesLabel = if (campus == ChargerCampus.ALL) "全校站点" else null,
+                    onToggle = {
+                        val next = when (campus) {
+                            ChargerCampus.XIYUAN -> ChargerCampus.KAIYUAN
+                            ChargerCampus.KAIYUAN -> ChargerCampus.ALL
+                            ChargerCampus.ALL -> ChargerCampus.XIYUAN
+                        }
                         haptics.perform(HapticKind.TICK)
-                        onRefresh()
+                        switchCampus(next)
+                    },
+                )
+                WinterCircleIconButton(
+                    icon = Icons.Outlined.Map,
+                    contentDescription = "在 3D 地图查看充电桩",
+                    onClick = { onOpenMap(campus.mapCampus ?: (selectedCampus ?: MapCampusId.KAIYUAN)) },
+                )
+                WinterCircleIconButton(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = "刷新充电桩",
+                    active = state.refreshing,
+                    onClick = { if (!state.refreshing) onRefresh() },
+                )
+            } else {
+                ContributorSupportHeaderPill(
+                    recipient = SponsorRecipient.QIANZE,
+                    onToast = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                )
+                LiquidCircleButton(
+                    onClick = { onOpenMap(campus.mapCampus ?: MapCampusId.KAIYUAN) },
+                    contentDescription = "在 3D 地图查看充电桩",
+                    size = 38.dp,
+                ) {
+                    Icon(Icons.Outlined.Map, null, Modifier.align(Alignment.Center).size(18.dp), tint = iris.iris)
+                }
+                LiquidCircleButton(
+                    onClick = {
+                        if (!state.refreshing) {
+                            haptics.perform(HapticKind.TICK)
+                            onRefresh()
+                        }
+                    },
+                    contentDescription = "刷新充电桩",
+                    size = 38.dp,
+                ) {
+                    if (state.refreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center).size(17.dp),
+                            color = iris.iris,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            Icons.Outlined.Refresh, null,
+                            modifier = Modifier.align(Alignment.Center).size(18.dp),
+                            tint = iris.ink,
+                        )
                     }
-                },
-                contentDescription = "刷新充电桩",
-                size = 38.dp,
-            ) {
-                if (state.refreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center).size(17.dp),
-                        color = iris.iris,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        Icons.Outlined.Refresh, null,
-                        modifier = Modifier.align(Alignment.Center).size(18.dp),
-                        tint = iris.ink,
-                    )
                 }
             }
         },
@@ -940,21 +978,10 @@ private fun ChargersPage(
 
             item(key = "campus_filter") {
                 Column {
-                    LiquidSegmentedControl(
+                    if (!winter) LiquidSegmentedControl(
                         items = ChargerCampus.entries.map { it.label },
                         selectedIndex = campus.ordinal,
-                        onSelect = { index ->
-                            val next = ChargerCampus.entries[index]
-                            campus = next
-                            next.mapCampus?.let { onSelectCampus?.invoke(it) }
-                            preferences.edit().putString("campus", campus.name).apply()
-                            val campusKey = when (next) {
-                                ChargerCampus.KAIYUAN -> "kaiyuan"
-                                ChargerCampus.XIYUAN -> "xiyuan"
-                                ChargerCampus.ALL -> "all"
-                            }
-                            onTrackCampusSwitch?.invoke(campusKey)
-                        },
+                        onSelect = { switchCampus(ChargerCampus.entries[it]) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     val unavailable = snap.error
@@ -1062,6 +1089,14 @@ private fun ChargersPage(
                 }
             }
 
+            if (winter) item(key = "charge_support") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    ContributorSupportHeaderPill(
+                        recipient = SponsorRecipient.QIANZE,
+                        onToast = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                    )
+                }
+            }
             item(key = "kpi_grid") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KpiCard(stationCount.toString(), "充电站", iris.ink, iris.grey, Modifier.weight(1f))
@@ -1110,7 +1145,12 @@ private fun ChargersPage(
             }
 
             item(key = "search_bar") {
-                ChargerSearch(
+                if (winter) WinterSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = if (campus == ChargerCampus.XIYUAN) "搜索楼栋、站点或运营商（如 西苑3号楼）"
+                    else "搜索楼栋、站点或运营商（如 乾园8 / 菁园）",
+                ) else ChargerSearch(
                     query = query,
                     onQueryChange = { query = it },
                     placeholder = if (campus == ChargerCampus.XIYUAN) "搜索楼栋，如 西苑3号楼 / 9号公寓"
@@ -1235,7 +1275,11 @@ private fun ChargersPage(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = if (filter == "fav") "暂无收藏充电站" else "暂无符合条件的充电站",
+                                text = when {
+                                filter == "fav" -> "暂无收藏充电站"
+                                winter && campus != ChargerCampus.ALL -> "当前${campus.label}暂无符合条件的充电站"
+                                else -> "暂无符合条件的充电站"
+                            },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = iris.ink,
@@ -1246,6 +1290,13 @@ private fun ChargersPage(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = iris.grey,
                             )
+                            if (winter && campus != ChargerCampus.ALL && snap.rows.isNotEmpty()) {
+                                LiquidButton(
+                                    text = "切换查看全校站点",
+                                    onClick = { switchCampus(ChargerCampus.ALL) },
+                                    primary = false,
+                                )
+                            }
                         }
                     }
                 }

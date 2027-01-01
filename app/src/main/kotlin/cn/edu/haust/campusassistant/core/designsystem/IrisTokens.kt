@@ -157,6 +157,26 @@ val DarkIrisPalette = IrisPalette(
     warnTo = Color(0xFFC9444F),
 )
 
+val LightAppleBluePalette = LightIrisPalette.copy(
+    iris = Color(0xFF007AFF),
+    irisTop = Color(0xFF2894FF),
+    irisPale = Color(0xFF8CC5FF),
+    irisTint = Color(0x16007AFF),
+    washTop = Color(0xFF006AE6),
+    washBottom = Color(0xFF2E95FF),
+    hueIris = Color(0xFF007AFF),
+)
+
+val DarkAppleBluePalette = DarkIrisPalette.copy(
+    iris = Color(0xFF54A8FF),
+    irisTop = Color(0xFF6CB5FF),
+    irisPale = Color(0xFF9ACBFF),
+    irisTint = Color(0x2654A8FF),
+    washTop = Color(0xFF154E96),
+    washBottom = Color(0xFF2472CC),
+    hueIris = Color(0xFF54A8FF),
+)
+
 val LightWinterNightPalette = LightIrisPalette.copy(
     iris = Color(0xFF3667D6),
     irisTop = Color(0xFF4D7FEE),

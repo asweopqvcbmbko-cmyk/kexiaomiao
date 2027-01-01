@@ -1,16 +1,8 @@
 package cn.edu.haust.campusassistant.feature.onboarding
 
-import android.Manifest
-import android.app.AlarmManager
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,13 +34,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Security
@@ -64,7 +54,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -318,7 +307,7 @@ internal fun OnboardingOverlay(
                         2, 3, 4 -> LiquidButton(
                             text = when (page) {
                                 3 -> "应用视效并继续"
-                                4 -> if (signedInUsername.isBlank()) "跳过，继续" else "继续"
+                                4 -> "继续，可稍后授权"
                                 else -> "下一步"
                             },
                             onClick = {
@@ -621,78 +610,14 @@ private fun OnboardingVisualStyleStep(
 
 @Composable
 private fun OnboardingPermissionsStep(signedInUsername: String, onLoginClick: () -> Unit) {
-    val context = LocalContext.current
     val iris = IrisKeepsake.palette
-    var refreshTick by remember { mutableIntStateOf(0) }
-
-    val notifGranted = remember(refreshTick) {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    }
-    val locGranted = remember(refreshTick) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    }
-    val alarmGranted = remember(refreshTick) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true }.getOrDefault(false)
-        } else true
-    }
-
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refreshTick++ }
-    val locLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refreshTick++ }
-    val alarmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refreshTick++ }
-
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        StepHeroBadge(Icons.Outlined.NotificationsActive, iris.hueApricot)
-        Text(
-            text = "权限与教务登录",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = iris.ink,
-        )
-        Text(
-            text = "通知、闹钟和定位均按需授权，也可以稍后开启。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = iris.body,
-        )
-        PermissionActionRow(
-            icon = Icons.Outlined.NotificationsActive,
-            title = "课程通知与实况胶囊",
-            subtitle = "课前提醒、作业 DDL 与实时课程进度",
-            granted = notifGranted,
-            onClick = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            },
-        )
-        PermissionActionRow(
-            icon = Icons.Outlined.Alarm,
-            title = "精确闹钟提醒",
-            subtitle = "保障早八与考试提醒准时送达",
-            granted = alarmGranted,
-            onClick = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    runCatching {
-                        alarmLauncher.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", context.packageName, null)))
-                    }
-                }
-            },
-        )
-        PermissionActionRow(
-            icon = Icons.Outlined.LocationOn,
-            title = "校园 3D 地图定位",
-            subtitle = "定位教学楼、充电桩与最近食堂",
-            granted = locGranted,
-            onClick = {
-                locLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-            },
-        )
-        Spacer(Modifier.height(2.dp))
+        Text("权限与教务登录", style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold, color = iris.ink)
+        PermissionChecklist()
         OnboardingSchoolLogin(signedInUsername, onLoginClick)
     }
 }
@@ -801,41 +726,6 @@ private fun StepHeroBadge(icon: ImageVector, accent: Color) {
 }
 
 
-
-@Composable
-private fun PermissionActionRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    granted: Boolean,
-    onClick: () -> Unit,
-) {
-    val iris = IrisKeepsake.palette
-    val badgeInk = if (granted && LocalIsDarkTheme.current) iris.hueTeal else if (granted) iris.powerFrom else iris.iris
-    LiquidButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !granted,
-        primary = false,
-        height = 72.dp,
-        shape = CouiShape(18.dp, 2.5f),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = badgeInk)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = iris.ink)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = iris.slate)
-        }
-        Row(
-            modifier = Modifier.background(badgeInk.copy(alpha = 0.12f), CircleShape).padding(horizontal = 8.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (granted) Icon(Icons.Rounded.Check, null, Modifier.size(13.dp), tint = badgeInk)
-            Text(if (granted) "已开启" else "去授权", color = badgeInk, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
 
 private data class FireworkParticle(
     val angle: Float,

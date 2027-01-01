@@ -491,11 +491,15 @@ class WinterUiSmokeTest {
                 )
             }
         }
+        composeRule.capturePage("winter_chargers_dark")
         val list = composeRule.onAllNodes(hasScrollToIndexAction())[0]
         list.performScrollToNode(hasText("暂无端口"))
         composeRule.onNodeWithText("暂无端口").assertIsDisplayed()
         list.performScrollToNode(hasText("已满"))
         composeRule.onNodeWithText("已满").assertIsDisplayed()
+        composeRule.onNodeWithText("西苑校区").performClick()
+        composeRule.onNodeWithText("开元校区").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("全校站点").assertIsDisplayed()
     }
 
     @Test
@@ -530,6 +534,9 @@ class WinterUiSmokeTest {
         }
         composeRule.onNodeWithText("我的").assertIsDisplayed()
         composeRule.onNodeWithText("账号与安全").assertIsDisplayed()
+        composeRule.capturePage("winter_profile_dark")
+        composeRule.onNodeWithText("权限管理").performClick()
+        composeRule.onNodeWithText("只开启需要的功能").assertIsDisplayed()
     }
 
     @Test

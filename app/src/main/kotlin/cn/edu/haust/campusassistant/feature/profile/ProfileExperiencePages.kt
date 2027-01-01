@@ -580,9 +580,6 @@ internal fun ChaoxingDdlSheet(onDismiss: () -> Unit) {
             })
         ExperienceCard("权限检查") {
             PermissionRow("锁屏显示", permissions.lockScreen) { context.openLockScreenSettings() }
-            PermissionRow("悬浮窗", permissions.overlay) {
-                context.openProfileSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appSpecific = true)
-            }
             PermissionRow("精确闹钟", permissions.exactAlarm) { context.openExactAlarmSettings() }
         }
         LiquidButton("试弹一次原生强提醒", {
@@ -1217,7 +1214,7 @@ private fun profileTermKey(value: String): String = Normalizer.normalize(value, 
     .replace("第1学期", "1学期").replace("第2学期", "2学期")
     .replace("一学期", "1学期").replace("二学期", "2学期")
 
-private data class DdlPermissions(val lockScreen: String, val overlay: String, val exactAlarm: String)
+private data class DdlPermissions(val lockScreen: String, val exactAlarm: String)
 
 private fun Context.ddlPermissions(): DdlPermissions {
     val alarm = getSystemService(AlarmManager::class.java)
@@ -1231,7 +1228,6 @@ private fun Context.ddlPermissions(): DdlPermissions {
     }
     return DdlPermissions(
         lockScreen,
-        if (Settings.canDrawOverlays(this)) "已开启" else "未开启",
         when {
             Build.VERSION.SDK_INT < 31 -> "系统支持"
             alarm?.canScheduleExactAlarms() == true -> "已开启"

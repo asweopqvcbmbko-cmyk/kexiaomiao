@@ -1,0 +1,32 @@
+# 在已完成引导的冬夜 UI 测试机上运行。
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn: "学习通"
+- assertVisible: "待办.*"
+- tapOn: "考试.*"
+- assertVisible: "教务官方考试安排.*"
+- assertVisible: "课程资料.*"
+- assertVisible: "学习进度"
+- tapOn: "资料&信息"
+- assertVisible: "资料库"
+- tapOn: "校园消息"
+- assertVisible: "筛选校园信息"
+- tapOn: "导师"
+- tapOn: "AI 资讯"
+- assertVisible: "问问科小喵"
+- tapOn: "充电桩"
+- assertVisible: "刷新充电桩"
+- tapOn: "我的"
+- tapOn: "权限管理"
+- assertVisible: "只开启需要的功能"
+- assertVisible: "消息通知.*"
+- assertVisible: "使用期间定位.*"
+- scrollUntilVisible:
+    element: "取件码通知访问.*"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "安装应用更新.*"
+    direction: DOWN
+- back
+- assertVisible: "我的"

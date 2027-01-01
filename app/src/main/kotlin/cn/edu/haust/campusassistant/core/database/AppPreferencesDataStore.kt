@@ -1,5 +1,6 @@
 package cn.edu.haust.campusassistant.core.database
 
+import cn.edu.haust.campusassistant.core.designsystem.AccentPaletteMode
 import android.content.Context
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
@@ -63,15 +64,25 @@ data class AppSettings(
     val subscribedNoticeKeywords: Set<String> = emptySet(),
 )
 
+enum class LaunchGuide { ONBOARDING, PERMISSIONS, DONE }
+
+internal fun launchGuideFor(onboardingDone: Boolean, permissionsSeen: Boolean): LaunchGuide = when {
+    !onboardingDone -> LaunchGuide.ONBOARDING
+    !permissionsSeen -> LaunchGuide.PERMISSIONS
+    else -> LaunchGuide.DONE
+}
+
 @Singleton
 class AppPreferencesDataStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val visualEffectModeKey = stringPreferencesKey("visual_effect_mode")
+    private val accentPaletteKey = stringPreferencesKey("accent_palette_mode")
     private val uiStyleKey = stringPreferencesKey("ui_style_v1")
     private val sideRailPositionKey = stringPreferencesKey("tablet_side_rail_pos_v1")
     private val selectedCampusKey = stringPreferencesKey("selected_campus_id")
+    private val permissionGuideSeenKey = booleanPreferencesKey("permission_guide_seen_v1")
     private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
     private val activeUsernameKey = stringPreferencesKey("active_username")
     private val rememberPasswordKey = booleanPreferencesKey("remember_password")
@@ -112,6 +123,14 @@ class AppPreferencesDataStore @Inject constructor(
         }
     }
 
+    val accentPalette = context.appSettingsDataStore.data.map { prefs ->
+        AccentPaletteMode.fromKey(prefs[accentPaletteKey])
+    }
+
+    suspend fun setAccentPalette(accent: AccentPaletteMode) {
+        context.appSettingsDataStore.edit { it[accentPaletteKey] = accent.key }
+    }
+
     val uiStyle: Flow<String> = context.appSettingsDataStore.data.map { prefs ->
         cn.edu.haust.campusassistant.core.designsystem.UiStyle.fromKey(prefs[uiStyleKey]).key
     }
@@ -129,8 +148,9 @@ class AppPreferencesDataStore @Inject constructor(
         prefs[selectedCampusKey]?.takeIf { it in campusIds } ?: "kaiyuan"
     }
 
-    val onboardingCompleted: Flow<Boolean> = context.appSettingsDataStore.data.map { prefs ->
-        prefs[onboardingCompletedKey] ?: false
+    // Read both flags from one snapshot so a new install never shows the upgrade dialog.
+    val launchGuide: Flow<LaunchGuide> = context.appSettingsDataStore.data.map { prefs ->
+        launchGuideFor(prefs[onboardingCompletedKey] == true, prefs[permissionGuideSeenKey] == true)
     }
 
     suspend fun setThemeMode(mode: String) {
@@ -162,6 +182,7 @@ class AppPreferencesDataStore @Inject constructor(
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.appSettingsDataStore.edit { prefs ->
             prefs[onboardingCompletedKey] = completed
+            prefs[permissionGuideSeenKey] = completed
         }
     }
 

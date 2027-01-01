@@ -194,7 +194,7 @@ class ResourceReaderTest {
         ui.onNodeWithText(math.title).assertIsDisplayed()
         ui.onNodeWithText("课后笔记").assertDoesNotExist()
         ui.onNodeWithContentDescription("收藏资料").performClick()
-        ui.assertFullText("河科汇资料库", "成绩绩点")
+        ui.assertFullText("资料&信息", "成绩绩点")
         ui.capturePage("resource_search_dark")
         ui.onNodeWithContentDescription("清空搜索").performClick()
         ui.onNodeWithText("收藏").performClick()

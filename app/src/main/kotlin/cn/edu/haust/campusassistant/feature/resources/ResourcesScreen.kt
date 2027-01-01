@@ -1,5 +1,7 @@
 package cn.edu.haust.campusassistant.feature.resources
 
+import cn.edu.haust.campusassistant.core.designsystem.WinterCampusChip
+import cn.edu.haust.campusassistant.core.designsystem.WinterFilterPill
 import cn.edu.haust.campusassistant.core.designsystem.WinterCircleIconButton
 import cn.edu.haust.campusassistant.feature.mentors.MentorsEmbeddedContent
 import cn.edu.haust.campusassistant.feature.notices.NoticesEmbeddedContent
@@ -398,8 +400,12 @@ fun ResourcesContent(
             onRequestedTabConsumed()
         }
     }
-    val shownTabs = remember(noticesContent != null, mentorsContent != null, hubTab == ResourcesHubTab.CAMPUS) {
-        ResourcesHubTab.entries.filter {
+    val shownTabs = remember(winter, noticesContent != null, mentorsContent != null, hubTab == ResourcesHubTab.CAMPUS) {
+        val order = if (winter) listOf(
+            ResourcesHubTab.RESOURCES, ResourcesHubTab.NOTICES, ResourcesHubTab.MENTORS,
+            ResourcesHubTab.AI, ResourcesHubTab.GPA, ResourcesHubTab.CAMPUS,
+        ) else ResourcesHubTab.entries
+        order.filter {
             when (it) {
                 ResourcesHubTab.NOTICES -> noticesContent != null
                 ResourcesHubTab.MENTORS -> mentorsContent != null
@@ -415,7 +421,8 @@ fun ResourcesContent(
 
 
     LiquidDetailScaffold(
-        title = "河科汇资料库",
+        title = if (winter) "资料&信息" else "河科汇资料库",
+        winterHeader = winter,
         subtitle = when {
             state.syncing -> "正在同步目录…"
             hubTab == ResourcesHubTab.RESOURCES && !browsing -> "匹配 ${filteredResources.size} 份资料"
@@ -429,6 +436,7 @@ fun ResourcesContent(
         },
         modifier = modifier.background(iris.ground),
         actions = {
+            if (winter) WinterCampusChip(selectedCampus, onToggleCampus)
             if (hubTab == ResourcesHubTab.NOTICES) {
                 WinterCircleIconButton(
                     icon = Icons.Outlined.FilterList,
@@ -464,7 +472,14 @@ fun ResourcesContent(
                         )
                     }
                 }
-            } else ContributorSupportHeaderPill(
+            } else if (winter && hubTab != ResourcesHubTab.MENTORS) {
+                WinterCircleIconButton(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = if (hubTab == ResourcesHubTab.AI) "刷新 AI 资讯" else "刷新资料库",
+                    active = state.syncing,
+                    onClick = { if (!state.syncing) onRefresh() },
+                )
+            } else if (!winter) ContributorSupportHeaderPill(
                 recipient = SponsorRecipient.WEIMING,
                 onToast = onToast,
             )
@@ -520,7 +535,14 @@ fun ResourcesContent(
         },
         headerExtra = {
             if (winter) WinterUnderlineTabs(
-                tabs = shownTabs.map { WinterTabItem(it.label, unreadDot = it == ResourcesHubTab.NOTICES && noticeUnreadCount > 0) },
+                tabs = shownTabs.map {
+                    val label = when (it) {
+                        ResourcesHubTab.RESOURCES -> "资料库"
+                        ResourcesHubTab.AI -> "AI 资讯"
+                        else -> it.label
+                    }
+                    WinterTabItem(label, unreadDot = it == ResourcesHubTab.NOTICES && noticeUnreadCount > 0)
+                },
                 selectedIndex = shownTabs.indexOf(hubTab).coerceAtLeast(0),
                 onSelect = { focus.clearFocus(); hubTab = shownTabs[it] },
             ) else LiquidSegmentedControl(
@@ -583,16 +605,6 @@ fun ResourcesContent(
             when (hubTab) {
                 ResourcesHubTab.NOTICES, ResourcesHubTab.MENTORS -> Unit
                 ResourcesHubTab.RESOURCES -> {
-                    if (winter) item(key = "winter_library_hero", contentType = "winter_library_hero") {
-                        WinterCatHeroBanner(
-                            scene = WinterCatScene.LIBRARY,
-                            eyebrow = "河科汇-资料专区",
-                            headline = if (resources.isEmpty()) "学习资料共享" else "${resources.size} 份学习资料",
-                            subtitle = "搜索课程、真题与讲义 · 点击投稿",
-                            minHeight = 138.dp,
-                            onClick = { requestedCourse = null; ugcOpen = true },
-                        )
-                    }
                     item(key = "res_search_upload_row", contentType = "res_search_upload_row") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -605,7 +617,7 @@ fun ResourcesContent(
                                     query = it
                                     visibleCount = RESOURCE_PAGE_SIZE
                                 },
-                                placeholder = "搜索课程、讲义或刷题码",
+                                placeholder = "搜索课程、教材、讲义或试卷",
                                 modifier = Modifier.weight(1f),
                             ) else OutlinedTextField(
                                 value = query,
@@ -644,6 +656,38 @@ fun ResourcesContent(
                             )
                         }
                     }
+                    if (winter) item(key = "res_hero_banner") {
+                        val firstPin = examPins.firstOrNull()
+                        if (firstPin != null) {
+                            WinterCatHeroBanner(
+                                scene = WinterCatScene.LIBRARY,
+                                eyebrow = (if (state.examTrust == DataTrustLevel.STALE_CACHE) "缓存考表" else "考前推荐") + " · ${examPins.size} 门待考",
+                                eyebrowIcon = Icons.Outlined.AutoAwesome,
+                                headline = firstPin.occurrence.exam.courseName,
+                                subtitle = "${firstPin.occurrence.countdown(now)} · 点击${if (examsCollapsed) "展开" else "收起"}考前资料",
+                                minHeight = 138.dp,
+                                onClick = { examsCollapsed = !examsCollapsed },
+                            )
+                        } else {
+                            WinterCatHeroBanner(
+                                scene = WinterCatScene.LIBRARY,
+                                eyebrow = "河科汇资料库 · ${selectedCampus.shortLabel}校区",
+                                eyebrowIcon = Icons.Outlined.Description,
+                                headline = "${resources.size} 份历年真题与讲义",
+                                subtitle = "全校通用共享 · 支持原生 PDF 预览下载 · 点击投稿",
+                                minHeight = 138.dp,
+                                onClick = {
+                                    requestedCourse = null
+                                    ugcOpen = true
+                                },
+                            )
+                        }
+                    }
+                    if (winter) item(key = "library_support") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            ContributorSupportHeaderPill(recipient = SponsorRecipient.WEIMING, onToast = onToast)
+                        }
+                    }
                     item(key = "res_chips", contentType = "filters") {
                         ResourceFilters(index.disciplines, disciplineCounts, discipline) {
                             discipline = it
@@ -677,7 +721,7 @@ fun ResourcesContent(
                         }
                     }
                     if (examPins.isNotEmpty()) {
-                        item(key = "exam_pins", contentType = "exam_pins") {
+                        if (!winter) item(key = "exam_pins", contentType = "exam_pins") {
                             IrisFocusWashCard(Modifier.fillMaxWidth()) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -752,7 +796,17 @@ fun ResourcesContent(
                 }
 
                 ResourcesHubTab.AI -> {
-                    item(key = "assistant_entry", contentType = "assistant_entry") {
+                    if (winter) item(key = "assistant_hero_banner") {
+                        WinterCatHeroBanner(
+                            scene = WinterCatScene.PROFILE,
+                            eyebrow = "问问科小喵",
+                            eyebrowIcon = Icons.Outlined.AutoAwesome,
+                            headline = "课表、成绩与校园攻略随时问",
+                            subtitle = "打开 AI 对话助手 · 支持自配模型与离线问答",
+                            minHeight = 142.dp,
+                            onClick = onOpenAssistant,
+                        )
+                    } else item(key = "assistant_entry", contentType = "assistant_entry") {
                         AiChatShortcutCard(onOpenAssistant = onOpenAssistant)
                     }
                     item(key = "ai_chips", contentType = "ai_chips") {
@@ -761,7 +815,11 @@ fun ResourcesContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             HekehuiParser.AI_CATEGORIES.forEach { cat ->
-                                LiquidChip(
+                                if (winter) WinterFilterPill(
+                                    label = cat,
+                                    selected = aiCategory == cat,
+                                    onClick = { aiCategory = cat },
+                                ) else LiquidChip(
                                     text = cat,
                                     selected = aiCategory == cat,
                                     onClick = { aiCategory = cat },

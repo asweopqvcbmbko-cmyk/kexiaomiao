@@ -128,9 +128,10 @@ fun KeXiaoMiaoTheme(
     visualEffectMode: VisualEffectMode = VisualEffectMode.LIQUID_GLASS,
     dynamicColor: Boolean = false,
     uiStyle: UiStyle = UiStyle.WINTER,
+    accent: AccentPaletteMode = AccentPaletteMode.WINTER_NIGHT,
     content: @Composable () -> Unit,
 ) {
-    val irisPalette = resolveUiPalette(darkTheme, uiStyle)
+    val irisPalette = resolveUiPalette(darkTheme, uiStyle, accent)
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
@@ -163,6 +164,7 @@ fun KeXiaoMiaoTheme(
             LocalIsDarkTheme provides darkTheme,
             LocalIrisPalette provides irisPalette,
             LocalUiStyle provides uiStyle,
+            LocalAccentPalette provides accent,
             LocalVisualEffectMode provides visualEffectMode,
             LocalCouiMaterialEnabled provides enableCouiMaterial,
             LocalOverscrollFactory provides couiOverscrollFactory,

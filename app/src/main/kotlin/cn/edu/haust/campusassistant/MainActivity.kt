@@ -1,5 +1,7 @@
 package cn.edu.haust.campusassistant
 
+import cn.edu.haust.campusassistant.core.designsystem.AccentPaletteMode
+import cn.edu.haust.campusassistant.core.database.LaunchGuide
 import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.Intent
@@ -116,10 +118,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeMode by preferences.themeMode.collectAsStateWithLifecycle(initialValue = "system")
             val visualModeKey by preferences.visualEffectMode.collectAsStateWithLifecycle(initialValue = defaultVisualKey)
-            val onboardingDone by preferences.onboardingCompleted.collectAsStateWithLifecycle(initialValue = true)
+            val guide by preferences.launchGuide.collectAsStateWithLifecycle(initialValue = null)
+            val launchGuide = guide ?: return@setContent
             val visualEffectMode = VisualEffectMode.fromKey(visualModeKey)
             val uiStyleKey by preferences.uiStyle.collectAsStateWithLifecycle(initialValue = UiStyle.WINTER.key)
             val uiStyle = UiStyle.fromKey(uiStyleKey)
+            val accent by preferences.accentPalette.collectAsStateWithLifecycle(initialValue = AccentPaletteMode.WINTER_NIGHT)
             val sideRailPosKey by preferences.sideRailPosition.collectAsStateWithLifecycle(initialValue = SideRailPosition.LEFT.key)
             val sideRailPosition = SideRailPosition.fromKey(sideRailPosKey)
             val darkTheme = resolveDarkTheme(themeMode, systemDark)
@@ -135,10 +139,10 @@ class MainActivity : ComponentActivity() {
                 systemBars.isAppearanceLightStatusBars = !darkTheme && !(uiStyle == UiStyle.WINTER && winterHeroVisible)
                 systemBars.isAppearanceLightNavigationBars = !darkTheme
                 window.decorView.setBackgroundColor(
-                    if (uiStyle == UiStyle.WINTER) resolveUiPalette(darkTheme, uiStyle).ground.toArgb() else if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#F5F6FA")
+                    if (uiStyle == UiStyle.WINTER) resolveUiPalette(darkTheme, uiStyle, accent).ground.toArgb() else if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#F5F6FA")
                 )
             }
-            KeXiaoMiaoTheme(darkTheme = darkTheme, visualEffectMode = visualEffectMode, uiStyle = uiStyle) {
+            KeXiaoMiaoTheme(darkTheme = darkTheme, visualEffectMode = visualEffectMode, uiStyle = uiStyle, accent = accent) {
                 ThemeRevealHost(
                     darkTheme = darkTheme,
                     systemDark = systemDark,
@@ -148,7 +152,7 @@ class MainActivity : ComponentActivity() {
                         themeMode = themeMode,
                         visualEffectMode = visualEffectMode,
                         sideRailPosition = sideRailPosition,
-                        onboardingCompleted = onboardingDone,
+                        launchGuide = launchGuide,
                         onWinterHeroVisibilityChange = { winterHeroVisible = it },
                     )
                 }

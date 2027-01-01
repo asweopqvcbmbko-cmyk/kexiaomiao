@@ -1,5 +1,7 @@
 package cn.edu.haust.campusassistant.feature.chaoxing
 
+import androidx.compose.material.icons.outlined.Timer
+import cn.edu.haust.campusassistant.core.designsystem.WinterCircleIconButton
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -546,32 +548,48 @@ fun ChaoxingContent(
 
     LiquidDetailScaffold(
         title = "学习通",
+        winterHeader = winter,
         subtitle = subtitle,
         scrollCollapseProgress = { headerCollapse.value },
         modifier = modifier.background(iris.ground),
         actions = {
-            if (!settings.examSafeMode && !state.loggingOut) LiquidCircleButton(
-                onClick = { if (!isRefreshing) onRefresh(section, todoFilter) },
-                contentDescription = "刷新",
-                size = 42.dp,
-            ) {
-                Icon(
-                    Icons.Outlined.Refresh,
-                    contentDescription = null,
-                    tint = if (isRefreshing) iris.iris else iris.ink,
-                    modifier = Modifier.size(19.dp).align(Alignment.Center),
+            if (winter) {
+                WinterCircleIconButton(
+                    icon = Icons.Outlined.Tune,
+                    contentDescription = "学习通设置",
+                    active = settings.examSafeMode || ignored.isNotEmpty(),
+                    onClick = { settingsOpen = true },
                 )
+                if (!settings.examSafeMode && !state.loggingOut) WinterCircleIconButton(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = if (section == ChaoxingSection.EXAMS) "刷新考试安排" else "刷新学习通",
+                    active = isRefreshing,
+                    onClick = { if (!state.loggingOut && !settings.examSafeMode && !isRefreshing) onRefresh(section, todoFilter) },
+                )
+            } else {
+                if (!settings.examSafeMode && !state.loggingOut) LiquidCircleButton(
+                    onClick = { if (!isRefreshing) onRefresh(section, todoFilter) },
+                    contentDescription = "刷新",
+                    size = 42.dp,
+                ) {
+                    Icon(
+                        Icons.Outlined.Refresh,
+                        contentDescription = null,
+                        tint = if (isRefreshing) iris.iris else iris.ink,
+                        modifier = Modifier.size(19.dp).align(Alignment.Center),
+                    )
+                }
             }
             LiquidMorphMenuButton(
                 buttonSize = 42.dp,
                 badgeDot = settings.examSafeMode || ignored.isNotEmpty(),
                 items = listOf(
-                    LiquidMorphMenuItem(
+                    if (!winter) LiquidMorphMenuItem(
                         label = "课程过滤与设置",
                         icon = Icons.Outlined.Tune,
                         badge = ignored.size.takeIf { it > 0 }?.let { "忽略 $it" },
                         onClick = { settingsOpen = true },
-                    ),
+                    ) else null,
                     LiquidMorphMenuItem(
                         label = "打开学习通 App",
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -597,10 +615,15 @@ fun ChaoxingContent(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 navigation?.invoke(this)
                 if (winter) WinterUnderlineTabs(
-                        tabs = labels.map { WinterTabItem(it) },
+                        tabs = listOf(
+                            WinterTabItem("待办", badge = todos.size.takeIf { it > 0 }),
+                            WinterTabItem("考试", badge = (upcomingSchoolExams.size + todoExamTodos.size).takeIf { it > 0 }),
+                            WinterTabItem("课程资料", badge = state.downloadHistory.size.takeIf { it > 0 }),
+                            WinterTabItem("学习进度"),
+                        ),
                         selectedIndex = section.ordinal,
                         onSelect = { section = ChaoxingSection.entries[it] },
-                        evenlySpaced = true,
+                        evenlySpaced = false,
                     ) else LiquidSegmentedControl(
                         items = labels,
                         selectedIndex = section.ordinal,
@@ -700,6 +723,46 @@ fun ChaoxingContent(
             }
 
             if (section == ChaoxingSection.EXAMS) {
+                val nextSchoolExam = upcomingSchoolExams.firstOrNull()
+                val nextOnlineExam = todoExamTodos.firstOrNull()
+                if (winter) item(key = "exams_hero") {
+                    when {
+                        nextSchoolExam != null -> WinterCatHeroBanner(
+                            scene = WinterCatScene.STUDY,
+                            eyebrow = "教务下一场考试 · ${nextSchoolExam.countdown(nowMs)}",
+                            eyebrowIcon = Icons.Outlined.Timer,
+                            headline = nextSchoolExam.exam.courseName,
+                            subtitle = nextSchoolExam.context.ifBlank { "查看考场、座位号与考试时间" },
+                            onClick = if (onLocateExamRoom != null && nextSchoolExam.exam.room.isNotBlank()) {
+                                { onLocateExamRoom(nextSchoolExam.exam.room) }
+                            } else null,
+                        )
+                        nextOnlineExam != null -> WinterCatHeroBanner(
+                            scene = WinterCatScene.STUDY,
+                            eyebrow = "学习通在线考试",
+                            eyebrowIcon = Icons.Outlined.Timer,
+                            headline = nextOnlineExam.title,
+                            subtitle = listOf(nextOnlineExam.course, nextOnlineExam.rawTimeText).filter(String::isNotBlank).joinToString(" · "),
+                            onClick = { onOpenUrl(nextOnlineExam.url, nextOnlineExam.title) },
+                        )
+                        !schoolSignedIn -> WinterCatHeroBanner(
+                            scene = WinterCatScene.STUDY,
+                            eyebrow = "统一考试中心",
+                            eyebrowIcon = Icons.Outlined.Timer,
+                            headline = "登录教务查看完整考表",
+                            subtitle = "集中查看教务考场/座位倒计时与学习通在线考试",
+                            onClick = onSchoolLogin,
+                        )
+                        else -> WinterCatHeroBanner(
+                            scene = WinterCatScene.STUDY,
+                            eyebrow = "统一考试中心",
+                            eyebrowIcon = Icons.Outlined.Timer,
+                            headline = if (schoolExams.trust == DataTrustLevel.TRUSTED_EMPTY) "当前暂无待考安排" else "查看考试安排",
+                            subtitle = "教务考表与学习通在线考试统一在此汇总 · 点击刷新核对",
+                            onClick = { if (!schoolBusy) onSchoolRefresh() },
+                        )
+                    }
+                }
                 item(key = "exams_quick_actions") {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

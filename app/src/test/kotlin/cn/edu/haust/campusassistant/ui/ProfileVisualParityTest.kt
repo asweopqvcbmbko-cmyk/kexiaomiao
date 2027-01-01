@@ -105,6 +105,7 @@ class ProfileVisualParityTest {
         composeRule.onNodeWithText(UiStyle.WINTER.title).performClick()
         composeRule.waitForIdle()
         assertEquals(UiStyle.WINTER, selected)
+        composeRule.onNodeWithText("晴空蓝").assertIsDisplayed()
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/ui_style_winter.png")
         composeRule.onNodeWithText(UiStyle.CLASSIC.title).performClick()
         composeRule.waitForIdle()

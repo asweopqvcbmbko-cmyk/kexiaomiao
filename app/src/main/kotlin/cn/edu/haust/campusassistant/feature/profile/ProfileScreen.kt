@@ -1,5 +1,15 @@
 package cn.edu.haust.campusassistant.feature.profile
 
+import cn.edu.haust.campusassistant.core.designsystem.LocalAccentPalette
+import cn.edu.haust.campusassistant.core.designsystem.AccentPaletteMode
+import cn.edu.haust.campusassistant.feature.onboarding.PermissionPage
+import androidx.compose.ui.unit.sp
+import java.time.LocalTime
+import cn.edu.haust.campusassistant.core.designsystem.WinterCircleIconButton
+import cn.edu.haust.campusassistant.core.designsystem.WinterSearchBar
+import cn.edu.haust.campusassistant.core.designsystem.WinterPanel
+import cn.edu.haust.campusassistant.core.designsystem.WinterIconTile
+import cn.edu.haust.campusassistant.core.designsystem.rememberWinterColors
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Pets
 import cn.edu.haust.campusassistant.data.CampusDirectory
@@ -136,7 +146,7 @@ import com.itos.coui.shape.CouiShape
 import com.kyant.backdrop.backdrops.layerBackdrop
 
 enum class ProfileModal {
-    ACCOUNT, CAMPUS, THEME, PUSH, NETWORK, ABOUT, COURSE_ALARM, DDL, TERM_REPORT, WIDGETS, CHARGER_DEVICE, SUPPORT, FEEDBACK, GUIDE, UPDATE,
+    ACCOUNT, CAMPUS, THEME, PUSH, NETWORK, PERMISSIONS, ABOUT, COURSE_ALARM, DDL, TERM_REPORT, WIDGETS, CHARGER_DEVICE, SUPPORT, FEEDBACK, GUIDE, UPDATE,
 }
 
 private enum class ProfileGroup(val title: String) {
@@ -187,6 +197,7 @@ fun ProfileScreen(
     onVisualEffectModeChange: (VisualEffectMode) -> Unit = {},
     onSideRailPositionChange: (SideRailPosition) -> Unit = {},
     onUiStyleChange: (UiStyle) -> Unit = {},
+    onAccentChange: (AccentPaletteMode) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
     onPreviewNewYearSplash: (() -> Unit)? = null,
     onLogin: () -> Unit,
@@ -212,6 +223,7 @@ fun ProfileScreen(
     val iris = IrisKeepsake.palette
     val services = LocalProfileServices.current
     val listState = rememberLazyListState()
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeModal by rememberSaveable { mutableStateOf(initialModal) }
     var updateOpenedFromAbout by rememberSaveable { mutableStateOf(false) }
@@ -239,7 +251,7 @@ fun ProfileScreen(
         if (activeModal == ProfileModal.ACCOUNT) activeModal = null
     }
     val showDetail = when (activeModal) {
-        ProfileModal.NETWORK, ProfileModal.PUSH, ProfileModal.WIDGETS, ProfileModal.CHARGER_DEVICE,
+        ProfileModal.PERMISSIONS, ProfileModal.NETWORK, ProfileModal.PUSH, ProfileModal.WIDGETS, ProfileModal.CHARGER_DEVICE,
         ProfileModal.SUPPORT, ProfileModal.FEEDBACK, ProfileModal.GUIDE, ProfileModal.UPDATE, ProfileModal.ABOUT -> true
         else -> false
     }
@@ -289,6 +301,11 @@ fun ProfileScreen(
                 value = if (services.refreshing) "正在同步…" else "立即同步",
                 keywords = "刷新 课表 考试",
                 syncing = services.refreshing,
+            ),
+            ProfileRowModel(
+                ProfileGroup.ACCOUNT, "权限管理", Icons.Rounded.Shield, Color(0xFF4285F4),
+                onClick = { open(ProfileModal.PERMISSIONS) },
+                keywords = "授权 位置 定位 通知 取件 闹钟 锁屏 实况 电池 后台 勿扰 安装",
             ),
             ProfileRowModel(
                 ProfileGroup.ACCOUNT, "存储与安全", Icons.Rounded.Shield, Color(0xFF0EA5E9),
@@ -397,6 +414,7 @@ fun ProfileScreen(
                             onBack = onDetailBack,
                         )
                     }
+                    ProfileModal.PERMISSIONS -> PermissionPage(onClose = onDetailBack)
                     ProfileModal.PUSH -> PushRemindersPage(
                         liveEnabled = settings.liveCourseEnabled,
                         leadMinutes = settings.remindLeadMinutes,
@@ -440,11 +458,36 @@ fun ProfileScreen(
             val headerCollapse = rememberLazyListCollapseProgress(listState)
             LiquidDetailScaffold(
                 title = "我的",
+                winterHeader = uiStyle == UiStyle.WINTER,
+                actions = {
+                    if (uiStyle == UiStyle.WINTER) WinterCircleIconButton(
+                        icon = if (searchOpen || searchQuery.isNotEmpty()) Icons.Rounded.Close else Icons.Outlined.Search,
+                        contentDescription = if (searchOpen || searchQuery.isNotEmpty()) "收起搜索" else "搜索设置项",
+                        active = searchOpen || searchQuery.isNotEmpty(),
+                        onClick = {
+                            searchOpen = !searchOpen && searchQuery.isEmpty()
+                            if (!searchOpen) {
+                                searchQuery = ""
+                                focus.clearFocus()
+                                listState.requestScrollToItem(0)
+                            }
+                        },
+                    )
+                },
                 titleStyle = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
                 scrollCollapseProgress = { headerCollapse.value },
                 modifier = listModifier.background(iris.ground),
                 headerExtra = {
-                    Row(
+                    if (uiStyle == UiStyle.WINTER) {
+                        if (searchOpen || searchQuery.isNotEmpty()) WinterSearchBar(
+                            query = searchQuery,
+                            onQueryChange = {
+                                searchQuery = it
+                                listState.requestScrollToItem(0)
+                            },
+                            placeholder = "搜索设置项（外观、闹钟、校区、更新…）",
+                        )
+                    } else Row(
                         modifier = Modifier.fillMaxWidth()
                             .heightIn(min = 42.dp)
                             .clip(CouiShape(22.dp, 2.5f))
@@ -504,12 +547,21 @@ fun ProfileScreen(
                     if (showBrand) {
                         item(key = "app_identity") {
                             if (uiStyle == UiStyle.WINTER) {
+                                val campusLabel = if (selectedCampus == MapCampusId.XIYUAN) "西苑校区" else "开元校区"
+                                val hour = LocalTime.now().hour
+                                val greeting = when (hour) {
+                                    in 5..10 -> "早上好"
+                                    in 11..13 -> "中午好"
+                                    in 14..18 -> "下午好"
+                                    else -> "晚上好"
+                                }
+                                val greetingName = studentName ?: "同学"
                                 WinterCatHeroBanner(
                                     scene = WinterCatScene.PROFILE,
                                     eyebrow = "科小喵 · $versionTag",
                                     showAppIcon = true,
-                                    headline = "你好，${studentName ?: "同学"}",
-                                    subtitle = "河南科技大学 · 点击查看关于",
+                                    headline = "$greeting，$greetingName",
+                                    subtitle = "河南科技大学 · $campusLabel · 点击查看关于",
                                     minHeight = 152.dp,
                                     onClick = { open(ProfileModal.ABOUT) },
                                 )
@@ -628,6 +680,15 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(uiStyle.description + " · 随时切回，不影响账户与资料", style = MaterialTheme.typography.bodySmall, color = iris.grey)
+            }
+            if (uiStyle == UiStyle.WINTER) ProfileSettingCard {
+                Text("主题配色", style = MaterialTheme.typography.titleSmall, color = iris.body)
+                LiquidSegmentedControl(
+                    items = AccentPaletteMode.entries.map { it.title },
+                    selectedIndex = LocalAccentPalette.current.ordinal,
+                    onSelect = { onAccentChange(AccentPaletteMode.entries[it]) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             ProfileSettingCard {
                 ProfileAppearanceCards(appearance, onThemeModeChange)
@@ -857,7 +918,80 @@ private fun ProfileSheet(
 }
 
 @Composable
+private fun WinterProfileGroupCard(title: String, rows: List<ProfileRowModel>) {
+    val iris = IrisKeepsake.palette
+    val colors = rememberWinterColors()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+            fontWeight = FontWeight.Bold,
+            color = iris.ink,
+            modifier = Modifier.padding(horizontal = 2.dp).semantics { heading() },
+        )
+        WinterPanel {
+            rows.forEachIndexed { index, row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = 57.dp)
+                        .clickable(role = Role.Button, onClick = row.onClick)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    WinterIconTile(tint = row.badgeBg, size = 34.dp, cornerRadius = 11.dp) {
+                        Icon(
+                            imageVector = row.icon,
+                            contentDescription = null,
+                            tint = row.badgeBg,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            row.title,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                            fontWeight = FontWeight.Medium,
+                            color = iris.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    row.value?.let {
+                        Text(
+                            it,
+                            modifier = Modifier.widthIn(max = 128.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = iris.grey,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (row.syncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(17.dp),
+                            color = iris.iris,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.dim, modifier = Modifier.size(18.dp))
+                    }
+                }
+                if (index < rows.lastIndex) {
+                    IosDivider(startIndent = 62.dp, endIndent = 0.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ProfileGroupCard(title: String, rows: List<ProfileRowModel>) {
+    if (LocalUiStyle.current == UiStyle.WINTER) {
+        WinterProfileGroupCard(title, rows)
+        return
+    }
     val iris = IrisKeepsake.palette
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         IosSectionHeader(title, modifier = Modifier.semantics { heading() })

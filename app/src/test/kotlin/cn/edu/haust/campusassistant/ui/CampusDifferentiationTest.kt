@@ -479,6 +479,9 @@ class CampusDifferentiationTest {
                 )
             }
         }
+        composeRule.onNodeWithText("资料库").assertIsDisplayed()
+        composeRule.onNodeWithText("AI 资讯").assertIsDisplayed()
+        composeRule.capturePage("winter_hub_tabs")
         composeRule.onNodeWithText("导师").performClick()
         composeRule.onNodeWithText("全校导师名录内嵌区").assertIsDisplayed()
 

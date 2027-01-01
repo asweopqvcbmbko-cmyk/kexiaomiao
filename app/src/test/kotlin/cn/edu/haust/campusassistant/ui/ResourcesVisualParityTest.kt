@@ -105,8 +105,8 @@ class ResourcesVisualParityTest {
                 ResourcesContent(state = sampleState())
             }
         }
-        composeRule.onNodeWithText("河科汇资料库").assertIsDisplayed()
-        composeRule.onNodeWithText("河科汇-资料专区").assertIsDisplayed()
+        composeRule.onNodeWithText("资料&信息").assertIsDisplayed()
+        composeRule.onNodeWithText("河科汇资料库 · ", substring = true).assertIsDisplayed()
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/ui_style_winter_resources.png")
         composeRule.onNodeWithText("成绩绩点").performClick()
         composeRule.onNodeWithText("登录教务后查看成绩与绩点").assertIsDisplayed()
@@ -117,7 +117,7 @@ class ResourcesVisualParityTest {
         var loginOpened = false
         var assistantOpened = false
         composeRule.setContent {
-            KeXiaoMiaoTheme(darkTheme = false) {
+            KeXiaoMiaoTheme(darkTheme = false, uiStyle = UiStyle.CLASSIC) {
                 var state by remember { mutableStateOf(sampleState()) }
                 Box(Modifier.fillMaxSize().background(IrisKeepsake.palette.ground)) {
                     ResourcesContent(
