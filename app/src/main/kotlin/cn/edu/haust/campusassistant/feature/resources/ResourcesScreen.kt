@@ -1037,13 +1037,16 @@ fun ResourcesContent(
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        SnackbarHost(favoriteSnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
-    }
-    previewResource?.let { res ->
+    val res = previewResource
+    if (res == null) {
+        Box(Modifier.fillMaxSize()) {
+            SnackbarHost(favoriteSnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
+        }
+    } else {
         NativeDocumentPreviewDialog(
             resource = res,
             source = previewSource,
+            favoriteSnackbar = favoriteSnackbar,
             favorited = res.id in state.favorites,
             onToggleFavorite = { toggleFavorite(res.id) },
             onDownloadDocument = onDownloadDocument,

@@ -1,0 +1,26 @@
+# 仅用于初始为经典 UI 的隔离测试设备。从已手动确认隐私政策的第 4 步开始。
+appId: ${APP_ID}
+---
+- assertVisible: "选择你的界面风格"
+- assertVisible: "使用经典 UI 并继续"
+- tapOn: "(?s).*冬夜 UI.*"
+- assertVisible: "使用冬夜 UI 并继续"
+- tapOn: "使用冬夜 UI 并继续"
+- waitForAnimationToEnd
+- assertVisible: "选择你的视觉风格"
+- tapOn: "返回上一步"
+- waitForAnimationToEnd
+- assertVisible: "使用冬夜 UI 并继续"
+- tapOn: "使用冬夜 UI 并继续"
+- waitForAnimationToEnd
+- tapOn: "应用视效并继续"
+- waitForAnimationToEnd
+- assertVisible: "权限与教务登录"
+- tapOn: "继续，可稍后授权"
+- waitForAnimationToEnd
+- tapOn: "开启科小喵"
+- assertVisible: "资料&信息"
+- stopApp
+- launchApp
+- assertVisible: "资料&信息"
+- assertNotVisible: "选择你的界面风格"

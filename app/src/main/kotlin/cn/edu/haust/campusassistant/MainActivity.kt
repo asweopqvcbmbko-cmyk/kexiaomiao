@@ -115,20 +115,20 @@ class MainActivity : ComponentActivity() {
         } else {
             "liquid"
         }
+        val initialUiStyle = preferences.readCachedUiStyle()
         setContent {
             val themeMode by preferences.themeMode.collectAsStateWithLifecycle(initialValue = "system")
             val visualModeKey by preferences.visualEffectMode.collectAsStateWithLifecycle(initialValue = defaultVisualKey)
             val guide by preferences.launchGuide.collectAsStateWithLifecycle(initialValue = null)
-            val launchGuide = guide ?: return@setContent
+            val uiStyleKey by preferences.uiStyle.collectAsStateWithLifecycle(initialValue = null)
             val visualEffectMode = VisualEffectMode.fromKey(visualModeKey)
-            val uiStyleKey by preferences.uiStyle.collectAsStateWithLifecycle(initialValue = UiStyle.WINTER.key)
-            val uiStyle = UiStyle.fromKey(uiStyleKey)
+            val uiStyle = uiStyleKey?.let { UiStyle.fromKey(it) } ?: initialUiStyle
             val accent by preferences.accentPalette.collectAsStateWithLifecycle(initialValue = AccentPaletteMode.WINTER_NIGHT)
             val sideRailPosKey by preferences.sideRailPosition.collectAsStateWithLifecycle(initialValue = SideRailPosition.LEFT.key)
             val sideRailPosition = SideRailPosition.fromKey(sideRailPosKey)
             val darkTheme = resolveDarkTheme(themeMode, systemDark)
             val themeRevealController = androidx.compose.runtime.remember { ThemeRevealController() }
-            var winterHeroVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
+            var winterHeroVisible by androidx.compose.runtime.remember(uiStyle) { mutableStateOf(uiStyle == UiStyle.WINTER) }
             SideEffect {
                 val barStyle = if (darkTheme) {
                     SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -142,6 +142,10 @@ class MainActivity : ComponentActivity() {
                     if (uiStyle == UiStyle.WINTER) resolveUiPalette(darkTheme, uiStyle, accent).ground.toArgb() else if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#F5F6FA")
                 )
             }
+            // The mirror can be absent after an upgrade. Use it for the window only and
+            // wait for DataStore before mounting either home (especially the map WebView).
+            val launchGuide = guide ?: return@setContent
+            if (uiStyleKey == null) return@setContent
             KeXiaoMiaoTheme(darkTheme = darkTheme, visualEffectMode = visualEffectMode, uiStyle = uiStyle, accent = accent) {
                 ThemeRevealHost(
                     darkTheme = darkTheme,

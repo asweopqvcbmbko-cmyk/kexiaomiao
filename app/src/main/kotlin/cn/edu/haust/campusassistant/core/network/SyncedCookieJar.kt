@@ -37,6 +37,7 @@ class SyncedCookieJar(private val bridge: CookieBridge = AndroidCookieManagerBri
     private val observedUrls = mutableSetOf<HttpUrl>()
     private val responseScopes = mutableMapOf<Scope, HttpUrl>()
     private var generation = 0L
+    private var chaoxingGeneration = 0L
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(lock) {
         if (cookies.isEmpty()) return
@@ -72,7 +73,8 @@ class SyncedCookieJar(private val bridge: CookieBridge = AndroidCookieManagerBri
     fun clearDomainCookies(domain: String) = synchronized(lock) {
         val host = domain.trim().trimStart('.').lowercase(Locale.ROOT)
         require(parseUri("https://$host")?.host == host) { "Expected a cookie domain" }
-        generation++
+        // A study-only reset must not stop a concurrent school session from receiving cookies.
+        if (host == "chaoxing.com") chaoxingGeneration++ else generation++
         mirror.clear()
 
         val removals = mutableSetOf<Pair<HttpUrl, Scope>>()
@@ -127,13 +129,17 @@ class SyncedCookieJar(private val bridge: CookieBridge = AndroidCookieManagerBri
 
     internal fun forSession(): CookieJar = synchronized(lock) {
         val session = generation
+        val studySession = chaoxingGeneration
         object : CookieJar {
+            private fun current(url: HttpUrl) = session == generation &&
+                (studySession == chaoxingGeneration || !matchesDomain(url.host, "chaoxing.com"))
+
             override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(lock) {
-                if (session == generation) this@SyncedCookieJar.loadForRequest(url) else emptyList()
+                if (current(url)) this@SyncedCookieJar.loadForRequest(url) else emptyList()
             }
 
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(lock) {
-                if (session == generation) this@SyncedCookieJar.saveFromResponse(url, cookies)
+                if (current(url)) this@SyncedCookieJar.saveFromResponse(url, cookies)
             }
         }
     }

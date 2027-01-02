@@ -1,0 +1,17 @@
+# 预置经典 UI，资料库列表停在顶部。隔离测试环境将目录响应延迟 5 秒，确保能观察到刷新中的提示。
+appId: ${APP_ID}
+---
+- tapOn: "资料"
+- waitForAnimationToEnd
+- assertVisible: "河科汇资料库"
+- swipe:
+    start: 50%, 35%
+    end: 50%, 78%
+    duration: 550
+- assertVisible: "正在同步…"
+- assertNotVisible: "科小喵正在同步…"
+- assertNotVisible: "🐱"
+- extendedWaitUntil:
+    notVisible: "正在同步…"
+    timeout: 15000
+- assertVisible: "河科汇资料库"

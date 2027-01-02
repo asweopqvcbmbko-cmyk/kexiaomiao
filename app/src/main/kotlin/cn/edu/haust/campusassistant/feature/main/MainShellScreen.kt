@@ -1219,11 +1219,13 @@ fun MainShellScreen(
         }
         if (showOnboarding) {
             OnboardingOverlay(
+                uiStyle = LocalUiStyle.current,
                 visualEffectMode = visualEffectMode,
                 signedInUsername = data.username,
                 homeLayer = homeLayer,
                 homeLayerReady = { homeLayerReady },
                 onRevealActive = { drawingReveal = true },
+                onSelectUiStyle = viewModel::setUiStyle,
                 onSelectVisualEffect = viewModel::setVisualEffectMode,
                 onRequestLogin = viewModel::openLogin,
                 onComplete = {
@@ -1267,7 +1269,7 @@ fun MainShellScreen(
                 onSubmit = viewModel::loginWithPassword,
                 onDismiss = viewModel::closeLogin,
                 onChaoxingLogin = {
-                    studyViewModel.openLogin()
+                    studyViewModel.requestLogin()
                     viewModel.closeLogin()
                     scope.launch { pager.scrollToPage(AppTab.STUDY.ordinal) }
                 },

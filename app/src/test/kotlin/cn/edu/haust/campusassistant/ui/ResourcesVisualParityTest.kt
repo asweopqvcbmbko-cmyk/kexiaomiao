@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -103,6 +104,34 @@ class ResourcesVisualParityTest {
     }
 
     @Test
+    fun removingFavoriteInReaderOffersUndoInsideThatDialog() {
+        val original = sampleState()
+        val item = original.catalog.resources.first().copy(fileType = "zip")
+        var state by mutableStateOf(original)
+        composeRule.setContent {
+            KeXiaoMiaoTheme(darkTheme = true) {
+                ResourcesContent(
+                    state = state,
+                    initialPreviewResource = item,
+                    onToggleFavorite = { id ->
+                        val favorites = state.favorites
+                        state = state.copy(favorites = if (id in favorites) favorites - id else favorites + id)
+                    },
+                )
+            }
+        }
+        val inReader = hasAnyAncestor(isDialog())
+        val remove = hasContentDescription("取消收藏") and inReader
+        composeRule.onNode(remove).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertTrue(item.id !in state.favorites) }
+        composeRule.onNode(hasText("撤销") and inReader).assertIsDisplayed()
+        composeRule.onNode(isDialog()).captureRoboImage("src/test/snapshots/images/resource_preview_undo_dark.png")
+        composeRule.onNode(hasText("撤销") and inReader).performClick()
+        composeRule.runOnIdle { assertTrue(item.id in state.favorites) }
+        composeRule.onNode(remove).assertIsDisplayed()
+    }
+
+    @Test
     fun winterResourcesKeepsGpaAndLibraryNavigation() {
         composeRule.setContent {
             KeXiaoMiaoTheme(darkTheme = false, uiStyle = UiStyle.WINTER) {
@@ -173,6 +202,26 @@ class ResourcesVisualParityTest {
         composeRule.runOnIdle { assertTrue(assistantOpened) }
         composeRule.onNodeWithText("校园").performClick()
         composeRule.onNodeWithText("目录暂无校园公告或招聘信息").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp-560dpi")
+    fun resourceTitleScrollsUnderTheCollapsedTabStrip() {
+        val base = sampleState()
+        val rows = List(15) { i ->
+            base.catalog.resources.first().copy(id = "paper-$i", title = "工程力学试题 ${i + 1}", summary = "")
+        }
+        val state = base.copy(catalog = base.catalog.copy(resources = rows), favorites = emptySet())
+        composeRule.setContent {
+            TestPage(dark = false, scale = 1f) { ResourcesContent(state = state) }
+        }
+        composeRule.scrollUnderHeader("doc:0:paper-2", 61)
+        composeRule.onNodeWithText("河科汇资料库").assertIsDisplayed()
+        composeRule.onNodeWithText("工程力学试题 3").assertIsDisplayed()
+        composeRule.capturePage("resources_header_title_light")
+        composeRule.assertSmoothHeaderEdges()
+        composeRule.onNodeWithText("成绩绩点").performClick()
+        composeRule.onNodeWithText("登录教务后查看成绩与绩点").assertIsDisplayed()
     }
 
     @Test

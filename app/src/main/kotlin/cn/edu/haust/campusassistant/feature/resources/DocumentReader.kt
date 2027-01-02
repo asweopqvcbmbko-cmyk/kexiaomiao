@@ -35,6 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -118,6 +120,7 @@ internal fun NativeDocumentPreviewDialog(
     onDismiss: () -> Unit,
     loadPdf: suspend (File, StateFlow<Int>, Int, (ReaderFrame) -> Unit) -> Unit = ::readPdf,
     source: Rect? = null,
+    favoriteSnackbar: SnackbarHostState? = null,
 ) {
     val iris = IrisKeepsake.palette
     val context = LocalContext.current
@@ -288,6 +291,9 @@ internal fun NativeDocumentPreviewDialog(
                                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp),
                                 color = iris.iris, trackColor = iris.chip,
                             )
+                        }
+                        if (!showPanel && favoriteSnackbar != null) {
+                            SnackbarHost(favoriteSnackbar, Modifier.align(Alignment.BottomCenter))
                         }
                     }
                     IrisCard(Modifier.widthIn(max = 540.dp).fillMaxWidth()) {

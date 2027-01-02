@@ -30,10 +30,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.edu.haust.campusassistant.core.database.AppSettings
@@ -293,6 +295,83 @@ class SevenMotionsInteractionTest {
     }
 
     @Test
+    fun classicPullKeepsGestureAndDoesNotShowWinterArt() {
+        var calls = 0
+        var refreshing by mutableStateOf(false)
+        var style by mutableStateOf(UiStyle.CLASSIC)
+        rule.setContent {
+            KeXiaoMiaoTheme(darkTheme = false, uiStyle = style) {
+                CatPullToRefreshContainer(
+                    refreshing = refreshing,
+                    enabled = !refreshing,
+                    onRefresh = {
+                        calls++
+                        refreshing = true
+                    },
+                ) {
+                    LazyColumn(Modifier.fillMaxSize().background(IrisKeepsake.palette.ground)) {
+                        items(24) { Text("资料 ${it + 1}", Modifier.padding(20.dp)) }
+                    }
+                }
+            }
+        }
+        val pet = rule.onNodeWithTag("winter-refresh-pet", useUnmergedTree = true)
+        rule.onRoot().performTouchInput {
+            down(center)
+            moveBy(Offset(0f, height * 0.09f))
+            moveBy(Offset(0f, height * 0.22f))
+        }
+        rule.onNodeWithText("松开即可刷新").assertIsDisplayed()
+        rule.onNodeWithContentDescription("松开即可刷新")
+            .captureRoboImage("src/test/snapshots/images/refresh_classic_armed.png")
+        pet.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(0, calls) }
+        rule.onRoot().performTouchInput { up() }
+        rule.onNodeWithText("正在同步…").assertIsDisplayed()
+        rule.onNodeWithText("🐱").assertDoesNotExist()
+        pet.assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(1, calls)
+            style = UiStyle.WINTER
+        }
+        rule.onNodeWithText("科小喵正在同步…").assertIsDisplayed()
+        pet.assertIsDisplayed()
+        rule.runOnIdle { style = UiStyle.CLASSIC }
+        rule.onNodeWithText("正在同步…").assertIsDisplayed()
+        pet.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, calls) }
+    }
+
+    @Test
+    fun classicDarkRefreshRetainsFailureTextWithoutMascotOrFallback() {
+        var refreshing by mutableStateOf(true)
+        rule.setContent {
+            KeXiaoMiaoTheme(darkTheme = true, visualEffectMode = VisualEffectMode.LOW_POWER) {
+                CatPullToRefreshContainer(
+                    refreshing = refreshing,
+                    enabled = false,
+                    outcome = CatRefreshOutcome.FAILURE,
+                    onRefresh = { error("Refresh already in progress") },
+                ) { Box(Modifier.fillMaxSize().background(IrisKeepsake.palette.ground)) }
+            }
+        }
+        rule.onNodeWithText("正在同步…").assertIsDisplayed()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread {
+            refreshing = false
+            Snapshot.sendApplyNotifications()
+        }
+        rule.mainClock.advanceTimeBy(180)
+        rule.onNodeWithText("同步未完成，保留旧内容").assertIsDisplayed()
+        rule.onNodeWithTag("winter-refresh-pet", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("🐱").assertDoesNotExist()
+        rule.onNodeWithContentDescription("同步未完成，保留旧内容")
+            .captureRoboImage("src/test/snapshots/images/refresh_classic_failure_dark.png")
+        rule.mainClock.advanceTimeBy(1500)
+        rule.onNodeWithText("同步未完成，保留旧内容").assertDoesNotExist()
+    }
+
+    @Test
     fun winterHomeAmbientAndCatPullToRefreshStates() {
         var refreshing by mutableStateOf(false)
         var outcome by mutableStateOf(CatRefreshOutcome.IDLE)
@@ -372,6 +451,7 @@ class SevenMotionsInteractionTest {
         rule.mainClock.advanceTimeBy(180)
         rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithText("科小喵正在同步…").assertIsDisplayed()
+        rule.onNodeWithTag("winter-refresh-pet", useUnmergedTree = true).assertIsDisplayed()
         rule.onRoot().captureRoboImage("src/test/snapshots/images/motion7_cat_refresh_dark.png")
 
         rule.runOnUiThread {

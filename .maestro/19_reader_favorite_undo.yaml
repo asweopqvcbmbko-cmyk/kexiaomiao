@@ -1,0 +1,9 @@
+# 从已收藏的测试文档预览页运行。撤销后仍应停在同一预览窗口。
+appId: ${APP_ID}
+---
+- assertVisible: "关闭预览"
+- tapOn: "取消收藏"
+- assertVisible: "已取消收藏资料"
+- tapOn: "撤销"
+- assertVisible: "取消收藏"
+- assertVisible: "关闭预览"

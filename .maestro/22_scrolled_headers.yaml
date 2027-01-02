@@ -1,0 +1,28 @@
+# 经典 UI，未登录教务，从首页进入。隔离环境预置多条资料和站点，列表从顶端开始。
+# 两处滚动后留图检查标题下沿。只在本机使用测试数据，浅色、深色各跑一次。
+appId: ${APP_ID}
+---
+- tapOn: "充电桩"
+- waitForAnimationToEnd
+- assertVisible: "搜索充电楼栋"
+- swipe:
+    start: 50%, 72%
+    end: 50%, 45%
+    duration: 950
+- waitForAnimationToEnd
+- assertVisible: "刷新充电桩"
+- takeScreenshot: "chargers_header_scrolled"
+- tapOn: "资料"
+- waitForAnimationToEnd
+- assertVisible: "河科汇资料库"
+- swipe:
+    start: 50%, 72%
+    end: 50%, 43%
+    duration: 950
+- waitForAnimationToEnd
+- assertVisible: "河科汇资料库"
+- assertVisible: "成绩绩点"
+- takeScreenshot: "resources_header_scrolled"
+- tapOn: "成绩绩点"
+- waitForAnimationToEnd
+- assertVisible: "登录教务后查看成绩与绩点"

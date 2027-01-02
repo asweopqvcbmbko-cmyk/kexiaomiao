@@ -50,9 +50,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
@@ -546,27 +546,24 @@ fun LiquidDetailScaffold(
                 }
             }
         }.single().measure(constraints)
+        val fadeTailPx = 28.dp.roundToPx()
         val fade = subcompose(DetailSlot.Fade) {
             Box(
                 Modifier
                     .couiProgressiveTopFade(backdrop, iris.ground.copy(alpha = 0.96f))
-                    .drawBehind {
-                        val p = scrollCollapseProgress?.invoke()?.coerceIn(0f, 1f) ?: 0f
-                        if (p > 0.01f) {
-                            drawRect(iris.ground.copy(alpha = 0.42f * p))
-                            val dividerY = size.height - 28.dp.toPx()
-                            if (dividerY > 0f) {
-                                drawLine(
-                                    color = iris.hairline.copy(alpha = (p * 0.9f).coerceIn(0f, 0.9f)),
-                                    start = Offset(0f, dividerY),
-                                    end = Offset(size.width, dividerY),
-                                    strokeWidth = 0.6.dp.toPx().coerceAtLeast(1f),
-                                )
-                            }
+                    .drawWithCache {
+                        // Text and search fields scroll through this edge. Fade the tint out with the glass.
+                        val tint = Brush.verticalGradient(
+                            colors = listOf(iris.ground, iris.ground.copy(alpha = 0f)),
+                            startY = (size.height - fadeTailPx).coerceAtLeast(0f),
+                        )
+                        onDrawBehind {
+                            val p = scrollCollapseProgress?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                            if (p > 0f) drawRect(tint, alpha = 0.42f * p)
                         }
                     },
             )
-        }.single().measure(Constraints.fixed(body.width, (header.height + 28.dp.roundToPx()).coerceAtMost(body.height)))
+        }.single().measure(Constraints.fixed(body.width, (header.height + fadeTailPx).coerceAtMost(body.height)))
 
         layout(body.width, body.height) {
             body.placeRelative(0, 0)

@@ -48,6 +48,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -151,7 +152,7 @@ fun resolveCampusRefreshOutcome(
 }
 
 /**
- * 原生猫咪下拉刷新容器：
+ * 两套界面共用手势和结果判定，只有冬夜 UI 加载猫咪和播放表情动效。
  * - 严格仅响应 `NestedScrollSource.UserInput` 且纵向分量大于横向分量，避免抢占 `HorizontalPager` 与边缘返回；
  * - 到顶继续下拉露出科小喵，越过阈值竖耳 + 单次轻触觉，回拖可无缝取消；
  * - 已有刷新进行中时严禁重复触发；
@@ -175,7 +176,7 @@ fun CatPullToRefreshContainer(
     val haptics = rememberNativeHaptics()
     val dark = LocalIsDarkTheme.current
     val iris = IrisKeepsake.palette
-    val lowPower = LocalVisualEffectMode.current == VisualEffectMode.LOW_POWER
+    val winter = LocalUiStyle.current == UiStyle.WINTER
 
     val thresholdPx = with(density) { threshold.toPx() }
     val maxPullPx = with(density) { maxPull.toPx() }
@@ -230,20 +231,20 @@ fun CatPullToRefreshContainer(
                     CatRefreshOutcome.SUCCESS -> {
                         visualPhase = CatPullVisualPhase.SUCCESS_NOD
                         haptics.perform(HapticKind.CONFIRM)
-                        if (scale > 0f) {
+                        if (scale > 0f && winter) {
                             reactionProgress.snapTo(0f)
                             reactionProgress.animateTo(1f, tween(520))
                             delay(160L)
-                        }
+                        } else if (scale > 0f) delay(680L)
                     }
                     CatRefreshOutcome.FAILURE -> {
                         visualPhase = CatPullVisualPhase.FAILURE_DROOP
                         haptics.perform(HapticKind.REJECT)
-                        if (scale > 0f) {
+                        if (scale > 0f && winter) {
                             reactionProgress.snapTo(0f)
                             reactionProgress.animateTo(1f, tween(560))
                             delay(240L)
-                        }
+                        } else if (scale > 0f) delay(800L)
                     }
                     else -> {
                         visualPhase = CatPullVisualPhase.NEUTRAL_SETTLE
@@ -385,18 +386,10 @@ fun CatPullToRefreshContainer(
                     },
                 ),
         ) {
-            val petFrame = when (visualPhase) {
-                CatPullVisualPhase.REFRESHING -> KxmPetFrame.THINKING
-                CatPullVisualPhase.ARMED -> KxmPetFrame.TALKING
-                CatPullVisualPhase.SUCCESS_NOD -> KxmPetFrame.IDLE
-                CatPullVisualPhase.FAILURE_DROOP -> KxmPetFrame.BLINK
-                else -> KxmPetFrame.IDLE
-            }
-            val petBitmap = rememberKxmPetBitmap(petFrame)
             val statusLabel = when (visualPhase) {
                 CatPullVisualPhase.PULLING -> "继续下拉刷新"
                 CatPullVisualPhase.ARMED -> "松开即可刷新"
-                CatPullVisualPhase.REFRESHING -> "科小喵正在同步…"
+                CatPullVisualPhase.REFRESHING -> if (winter) "科小喵正在同步…" else "正在同步…"
                 CatPullVisualPhase.SUCCESS_NOD -> "已同步最新"
                 CatPullVisualPhase.FAILURE_DROOP -> "同步未完成，保留旧内容"
                 CatPullVisualPhase.NEUTRAL_SETTLE -> "刷新已结束"
@@ -408,30 +401,15 @@ fun CatPullToRefreshContainer(
                 CatPullVisualPhase.ARMED -> iris.iris
                 else -> iris.grey
             }
-            val busyTilt = if (visualPhase == CatPullVisualPhase.REFRESHING && !lowPower && LocalMotionPageVisible.current) {
-                val inf = rememberInfiniteTransition(label = "catPullBusy")
-                val tilt by inf.animateFloat(
-                    initialValue = -6f,
-                    targetValue = 6f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(680, easing = EaseInOutSine),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "catPullTilt",
-                )
-                tilt
-            } else 0f
-
             Surface(
                 shape = CircleShape,
-                color = if (dark) Color(0xEC1B2338) else Color(0xF5FFFFFF),
-                border = BorderStroke(0.8.dp, if (dark) Color(0x36B9D3FF) else Color(0x1E293C69)),
+                color = if (!winter) iris.card else if (dark) Color(0xEC1B2338) else Color(0xF5FFFFFF),
+                border = BorderStroke(0.8.dp, if (!winter) iris.outline else if (dark) Color(0x36B9D3FF) else Color(0x1E293C69)),
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .height(42.dp)
                     .graphicsLayer {
                         val norm = (pullOffset.value / thresholdPx).coerceIn(0f, 1.1f)
-                        val r = reactionProgress.value
                         val isRestingPhase = visualPhase == CatPullVisualPhase.REFRESHING ||
                             visualPhase == CatPullVisualPhase.SUCCESS_NOD ||
                             visualPhase == CatPullVisualPhase.FAILURE_DROOP ||
@@ -442,6 +420,13 @@ fun CatPullToRefreshContainer(
                             (pullOffset.value - restingPx).coerceIn(-44f, 34f) * 0.45f
                         }
                         val scale = 0.84f + 0.16f * norm.coerceAtMost(1f)
+                        scaleX = scale
+                        scaleY = scale
+                        if (!winter) {
+                            rotationZ = 0f
+                            return@graphicsLayer
+                        }
+                        val r = reactionProgress.value
                         val nodY = if (visualPhase == CatPullVisualPhase.SUCCESS_NOD) {
                             kotlin.math.sin(r * kotlin.math.PI * 4.0).toFloat() * 3.5.dp.toPx() * (1f - r)
                         } else if (visualPhase == CatPullVisualPhase.FAILURE_DROOP) {
@@ -452,8 +437,6 @@ fun CatPullToRefreshContainer(
                             CatPullVisualPhase.ARMED -> 3.5f
                             else -> 0f
                         }
-                        scaleX = scale
-                        scaleY = scale
                         translationY += nodY
                         rotationZ = droopRot
                     }
@@ -462,36 +445,11 @@ fun CatPullToRefreshContainer(
                     },
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 7.dp, end = 13.dp),
+                    modifier = Modifier.padding(start = if (winter) 7.dp else 13.dp, end = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .graphicsLayer {
-                                val r = reactionProgress.value
-                                val earPerk = if (visualPhase == CatPullVisualPhase.ARMED) 1.10f else 1f
-                                val nodRot = if (visualPhase == CatPullVisualPhase.SUCCESS_NOD) {
-                                    kotlin.math.sin(r * kotlin.math.PI * 4.0).toFloat() * 10f * (1f - r)
-                                } else 0f
-                                transformOrigin = TransformOrigin(0.5f, 0.85f)
-                                scaleX = earPerk
-                                scaleY = if (visualPhase == CatPullVisualPhase.FAILURE_DROOP) 0.94f else earPerk
-                                rotationZ = busyTilt + nodRot
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (petBitmap != null) {
-                            Image(
-                                bitmap = petBitmap,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Text("🐱", fontSize = 18.sp)
-                        }
-                    }
+                    if (winter) WinterRefreshPet(visualPhase) { reactionProgress.value }
                     if (visualPhase == CatPullVisualPhase.REFRESHING) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(13.dp),
@@ -514,6 +472,52 @@ fun CatPullToRefreshContainer(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WinterRefreshPet(phase: CatPullVisualPhase, reactionProgress: () -> Float) {
+    val frame = when (phase) {
+        CatPullVisualPhase.REFRESHING -> KxmPetFrame.THINKING
+        CatPullVisualPhase.ARMED -> KxmPetFrame.TALKING
+        CatPullVisualPhase.FAILURE_DROOP -> KxmPetFrame.BLINK
+        else -> KxmPetFrame.IDLE
+    }
+    val bitmap = rememberKxmPetBitmap(frame)
+    val animate = LocalVisualEffectMode.current != VisualEffectMode.LOW_POWER && LocalMotionPageVisible.current
+    val tilt = if (phase == CatPullVisualPhase.REFRESHING && animate) {
+        rememberInfiniteTransition(label = "catPullBusy").animateFloat(
+            initialValue = -6f,
+            targetValue = 6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(680, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "catPullTilt",
+        )
+    } else null
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .testTag("winter-refresh-pet")
+            .graphicsLayer {
+                val r = reactionProgress()
+                val earPerk = if (phase == CatPullVisualPhase.ARMED) 1.10f else 1f
+                val nodRot = if (phase == CatPullVisualPhase.SUCCESS_NOD) {
+                    kotlin.math.sin(r * kotlin.math.PI * 4.0).toFloat() * 10f * (1f - r)
+                } else 0f
+                transformOrigin = TransformOrigin(0.5f, 0.85f)
+                scaleX = earPerk
+                scaleY = if (phase == CatPullVisualPhase.FAILURE_DROOP) 0.94f else earPerk
+                rotationZ = (tilt?.value ?: 0f) + nodRot
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.fillMaxSize())
+        } else {
+            Text("🐱", fontSize = 18.sp)
         }
     }
 }

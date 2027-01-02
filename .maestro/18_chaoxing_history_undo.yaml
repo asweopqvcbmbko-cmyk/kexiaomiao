@@ -1,0 +1,10 @@
+# 预置隔离测试数据，登录已过期，停在「课程资料」，有一条名为 A.pdf 的测试记录。
+appId: ${APP_ID}
+---
+- assertVisible: ".*登录已过期.*"
+- scrollUntilVisible:
+    element: "移除记录：A.pdf"
+    direction: DOWN
+- tapOn: "移除记录：A.pdf"
+- tapOn: "撤销"
+- assertVisible: "移除记录：A.pdf"

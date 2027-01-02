@@ -6,6 +6,11 @@ appId: ${APP_ID}
     commands:
       - tapOn: "下一步"
       - waitForAnimationToEnd
+- assertVisible: "选择你的界面风格"
+- assertVisible: "使用经典 UI 并继续"
+- tapOn: "使用经典 UI 并继续"
+- waitForAnimationToEnd
+- assertVisible: "选择你的视觉风格"
 - tapOn: "应用视效并继续"
 - assertVisible: "权限与教务登录"
 - assertVisible: "只开启需要的功能"

@@ -18,13 +18,19 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import cn.edu.haust.campusassistant.core.designsystem.IrisKeepsake
 import cn.edu.haust.campusassistant.core.designsystem.KeXiaoMiaoTheme
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertTrue
 
 @Composable
-internal fun TestPage(dark: Boolean, scale: Float = 1.3f, content: @Composable () -> Unit) {
+internal fun TestPage(
+    dark: Boolean,
+    scale: Float = 1.3f,
+    uiStyle: UiStyle = UiStyle.CLASSIC,
+    content: @Composable () -> Unit,
+) {
     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
-        KeXiaoMiaoTheme(darkTheme = dark) {
+        KeXiaoMiaoTheme(darkTheme = dark, uiStyle = uiStyle) {
             Box(Modifier.fillMaxSize().background(IrisKeepsake.palette.ground)) { content() }
         }
     }

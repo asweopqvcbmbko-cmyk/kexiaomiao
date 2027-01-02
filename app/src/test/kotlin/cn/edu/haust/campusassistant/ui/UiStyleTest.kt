@@ -14,17 +14,18 @@ import org.junit.Test
 
 class UiStyleTest {
     @Test
-    fun persistedKeysAndDefaultWinterFallback() {
-        assertEquals(UiStyle.WINTER, UiStyle.fromKey(null))
-        assertEquals(UiStyle.WINTER, UiStyle.fromKey("invalid"))
+    fun persistedKeysAndDefaultClassicFallback() {
+        assertEquals(UiStyle.CLASSIC, UiStyle.fromKey(null))
+        assertEquals(UiStyle.CLASSIC, UiStyle.fromKey("invalid"))
         UiStyle.entries.forEach { assertEquals(it, UiStyle.fromKey(it.key)) }
-        assertEquals(UiStyle.WINTER, UiStyle.entries.first())
+        assertEquals(UiStyle.CLASSIC, UiStyle.entries.first())
     }
 
     @Test
     fun winterTitleHasNoBetaSuffixAndTabLabelsDifferentiate() {
         assertEquals("冬夜 UI", UiStyle.WINTER.title)
         assertFalse(UiStyle.WINTER.title.contains("测试版"))
+        assertFalse(UiStyle.WINTER.description.startsWith("默认"))
         assertEquals("资料&信息", AppTab.RESOURCES.displayLabel(UiStyle.WINTER))
         assertEquals("资料", AppTab.RESOURCES.displayLabel(UiStyle.CLASSIC))
     }

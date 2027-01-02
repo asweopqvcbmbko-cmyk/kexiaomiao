@@ -1,6 +1,5 @@
 package cn.edu.haust.campusassistant.core.database
 
-import cn.edu.haust.campusassistant.core.designsystem.AccentPaletteMode
 import android.content.Context
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
@@ -11,6 +10,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cn.edu.haust.campusassistant.BuildConfig
+import cn.edu.haust.campusassistant.core.designsystem.AccentPaletteMode
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
 import cn.edu.haust.campusassistant.core.push.jsonArray
 import cn.edu.haust.campusassistant.core.push.objects
 import cn.edu.haust.campusassistant.core.push.pushPreferences
@@ -131,16 +132,33 @@ class AppPreferencesDataStore @Inject constructor(
         context.appSettingsDataStore.edit { it[accentPaletteKey] = accent.key }
     }
 
+    private val uiStyleSyncPrefs by lazy {
+        context.getSharedPreferences("kxm_ui_style_sync_v1", Context.MODE_PRIVATE)
+    }
+
+    fun readCachedUiStyle(): UiStyle = UiStyle.fromKey(uiStyleSyncPrefs.getString(uiStyleKey.name, null))
+
+    private fun mirrorUiStyle(key: String?) {
+        if (uiStyleSyncPrefs.getString(uiStyleKey.name, null) != key) {
+            // A null value also removes any stale mirror when no style was selected.
+            uiStyleSyncPrefs.edit().putString(uiStyleKey.name, key).apply()
+        }
+    }
+
     val uiStyle: Flow<String> = context.appSettingsDataStore.data.map { prefs ->
-        cn.edu.haust.campusassistant.core.designsystem.UiStyle.fromKey(prefs[uiStyleKey]).key
+        val raw = prefs[uiStyleKey]
+        val resolved = UiStyle.fromKey(raw)
+        mirrorUiStyle(if (raw == null) null else resolved.key)
+        resolved.key
     }
 
     val sideRailPosition: Flow<String> = context.appSettingsDataStore.data.map { prefs ->
         cn.edu.haust.campusassistant.core.designsystem.SideRailPosition.fromKey(prefs[sideRailPositionKey]).key
     }
 
-    suspend fun setUiStyle(style: cn.edu.haust.campusassistant.core.designsystem.UiStyle) {
+    suspend fun setUiStyle(style: UiStyle) {
         context.appSettingsDataStore.edit { prefs -> prefs[uiStyleKey] = style.key }
+        mirrorUiStyle(style.key)
     }
 
 

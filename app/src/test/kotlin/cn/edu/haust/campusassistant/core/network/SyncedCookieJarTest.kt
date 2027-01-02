@@ -27,6 +27,26 @@ class SyncedCookieJarTest {
     }
 
     @Test
+    fun studyResetRejectsOldStudyResponsesButKeepsInFlightSchoolSessions() {
+        val bridge = FakeCookieBridge()
+        val jar = SyncedCookieJar(bridge)
+        val session = jar.forSession()
+        val school = "https://jwgl-haust-edu-cn-s.haust.edu.cn/eams/".toHttpUrl()
+        val study = "https://i.chaoxing.com/".toHttpUrl()
+        val old = Cookie.parse(study, "fixture=old; Path=/; Secure")!!
+        val fresh = Cookie.parse(study, "fixture=new; Path=/; Secure")!!
+        val schoolCookie = Cookie.parse(school, "fixture=school; Path=/; Secure")!!
+        session.saveFromResponse(study, listOf(old))
+        jar.clearDomainCookies("chaoxing.com")
+        jar.forSession().saveFromResponse(study, listOf(fresh))
+        session.saveFromResponse(study, listOf(old))
+        session.saveFromResponse(school, listOf(schoolCookie))
+        assertEquals(emptyList<Cookie>(), session.loadForRequest(study))
+        assertEquals("new", jar.loadForRequest(study).single().value)
+        assertEquals("school", session.loadForRequest(school).single().value)
+    }
+
+    @Test
     fun flushesWhenCookiesAreSavedAndSkipsWhenEmpty() {
         val bridge = FakeCookieBridge()
         val jar = SyncedCookieJar(bridge)

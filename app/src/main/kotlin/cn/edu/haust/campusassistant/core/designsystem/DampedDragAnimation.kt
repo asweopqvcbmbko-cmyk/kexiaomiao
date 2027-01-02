@@ -99,9 +99,11 @@ internal class DampedDragAnimation(
             mutatorMutex.mutate {
                 press()
                 val target = slot.coerceIn(valueRange)
-                launch { valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() } }
-                if (velocity != 0f) {
-                    launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+                launch {
+                    valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
+                    // The last sample still contains recent motion. Queue the reset after
+                    // that sample, only when this tap actually reached its destination.
+                    animateVelocityTo(0f)
                 }
                 release()
             }
@@ -118,8 +120,11 @@ internal class DampedDragAnimation(
     private fun updateVelocity() {
         velocityTracker.addPosition(System.currentTimeMillis(), Offset(value, 0f))
         val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
-        val targetVelocity = velocityTracker.calculateVelocity().x / span
-        animationScope.launch { velocityAnimation.animateTo(targetVelocity, velocityAnimationSpec) }
+        animateVelocityTo(velocityTracker.calculateVelocity().x / span)
+    }
+
+    private fun animateVelocityTo(target: Float) {
+        animationScope.launch { velocityAnimation.animateTo(target, velocityAnimationSpec) }
     }
 }
 

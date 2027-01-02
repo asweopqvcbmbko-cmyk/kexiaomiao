@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.edu.haust.campusassistant.core.designsystem.IrisKeepsake
 import cn.edu.haust.campusassistant.core.designsystem.KeXiaoMiaoTheme
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
 import cn.edu.haust.campusassistant.data.ChaoxingSettingsState
 import cn.edu.haust.campusassistant.feature.chaoxing.ChaoxingContent
 import cn.edu.haust.campusassistant.feature.chaoxing.ChaoxingSection
@@ -138,9 +139,16 @@ class ChaoxingVisualParityTest {
     }
 
     @Test
-    fun chaoxingTodos_lightThemeAndTabSwitching() {
+    fun chaoxingTodos_lightThemeAndTabSwitching() = checkCourseTabs(UiStyle.WINTER)
+
+    @Test
+    fun classicCourseTabSwitching() = checkCourseTabs(UiStyle.CLASSIC)
+
+    private fun checkCourseTabs(style: UiStyle) {
+        val winter = style == UiStyle.WINTER
+        val prefix = if (winter) "chaoxing" else "chaoxing_classic"
         composeRule.setContent {
-            KeXiaoMiaoTheme(darkTheme = false) {
+            KeXiaoMiaoTheme(darkTheme = false, uiStyle = style) {
                 var state by remember { mutableStateOf(sampleState()) }
                 Box(Modifier.fillMaxSize().background(IrisKeepsake.palette.ground)) {
                     ChaoxingContent(
@@ -164,18 +172,18 @@ class ChaoxingVisualParityTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("24 小时内截止").assertIsDisplayed()
         composeRule.onNodeWithText("剩 3h 20m").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage("src/test/snapshots/images/chaoxing_todos_light.png")
+        composeRule.capturePage("${prefix}_todos_light")
 
-        composeRule.onNodeWithText("课程资料").performClick()
+        composeRule.onNodeWithText(if (winter) "课程资料" else "资料").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("本学期课程").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage("src/test/snapshots/images/chaoxing_materials_light.png")
+        composeRule.capturePage("${prefix}_materials_light")
 
-        composeRule.onNodeWithText("学习进度").performClick()
+        composeRule.onNodeWithText(if (winter) "学习进度" else "进度").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("左滑课程卡片可快速忽略").assertIsDisplayed()
         composeRule.onNodeWithText("70%").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage("src/test/snapshots/images/chaoxing_progress_light.png")
+        composeRule.capturePage("${prefix}_progress_light")
     }
 
     @Test
@@ -289,10 +297,17 @@ class ChaoxingVisualParityTest {
 
     @Test
     @Config(qualifiers = "w360dp-h780dp-xhdpi")
-    fun searchByTeacherAndRequireTwoTapsToIgnore() {
+    fun searchByTeacherAndRequireTwoTapsToIgnore() = checkCourseFiltering(UiStyle.WINTER)
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun classicSearchAndConfirmIgnore() = checkCourseFiltering(UiStyle.CLASSIC)
+
+    private fun checkCourseFiltering(style: UiStyle) {
+        val winter = style == UiStyle.WINTER
         var ignored: String? = null
         composeRule.setContent {
-            TestPage(dark = true) {
+            TestPage(dark = true, uiStyle = style) {
                 ChaoxingContent(
                     sampleState(), initialSection = ChaoxingSection.MATERIALS, nowMs = fixedNow,
                     onToggleIgnoreCourse = { ignored = it },
@@ -304,12 +319,12 @@ class ChaoxingVisualParityTest {
         composeRule.onNodeWithText("单片机原理及应用").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("清空搜索").performClick()
         composeRule.onNodeWithText("单片机原理及应用").assertIsDisplayed()
-        composeRule.onNodeWithText("学习进度").performClick()
+        composeRule.onNodeWithText(if (winter) "学习进度" else "进度").performClick()
         composeRule.onNodeWithContentDescription("忽略课程：机械精度设计与检测").performClick()
         composeRule.onNodeWithText("忽略").performClick()
         composeRule.runOnIdle { assertNull(ignored) }
         composeRule.onNodeWithText("确认忽略").assertIsDisplayed()
-        composeRule.capturePage("chaoxing_progress_actions_dark")
+        composeRule.capturePage(if (winter) "chaoxing_progress_actions_dark" else "chaoxing_classic_progress_actions_dark")
         composeRule.onNodeWithText("确认忽略").performClick()
         composeRule.runOnIdle { assertEquals("机械精度设计与检测", ignored) }
     }

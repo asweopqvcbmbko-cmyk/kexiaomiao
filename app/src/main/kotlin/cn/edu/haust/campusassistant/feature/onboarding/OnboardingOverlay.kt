@@ -11,6 +11,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +33,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -83,10 +87,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.preferredFrameRate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -106,8 +112,11 @@ import cn.edu.haust.campusassistant.core.designsystem.LocalIsDarkTheme
 import cn.edu.haust.campusassistant.core.designsystem.LocalLiquidBackdrop
 import cn.edu.haust.campusassistant.core.designsystem.LocalVisualEffectMode
 import cn.edu.haust.campusassistant.core.designsystem.SleepDownMotionSpecs
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
 import cn.edu.haust.campusassistant.core.designsystem.VisualEffectMode
+import cn.edu.haust.campusassistant.core.designsystem.readableInk
 import cn.edu.haust.campusassistant.core.designsystem.rememberOpticalBackdrop
+import cn.edu.haust.campusassistant.core.designsystem.resolveUiPalette
 import com.itos.coui.shape.CouiShape
 import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlinx.coroutines.flow.first
@@ -118,17 +127,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private const val ONBOARDING_PAGES = 6
+private const val ONBOARDING_PAGES = 7
 private const val FEATURE_PREVIEWS = 4
 private val PrivacyBlue = Color(0xFF3B82F6)
 
 @Composable
 internal fun OnboardingOverlay(
+    uiStyle: UiStyle = UiStyle.CLASSIC,
     visualEffectMode: VisualEffectMode,
     signedInUsername: String,
     homeLayer: GraphicsLayer,
     homeLayerReady: () -> Boolean,
     onRevealActive: () -> Unit,
+    onSelectUiStyle: (UiStyle) -> Unit = {},
     onSelectVisualEffect: (VisualEffectMode) -> Unit,
     onRequestLogin: () -> Unit,
     onComplete: () -> Unit,
@@ -146,7 +157,7 @@ internal fun OnboardingOverlay(
     var exitBounds by remember { mutableStateOf<Rect?>(null) }
     val reveal = remember { Animatable(0f) }
     val capsuleVeil = if (dark) Color(0xFF2B2940) else Color(0xFFF8F7FF)
-    val background = if (dark) Color.Black else Color(0xFFF7F8FD)
+    val background = if (uiStyle == UiStyle.WINTER) iris.ground else if (dark) Color.Black else Color(0xFFF7F8FD)
 
     DisposableEffect(homeLayer) {
         onDispose {
@@ -227,7 +238,7 @@ internal fun OnboardingOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.widthIn(max = 480.dp).fillMaxWidth().height(44.dp)) {
-                    if (page in 1..4) {
+                    if (page in 1..(ONBOARDING_PAGES - 2)) {
                         LiquidCircleButton(onClick = ::goBack, contentDescription = "返回上一步", size = 44.dp) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.align(Alignment.Center).size(20.dp))
                         }
@@ -257,15 +268,22 @@ internal fun OnboardingOverlay(
                             0 -> OnboardingCatHero(ready = false)
                             1 -> OnboardingPrivacyStep()
                             2 -> OnboardingFeatureStep(features)
-                            3 -> OnboardingVisualStyleStep(
+                            3 -> OnboardingUiStyleStep(
+                                selected = uiStyle,
+                                onSelect = { style ->
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onSelectUiStyle(style)
+                                },
+                            )
+                            4 -> OnboardingVisualStyleStep(
                                 selected = visualEffectMode,
                                 onSelect = { mode ->
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                     onSelectVisualEffect(mode)
                                 },
                             )
-                            4 -> OnboardingPermissionsStep(signedInUsername, onRequestLogin)
-                            5 -> OnboardingCatHero(ready = true)
+                            5 -> OnboardingPermissionsStep(signedInUsername, onRequestLogin)
+                            6 -> OnboardingCatHero(ready = true)
                         }
                     }
                 }
@@ -275,7 +293,7 @@ internal fun OnboardingOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (page in 1..4) {
+                    if (page in 1..(ONBOARDING_PAGES - 2)) {
                         val progress by animateFloatAsState(
                             targetValue = page.toFloat() / (ONBOARDING_PAGES - 1),
                             animationSpec = SleepDownMotionSpecs.spatialSpring,
@@ -304,10 +322,11 @@ internal fun OnboardingOverlay(
                                 modifier = Modifier.weight(1.5f), enabled = canNavigate, height = 54.dp,
                             )
                         }
-                        2, 3, 4 -> LiquidButton(
+                        2, 3, 4, 5 -> LiquidButton(
                             text = when (page) {
-                                3 -> "应用视效并继续"
-                                4 -> "继续，可稍后授权"
+                                3 -> "使用${uiStyle.title} 并继续"
+                                4 -> "应用视效并继续"
+                                5 -> "继续，可稍后授权"
                                 else -> "下一步"
                             },
                             onClick = {
@@ -322,7 +341,7 @@ internal fun OnboardingOverlay(
                             trailingIcon = Icons.Rounded.ChevronRight,
                             height = 54.dp,
                         )
-                        5 -> {
+                        6 -> {
                             Text("一切准备就绪", style = MaterialTheme.typography.bodyLarge, color = iris.body)
                             OnboardingArrowCapsule(
                                 description = "开启科小喵",
@@ -531,6 +550,253 @@ private fun FeaturePreviewCard(icon: ImageVector, title: String, first: String, 
 }
 
 @Composable
+internal fun OnboardingUiStyleStep(
+    selected: UiStyle,
+    onSelect: (UiStyle) -> Unit,
+) {
+    val iris = IrisKeepsake.palette
+    val dark = LocalIsDarkTheme.current
+    val compact = LocalConfiguration.current.screenHeightDp < 700
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 11.dp),
+    ) {
+        if (!compact) StepHeroBadge(Icons.Outlined.Palette, iris.iris)
+        Text(
+            text = "选择你的界面风格",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = iris.ink,
+        )
+        Text(
+            text = "默认使用经典 UI。你可以在「我的 → 外观主题」随时切换，账号和资料都会保留。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = iris.body,
+        )
+        UiStyle.entries.forEach { style ->
+            val active = style == selected
+            val stylePalette = resolveUiPalette(dark, style)
+            val shape = CouiShape(20.dp, 2.5f)
+            val scale by animateFloatAsState(
+                targetValue = if (active) 1f else 0.985f,
+                animationSpec = SleepDownMotionSpecs.bouncySpring,
+                label = "UiStyle card scale",
+            )
+            val borderColor = if (active) stylePalette.iris else iris.outline
+            val badgeText = if (style == UiStyle.CLASSIC) "默认" else "卡片首页"
+            val interactionSource = remember(style) { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .selectable(
+                        selected = active,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(style) },
+                    )
+                    .clip(shape)
+                    .background(iris.card)
+                    .border(if (active) 1.5.dp else Dp.Hairline, borderColor, shape)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OnboardingUiStyleMiniPreview(style = style, dark = dark)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = style.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = iris.ink,
+                            )
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = stylePalette.iris,
+                                modifier = Modifier
+                                    .background(stylePalette.iris.copy(alpha = if (dark) 0.22f else 0.12f), CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        Text(
+                            text = style.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = iris.slate,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .background(
+                                if (active) stylePalette.iris else Color.Transparent,
+                                CircleShape,
+                            )
+                            .border(
+                                width = if (active) 0.dp else 1.2.dp,
+                                color = if (active) Color.Transparent else iris.outline,
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (active) {
+                            Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = stylePalette.iris.readableInk())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingUiStyleMiniPreview(style: UiStyle, dark: Boolean) {
+    val palette = resolveUiPalette(dark, style)
+    val previewShape = CouiShape(14.dp, 2.5f)
+    if (style == UiStyle.CLASSIC) {
+        val mapBg = if (dark) Color(0xFF102029) else Color(0xFFE3F0EB)
+        val road = if (dark) Color(0xFF28424D) else Color(0xFFF7FBF9)
+        val roof = if (dark) Color(0xFF5674A8) else Color(0xFF9EBBE5)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .clip(previewShape)
+                .background(mapBg),
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                drawRect(Brush.linearGradient(listOf(mapBg, palette.iris.copy(alpha = if (dark) 0.22f else 0.12f))))
+                drawLine(road, Offset(size.width * 0.18f, 0f), Offset(size.width * 0.42f, size.height), strokeWidth = 4.dp.toPx())
+                drawLine(road, Offset(0f, size.height * 0.56f), Offset(size.width, size.height * 0.26f), strokeWidth = 3.dp.toPx())
+                drawRoundRect(
+                    color = roof,
+                    topLeft = Offset(size.width * 0.14f, size.height * 0.14f),
+                    size = androidx.compose.ui.geometry.Size(size.width * 0.20f, size.height * 0.30f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = palette.iris.copy(alpha = 0.72f),
+                    topLeft = Offset(size.width * 0.54f, size.height * 0.12f),
+                    size = androidx.compose.ui.geometry.Size(size.width * 0.26f, size.height * 0.28f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .background(palette.card.copy(alpha = 0.92f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.LocationOn, null, Modifier.size(12.dp), tint = palette.iris)
+                Text("3D 校园地图", style = MaterialTheme.typography.labelSmall, color = palette.ink)
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        palette.card.copy(alpha = 0.95f),
+                        RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.size(width = 24.dp, height = 3.dp).background(palette.outline, CircleShape))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("上滑抽屉 · 常用工具", style = MaterialTheme.typography.labelSmall, color = palette.slate)
+                    Box(Modifier.size(width = 26.dp, height = 8.dp).background(palette.iris.copy(alpha = 0.26f), CircleShape))
+                }
+            }
+        }
+    } else {
+        val skyTop = if (dark) Color(0xFF0A1633) else Color(0xFF142A5C)
+        val skyBottom = if (dark) Color(0xFF19356E) else Color(0xFF28559A)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .clip(previewShape)
+                .background(palette.ground)
+                .border(Dp.Hairline, palette.outline, previewShape),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .background(Brush.linearGradient(listOf(skyTop, skyBottom)))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    listOf(
+                        Offset(size.width * 0.72f, size.height * 0.26f) to 1.8.dp.toPx(),
+                        Offset(size.width * 0.84f, size.height * 0.56f) to 1.3.dp.toPx(),
+                        Offset(size.width * 0.91f, size.height * 0.22f) to 2.2.dp.toPx(),
+                    ).forEach { (pt, r) ->
+                        drawCircle(Color(0xFFDCEBFF).copy(alpha = 0.85f), radius = r, center = pt)
+                    }
+                }
+                Row(
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(13.dp), tint = Color(0xFF93C5FD))
+                    Text("冬夜星蓝 · 首页看板", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val dotColors = listOf(
+                    palette.iris,
+                    palette.hueTeal,
+                    palette.hueApricot,
+                    palette.hueRose,
+                    palette.iris.copy(alpha = 0.75f),
+                )
+                dotColors.forEach { tint ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(palette.card)
+                            .border(Dp.Hairline, palette.outline, RoundedCornerShape(7.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(9.dp).background(tint.copy(alpha = 0.32f), CircleShape))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun OnboardingVisualStyleStep(
     selected: VisualEffectMode,
     onSelect: (VisualEffectMode) -> Unit,
@@ -549,7 +815,7 @@ private fun OnboardingVisualStyleStep(
             color = iris.ink,
         )
         Text(
-            text = "随时可在「我的 → 外观与视效」无缝切换，点选即可实时预览效果。",
+            text = "点选即可预览效果，之后可在「我的 → 外观主题」切换。",
             style = MaterialTheme.typography.bodyMedium,
             color = iris.body,
         )

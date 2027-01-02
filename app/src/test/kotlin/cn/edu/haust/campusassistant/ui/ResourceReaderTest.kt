@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import cn.edu.haust.campusassistant.core.designsystem.UiStyle
 import cn.edu.haust.campusassistant.feature.resources.NativeDocumentPreviewDialog
 import cn.edu.haust.campusassistant.feature.resources.ResourcesContent
 import cn.edu.haust.campusassistant.feature.resources.ResourcesUiState
@@ -178,11 +179,17 @@ class ResourceReaderTest {
         ui.runOnIdle { assertEquals(1, reports) }
     }
 
-    @Test fun filteringByAliasYearAndFavoritesWithoutOpeningFile() {
+    @Test fun filteringByAliasYearAndFavoritesWithoutOpeningFile() = checkFiltering(UiStyle.WINTER)
+
+    @Test fun classicFilteringAndFavoritesWithoutOpeningFile() = checkFiltering(UiStyle.CLASSIC)
+
+    private fun checkFiltering(style: UiStyle) {
+        val winter = style == UiStyle.WINTER
+        val prefix = if (winter) "resource" else "resource_classic"
         var state by mutableStateOf(data)
         var previewed = false
         ui.setContent {
-            TestPage(true) {
+            TestPage(true, uiStyle = style) {
                 ResourcesContent(
                     state,
                     onToggleFavorite = { id -> state = state.copy(favorites = setOf(id)) },
@@ -194,8 +201,8 @@ class ResourceReaderTest {
         ui.onNodeWithText(math.title).assertIsDisplayed()
         ui.onNodeWithText("课后笔记").assertDoesNotExist()
         ui.onNodeWithContentDescription("收藏资料").performClick()
-        ui.assertFullText("资料&信息", "成绩绩点")
-        ui.capturePage("resource_search_dark")
+        ui.assertFullText(if (winter) "资料&信息" else "河科汇资料库", "成绩绩点")
+        ui.capturePage("${prefix}_search_dark")
         ui.onNodeWithContentDescription("清空搜索").performClick()
         ui.onNodeWithText("收藏").performClick()
         ui.onNodeWithText("课后笔记").assertDoesNotExist()
@@ -203,7 +210,7 @@ class ResourceReaderTest {
         ui.runOnIdle { assertTrue(!previewed && math.id in state.favorites) }
         ui.onNodeWithContentDescription("全部分类").performClick()
         ui.onNodeWithText("按学科查找").assertIsDisplayed()
-        ui.onNode(isDialog()).captureRoboImage("src/test/snapshots/images/resource_disciplines_dark.png")
+        ui.onNode(isDialog()).captureRoboImage("src/test/snapshots/images/${prefix}_disciplines_dark.png")
         ui.onNodeWithText("医学与农林").performClick()
         ui.onNodeWithText("查看全部资料").performClick()
         ui.onNodeWithText("课后笔记").assertIsDisplayed()

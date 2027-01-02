@@ -386,6 +386,8 @@ class ChaoxingRepository @Inject constructor(
 
     suspend fun clearBusinessCache() = sessionLock.withLock { clearDashboardCache() }
 
+    // A WebView login has no verified account ID. Clear the previous scope before
+    // opening it, never after the new account has obtained its cookies.
     suspend fun logout(clearCredentials: Boolean = true) = withContext(Dispatchers.IO + NonCancellable) {
         sessionLock.withLock {
             try {
@@ -398,17 +400,28 @@ class ChaoxingRepository @Inject constructor(
                 ).forEach(cookieJar::observeWebViewUrl)
                 cookieJar.clearDomainCookies("chaoxing.com")
             } finally {
-                if (clearCredentials) credentialsStore.clearChaoxing()
-                _manualDone.value = emptyMap()
-                prefs.edit().remove(KEY_MANUAL_DONE).apply()
-                // Only account metadata. The user's saved documents stay on disk.
-                clearDownloadHistory()
-                if (_settings.value.ignoredCourses.isNotEmpty()) {
-                    _settings.value = _settings.value.copy(ignoredCourses = emptyList())
-                    prefs.edit().remove(KEY_IGNORED_COURSES).apply()
+                try {
+                    clearAccountData()
+                } finally {
+                    if (clearCredentials) credentialsStore.clearChaoxing()
                 }
-                clearDashboardCache()
             }
+        }
+    }
+
+    private fun clearAccountData() {
+        _manualDone.value = emptyMap()
+        _downloadHistory.value = emptyList()
+        _settings.update { it.copy(ignoredCourses = emptyList()) }
+        try {
+            // Persist the boundary in one edit on IO. Keep device preferences and downloaded files.
+            check(prefs.edit()
+                .remove(KEY_MANUAL_DONE)
+                .remove(KEY_DOWNLOAD_HISTORY)
+                .remove(KEY_IGNORED_COURSES)
+                .commit())
+        } finally {
+            clearDashboardCache()
         }
     }
 

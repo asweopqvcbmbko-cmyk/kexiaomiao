@@ -160,6 +160,26 @@ class ChargersVisualParityTest {
     }
 
     @Test
+    @Config(qualifiers = "w412dp-h915dp-560dpi")
+    fun chargerSearchScrollsUnderTheCollapsedHeader() {
+        val base = sampleState()
+        val rows = List(10) { i ->
+            base.snapshot.rows.first().copy(key = "site-$i", name = "乾园${i + 1}号楼")
+        }
+        val state = base.copy(snapshot = base.snapshot.copy(rows = rows), favorites = emptySet())
+        composeRule.setContent {
+            TestPage(dark = false, scale = 1f) { ChargersContent(state = state) }
+        }
+        composeRule.scrollUnderHeader("search_bar", 32)
+        composeRule.onNodeWithText("充电桩").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("搜索充电楼栋").assertIsDisplayed()
+        composeRule.capturePage("chargers_header_search_light")
+        composeRule.assertSmoothHeaderEdges()
+        composeRule.onNodeWithText("有空闲").performClick()
+        composeRule.onNodeWithText("乾园1号楼").assertIsDisplayed()
+    }
+
+    @Test
     fun chargersList_lightThemeAndFilterSwitch() {
         composeRule.setContent {
             KeXiaoMiaoTheme(darkTheme = false) {

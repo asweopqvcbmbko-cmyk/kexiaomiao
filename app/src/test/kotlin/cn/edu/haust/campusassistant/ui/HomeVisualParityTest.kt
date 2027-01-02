@@ -1,5 +1,6 @@
 package cn.edu.haust.campusassistant.ui
 
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.edu.haust.campusassistant.core.designsystem.AppTab
+import cn.edu.haust.campusassistant.core.designsystem.DampedDragAnimation
 import cn.edu.haust.campusassistant.core.designsystem.IrisKeepsake
 import cn.edu.haust.campusassistant.core.designsystem.KeXiaoMiaoTheme
 import cn.edu.haust.campusassistant.core.designsystem.LiquidFloatingTabBar
@@ -39,10 +42,12 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -79,7 +84,7 @@ class HomeVisualParityTest {
             }
         }
 
-        listOf("首页", "学习通", "资料&信息", "充电桩", "我的").forEach { label ->
+        listOf("首页", "学习通", "资料", "充电桩", "我的").forEach { label ->
             composeRule.onNodeWithText(label).assertIsDisplayed()
         }
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/tabbar_light_home.png")
@@ -88,6 +93,30 @@ class HomeVisualParityTest {
         composeRule.waitForIdle()
         assertEquals(AppTab.STUDY, currentTab)
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/tabbar_light_study.png")
+    }
+
+    @Test
+    fun bottomTabBar_quickRetargetReturnsToRest() {
+        lateinit var motion: DampedDragAnimation
+        composeRule.setContent {
+            val scope = rememberCoroutineScope()
+            motion = remember(scope) { DampedDragAnimation(scope, 0f, AppTab.entries.lastIndex) }
+        }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread { motion.animateToValue(1f) }
+        composeRule.mainClock.advanceTimeBy(64)
+        composeRule.runOnUiThread { motion.animateToValue(3f) }
+        // release() awaits a platform Choreographer frame, independent of Compose's clock.
+        composeRule.mainClock.advanceTimeByFrame()
+        shadowOf(Looper.getMainLooper()).idleFor(32, TimeUnit.MILLISECONDS)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.runOnIdle {
+            assertEquals(3f, motion.value, 0.001f)
+            assertEquals(0f, motion.velocity, 0.001f)
+            assertEquals(1f, motion.scaleX, 0.001f)
+            assertEquals(1f, motion.scaleY, 0.001f)
+        }
     }
 
     @Test

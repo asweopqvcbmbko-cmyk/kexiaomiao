@@ -127,7 +127,7 @@ fun KeXiaoMiaoTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     visualEffectMode: VisualEffectMode = VisualEffectMode.LIQUID_GLASS,
     dynamicColor: Boolean = false,
-    uiStyle: UiStyle = UiStyle.WINTER,
+    uiStyle: UiStyle = UiStyle.CLASSIC,
     accent: AccentPaletteMode = AccentPaletteMode.WINTER_NIGHT,
     content: @Composable () -> Unit,
 ) {

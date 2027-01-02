@@ -3,15 +3,15 @@ package cn.edu.haust.campusassistant.core.designsystem
 import androidx.compose.runtime.staticCompositionLocalOf
 
 enum class UiStyle(val key: String, val title: String, val description: String) {
-    WINTER("winter", "冬夜 UI", "默认五栏卡片首页、资料&信息合并与冬夜星蓝主题"),
-    CLASSIC("classic", "经典 UI", "官方原版 3D 地图抽屉首页与紫靛配色");
+    CLASSIC("classic", "经典 UI", "官方原版 3D 地图抽屉首页与紫靛配色"),
+    WINTER("winter", "冬夜 UI", "五栏首页、资料与信息合并、冬夜星蓝");
 
     companion object {
-        fun fromKey(key: String?): UiStyle = entries.firstOrNull { it.key == key } ?: WINTER
+        fun fromKey(key: String?): UiStyle = entries.firstOrNull { it.key == key } ?: CLASSIC
     }
 }
 
-val LocalUiStyle = staticCompositionLocalOf { UiStyle.WINTER }
+val LocalUiStyle = staticCompositionLocalOf { UiStyle.CLASSIC }
 
 enum class AccentPaletteMode(val key: String, val title: String) {
     WINTER_NIGHT("winter_night", "冬夜星蓝"),

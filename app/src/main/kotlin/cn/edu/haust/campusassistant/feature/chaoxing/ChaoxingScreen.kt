@@ -68,7 +68,9 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -205,8 +207,9 @@ fun ChaoxingScreen(
         }
     }
 
-    var browserSource by remember { mutableStateOf<Rect?>(null) }
-    var inAppBrowser by remember(state.loggingOut, state.showLogin, state.settings.examSafeMode, state.dashboard != null) {
+    val sessionId = state.sessionId
+    var browserSource by remember(sessionId) { mutableStateOf<Rect?>(null) }
+    var inAppBrowser by remember(sessionId, state.loggingOut, state.showLogin, state.settings.examSafeMode, state.dashboard != null) {
         mutableStateOf<Triple<String, String, String>?>(null)
     }
     val openDownload = remember(context) {
@@ -221,11 +224,20 @@ fun ChaoxingScreen(
         }
     }
 
-    if (state.showLogin) {
+    if (state.confirmRelogin) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRelogin,
+            title = { Text("重新登录学习通？") },
+            text = { Text("继续会退出当前学习通账号，清除本机的完成标记、忽略课程和下载记录。已下载的文件会保留。") },
+            confirmButton = { TextButton(onClick = viewModel::openLogin) { Text("继续登录") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissRelogin) { Text("取消") } },
+        )
+    }
+    if (state.showLogin) key(sessionId) {
         SchoolAuthWebViewDialog(
             controller = viewModel.authController,
             startUrl = ChaoxingParser.LOGIN_URL,
-            onResult = viewModel::onAuthResult,
+            onResult = { viewModel.onAuthResult(sessionId, it) },
             isCompletionUrl = { url -> url.contains("i.chaoxing.com") && !ChaoxingParser.isLoginUrl(url) },
         )
     }
@@ -259,7 +271,7 @@ fun ChaoxingScreen(
                 else -> viewModel.refresh(force = true)
             }
         },
-        onLogin = viewModel::openLogin,
+        onLogin = viewModel::requestLogin,
         onLogout = viewModel::logout,
         onLaunchApp = { context.launchChaoxingApp() },
         onOpenUrl = { url, title ->
@@ -277,9 +289,9 @@ fun ChaoxingScreen(
         onUndoManualDone = viewModel::undoManualDone,
         onLoadActivities = { viewModel.loadActivities(force = false) },
         onLoadProgress = { viewModel.loadProgress(force = false) },
-        onClearDownloadHistory = viewModel::clearDownloadHistory,
-        onRemoveDownloadHistory = viewModel::removeDownloadHistory,
-        onRestoreDownloadHistory = viewModel::restoreDownloadHistory,
+        onClearDownloadHistory = { viewModel.clearDownloadHistory(sessionId) },
+        onRemoveDownloadHistory = { viewModel.removeDownloadHistory(sessionId, it) },
+        onRestoreDownloadHistory = { viewModel.restoreDownloadHistory(sessionId, it) },
         onOpenDownload = openDownload,
     )
     }
@@ -290,7 +302,7 @@ fun ChaoxingScreen(
             title = title,
             courseName = courseHint,
             source = browserSource,
-            onDownloadSaved = viewModel::recordDownload,
+            onDownloadSaved = { viewModel.recordDownload(sessionId, it) },
             onOpenDownload = openDownload,
             onOpenExternal = { externalUrl -> context.openChaoxingLink(externalUrl) },
             onDismiss = { inAppBrowser = null; browserSource = null },
@@ -369,10 +381,10 @@ fun ChaoxingContent(
 
     var todoFilter by rememberSaveable { mutableStateOf(initialTodoFilter) }
     var settingsOpen by rememberSaveable { mutableStateOf(initialSettingsOpen) }
-    var materialQuery by remember(state.loggingOut, state.showLogin) { mutableStateOf("") }
-    var swipedProgressKey by remember { mutableStateOf<String?>(null) }
-    var confirmIgnoreKey by remember { mutableStateOf<String?>(null) }
-    val foldOpen = remember(state.loggingOut) { mutableStateMapOf<String, Boolean>() }
+    var materialQuery by remember(state.sessionId) { mutableStateOf("") }
+    var swipedProgressKey by remember(state.sessionId) { mutableStateOf<String?>(null) }
+    var confirmIgnoreKey by remember(state.sessionId) { mutableStateOf<String?>(null) }
+    val foldOpen = remember(state.sessionId) { mutableStateMapOf<String, Boolean>() }
 
     val dash = state.dashboard
     val loggedIn = dash != null
@@ -380,12 +392,9 @@ fun ChaoxingContent(
     val ignored = settings.ignoredCourses
     // Persist on tap. Only removal from this list is deferred until the ring and strike have settled.
     val scope = rememberCoroutineScope()
-    val historySnackbar = remember { SnackbarHostState() }
-    var removedHistory by remember { mutableStateOf(emptyList<ChaoxingDownloadRecord>()) }
-    LaunchedEffect(state.loggingOut, state.showLogin, state.authExpired) {
-        if (state.loggingOut || state.showLogin || state.authExpired) removedHistory = emptyList()
-    }
-    LaunchedEffect(removedHistory) {
+    val historySnackbar = remember(state.sessionId) { SnackbarHostState() }
+    var removedHistory by remember(state.sessionId) { mutableStateOf(emptyList<ChaoxingDownloadRecord>()) }
+    LaunchedEffect(state.sessionId, removedHistory) {
         if (removedHistory.isEmpty()) return@LaunchedEffect
         val records = removedHistory
         val result = historySnackbar.showSnackbar(
@@ -395,7 +404,7 @@ fun ChaoxingContent(
         removedHistory = emptyList()
         if (result == SnackbarResult.ActionPerformed) onRestoreDownloadHistory(records)
     }
-    val finishing = remember(loggedIn, state.loggingOut) { mutableStateMapOf<String, Job>() }
+    val finishing = remember(state.sessionId, loggedIn) { mutableStateMapOf<String, Job>() }
     val manualDoneKeys = remember(state.manualDone, finishing.toMap()) { state.manualDone.keys - finishing.keys }
     val toggle: (String, String) -> Unit = { key, title ->
         val existing = finishing.remove(key)
@@ -1027,6 +1036,7 @@ fun ChaoxingContent(
                             enabled = !settings.examSafeMode,
                             detail = when {
                                 settings.examSafeMode -> "关闭考试安全模式后即可登录。"
+                                state.error != null -> state.error
                                 state.authExpired -> "请登录后同步最新的作业与考试。"
                                 else -> null
                             },
@@ -1339,10 +1349,10 @@ fun ChaoxingContent(
         }
         }
         SnackbarHost(historySnackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
-        val lastToast = remember { mutableStateOf<ChaoxingUndoToast?>(null) }
+        val lastToast = remember(state.sessionId) { mutableStateOf<ChaoxingUndoToast?>(null) }
         SideEffect { if (state.undoToast != null) lastToast.value = state.undoToast }
         IrisPanelTransition(
-            visible = state.undoToast != null && !state.loggingOut,
+            visible = state.undoToast != null && !state.loggingOut && removedHistory.isEmpty(),
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp).padding(bottom = bottomPadding + 8.dp),
         ) {
