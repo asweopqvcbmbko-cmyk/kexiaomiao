@@ -53,7 +53,12 @@ internal fun shouldAutoShowUpdatePrompt(
     availableVersionCode: Int,
     ignoredVersionCode: Int,
     dismissedInSession: Boolean,
-): Boolean = !dismissedInSession && availableVersionCode > 0 && availableVersionCode != ignoredVersionCode
+    forceUpdate: Boolean = false,
+): Boolean {
+    if (availableVersionCode <= 0) return false
+    if (forceUpdate) return true
+    return !dismissedInSession && availableVersionCode != ignoredVersionCode
+}
 
 private fun formatApkSize(bytes: Long): String {
     if (bytes <= 0L) return ""
@@ -73,13 +78,15 @@ internal fun AutoUpdatePushDialog(
     val dark = LocalIsDarkTheme.current
     val sizeText = formatApkSize(manifest.sizeBytes)
     val progress = update.downloadProgress
+    val forceUpdate = manifest.forceUpdate
+    val canDismiss = !update.installing && !forceUpdate
 
     Dialog(
-        onDismissRequest = { if (!update.installing) onLater() },
+        onDismissRequest = { if (canDismiss) onLater() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            dismissOnBackPress = !update.installing,
-            dismissOnClickOutside = !update.installing,
+            dismissOnBackPress = canDismiss,
+            dismissOnClickOutside = canDismiss,
         ),
     ) {
         Surface(
@@ -121,13 +128,14 @@ internal fun AutoUpdatePushDialog(
                             text = listOfNotNull(
                                 "v${BuildConfig.VERSION_NAME} → v${manifest.versionName}",
                                 sizeText.takeIf(String::isNotBlank),
+                                if (forceUpdate) "重要更新" else null,
                                 if (update.beta) "Beta" else null,
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.labelMedium,
-                            color = iris.iris,
+                            color = if (forceUpdate) iris.hueRose else iris.iris,
                         )
                     }
-                    if (!update.installing) {
+                    if (canDismiss) {
                         LiquidCircleButton(onClick = onLater, size = 34.dp, contentDescription = "稍后更新") {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
@@ -136,6 +144,36 @@ internal fun AutoUpdatePushDialog(
                                 tint = iris.grey,
                             )
                         }
+                    }
+                }
+
+                if (update.readyToInstall && !update.installing) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF10B981).copy(alpha = if (dark) 0.16f else 0.11f),
+                        border = BorderStroke(0.6.dp, Color(0xFF10B981).copy(alpha = 0.30f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Wi-Fi 已预下载并校验，点击 0 秒直装",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (dark) Color(0xFF66DAC0) else Color(0xFF087964),
+                        )
+                    }
+                } else if (update.preloading && !update.installing) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = iris.iris.copy(alpha = if (dark) 0.15f else 0.09f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Wi-Fi 后台预下载中，可随时点下方安装",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = iris.iris,
+                        )
                     }
                 }
 
@@ -160,6 +198,7 @@ internal fun AutoUpdatePushDialog(
                 if (update.installing) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val statusLabel = when {
+                            update.readyToInstall -> "正在校验本地安装包并拉起安装…"
                             progress != null && progress in 1..99 -> "正在下载安装包… $progress%"
                             progress == 100 -> "下载完成，正在校验并拉起安装…"
                             else -> update.message ?: "正在连接高速镜像源…"
@@ -194,7 +233,12 @@ internal fun AutoUpdatePushDialog(
                 }
 
                 LiquidButton(
-                    text = if (update.installing) "正在下载更新…" else "立即下载并安装",
+                    text = when {
+                        update.installing && update.readyToInstall -> "正在拉起安装器…"
+                        update.installing -> "正在下载更新…"
+                        update.readyToInstall -> "已就绪，立即安装"
+                        else -> "立即下载并安装"
+                    },
                     onClick = onInstall,
                     enabled = !update.installing,
                     loading = update.installing,
@@ -203,7 +247,7 @@ internal fun AutoUpdatePushDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (!update.installing) {
+                if (canDismiss) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

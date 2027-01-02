@@ -149,6 +149,8 @@ internal data class ProfileUpdateState(
     val available: UpdateManifest? = null,
     val beta: Boolean = false,
     val checking: Boolean = false,
+    val preloading: Boolean = false,
+    val readyToInstall: Boolean = false,
     val installing: Boolean = false,
     val downloadProgress: Int? = null,
     val promptVisible: Boolean = false,
@@ -777,10 +779,34 @@ internal fun SoftwareUpdatePage(versionName: String, versionCode: Int, onCheckUp
                     if (release != null) {
                         ProfileSection {
                             ProfileSectionTitle("发现${if (update.beta) " Beta " else ""}新版 v${release.versionName}")
+                            if (update.readyToInstall) {
+                                ProfileDescription("安装包已在 Wi-Fi 下预下载并完成 SHA-256 校验，点击即可 0 秒拉起安装。")
+                            } else if (update.preloading && !update.installing) {
+                                ProfileDescription("正在 Wi-Fi 下后台预下载安装包，也可直接点击立即安装。")
+                            }
                             if (release.releaseNotes.isNotBlank()) ProfileDescription(release.releaseNotes)
+                            if (update.installing) {
+                                val pct = update.downloadProgress
+                                if (pct != null && pct in 0..100) {
+                                    LinearProgressIndicator(
+                                        progress = { pct / 100f },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                            }
                             LiquidButton(
-                                "下载并安装", { runtime.onInstallUpdate(release) }, Modifier.fillMaxWidth(),
-                                loading = update.installing, enabled = !update.checking,
+                                text = when {
+                                    update.installing && update.readyToInstall -> "正在校验并打开安装器…"
+                                    update.installing -> "正在下载更新…"
+                                    update.readyToInstall -> "已就绪，立即安装"
+                                    else -> "下载并安装"
+                                },
+                                onClick = { runtime.onInstallUpdate(release) },
+                                modifier = Modifier.fillMaxWidth(),
+                                loading = update.installing,
+                                enabled = !update.checking && !update.installing,
                             )
                         }
                     }

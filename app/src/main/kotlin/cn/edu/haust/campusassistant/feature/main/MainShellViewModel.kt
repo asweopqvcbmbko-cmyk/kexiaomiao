@@ -584,11 +584,16 @@ class MainShellViewModel @Inject constructor(
 
     internal fun checkStartupUpdate() = checkAppUpdate(automatic = true)
 
+    internal fun checkForegroundUpdate() = checkAppUpdate(automatic = true)
+
     private var lastAutoCheckElapsedMs = 0L
     private var dismissedPromptVersionCode: Int? = null
+    private var preloadJob: Job? = null
+    private var preloadingVersionCode: Int? = null
 
     internal fun dismissUpdatePrompt(ignoreVersion: Boolean = false) {
         val current = updateState.value.available
+        if (current?.forceUpdate == true) return
         if (current != null) {
             dismissedPromptVersionCode = current.versionCode
             if (ignoreVersion) {
@@ -596,6 +601,29 @@ class MainShellViewModel @Inject constructor(
             }
         }
         updateState.update { it.copy(promptVisible = false) }
+    }
+
+    private fun startWifiPreloadIfEligible(manifest: UpdateManifest) {
+        if (preloadJob?.isActive == true && preloadingVersionCode == manifest.versionCode) return
+        if (!updater.isUnmeteredWifi()) return
+        preloadingVersionCode = manifest.versionCode
+        preloadJob = viewModelScope.launch {
+            updateState.update { current ->
+                if (current.available == manifest && !current.readyToInstall) {
+                    current.copy(preloading = true)
+                } else current
+            }
+            val result = updater.preloadApkOnWifiIfNeeded(manifest)
+            val ready = result?.isSuccess == true
+            updateState.update { current ->
+                if (current.available == manifest) {
+                    current.copy(
+                        preloading = false,
+                        readyToInstall = current.readyToInstall || ready,
+                    )
+                } else current
+            }
+        }
     }
 
     private fun checkAppUpdate(automatic: Boolean) {
@@ -614,20 +642,30 @@ class MainShellViewModel @Inject constructor(
             }
             when (val res = updater.checkUpdate(config.includeBetaUpdates)) {
                 is UpdateCheckResult.Available -> {
+                    val cachedReady = updater.findVerifiedCachedApk(res.manifest) != null
+                    val alreadyPreloadingSame = preloadJob?.isActive == true &&
+                        preloadingVersionCode == res.manifest.versionCode
                     val ignoredCode = updater.readIgnoredVersionCode()
                     val shouldShowPrompt = !automatic || shouldAutoShowUpdatePrompt(
                         availableVersionCode = res.manifest.versionCode,
                         ignoredVersionCode = ignoredCode,
                         dismissedInSession = dismissedPromptVersionCode == res.manifest.versionCode,
+                        forceUpdate = res.manifest.forceUpdate,
                     )
                     updateState.value = ProfileUpdateState(
                         stable = res.stable,
                         available = res.manifest,
                         beta = res.isBeta,
-                        promptVisible = automatic && shouldShowPrompt,
+                        preloading = !cachedReady && alreadyPreloadingSame,
+                        readyToInstall = cachedReady,
+                        promptVisible = (automatic && shouldShowPrompt) || res.manifest.forceUpdate,
                     )
+                    if (!cachedReady && config.autoCheckUpdates) {
+                        startWifiPreloadIfEligible(res.manifest)
+                    }
                 }
                 is UpdateCheckResult.UpToDate -> {
+                    updater.cleanupOutdatedCachedApks(BuildConfig.VERSION_CODE)
                     val channelWord = "远端正式版"
                     updateState.value = ProfileUpdateState(
                         stable = res.stable,
@@ -648,16 +686,40 @@ class MainShellViewModel @Inject constructor(
     internal fun installUpdate(manifest: UpdateManifest) {
         val current = updateState.value
         if (current.checking || current.installing || current.available != manifest) return
-        updateState.update { it.copy(installing = true, downloadProgress = 0, message = "正在下载并校验安装包…") }
+        val startFromCache = current.readyToInstall
+        updateState.update {
+            it.copy(
+                installing = true,
+                preloading = false,
+                downloadProgress = if (startFromCache) 100 else 0,
+                message = if (startFromCache) "正在校验本地安装包…" else "正在下载并校验安装包…",
+            )
+        }
         viewModelScope.launch {
             val result = updater.downloadAndVerifyApk(manifest) { pct ->
                 updateState.update { it.copy(downloadProgress = pct) }
             }
+            var verifiedOnDisk = startFromCache
             val message = result.fold(
-                onSuccess = { if (updater.installApk(it)) "已打开系统安装器" else "无法打开安装器，请检查安装未知应用权限" },
+                onSuccess = { file ->
+                    verifiedOnDisk = true
+                    if (updater.installApk(file)) {
+                        "已打开系统安装器"
+                    } else {
+                        "请在系统设置中允许安装未知应用后，返回再次点击「立即安装」"
+                    }
+                },
                 onFailure = { "下载更新失败：${it.message ?: "请稍后重试"}" },
             )
-            updateState.update { it.copy(installing = false, downloadProgress = null, message = message) }
+            updateState.update {
+                it.copy(
+                    installing = false,
+                    preloading = false,
+                    readyToInstall = verifiedOnDisk,
+                    downloadProgress = null,
+                    message = message,
+                )
+            }
         }
     }
 

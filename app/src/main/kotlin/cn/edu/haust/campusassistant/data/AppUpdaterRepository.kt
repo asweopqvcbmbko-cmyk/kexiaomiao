@@ -2,6 +2,8 @@ package cn.edu.haust.campusassistant.data
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -13,14 +15,23 @@ import cn.edu.haust.scraper.updater.UpdateManifestParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,6 +67,11 @@ class AppUpdaterRepository @Inject constructor(
     private val downloadClient = updateClient.newBuilder()
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val downloadMutex = Mutex()
+    private val inFlightMutex = Mutex()
+    private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var inFlightKey: String? = null
+    private var inFlightDownload: Deferred<Result<File>>? = null
+    private val inFlightProgress = MutableStateFlow<Int?>(null)
     private val updatesDir get() = File(context.cacheDir, "updates")
     private val promptPrefs get() = context.applicationContext.getSharedPreferences("kxm_updater_prompt", Context.MODE_PRIVATE)
 
@@ -63,6 +79,67 @@ class AppUpdaterRepository @Inject constructor(
 
     fun setIgnoredVersionCode(versionCode: Int) {
         promptPrefs.edit().putInt("ignored_version_code", versionCode).apply()
+    }
+
+    internal fun cachedApkFile(versionCode: Int): File = File(updatesDir, "kexiaomiao-$versionCode.apk")
+
+    /**
+     * 仅在已连入非计费 Wi-Fi 时允许后台静默预下载，避免消耗蜂窝流量或手机热点流量。
+     */
+    fun isUnmeteredWifi(): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        if (cm.isActiveNetworkMetered) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        } else {
+            @Suppress("DEPRECATION")
+            val info = cm.activeNetworkInfo ?: return false
+            @Suppress("DEPRECATION")
+            info.isConnected && info.type == ConnectivityManager.TYPE_WIFI
+        }
+    }.getOrDefault(false)
+
+    /**
+     * 查找并强校验本机已缓存的目标版本安装包；若校验不通过则立即清理损坏文件。
+     */
+    suspend fun findVerifiedCachedApk(manifest: UpdateManifest): File? = withContext(Dispatchers.IO) {
+        val expectedHash = manifest.sha256.trim()
+        if (!SHA256_HEX.matches(expectedHash)) return@withContext null
+        val target = cachedApkFile(manifest.versionCode)
+        val canonicalDir = runCatching { updatesDir.canonicalFile }.getOrNull() ?: return@withContext null
+        val canonicalTarget = runCatching { target.canonicalFile }.getOrNull() ?: return@withContext null
+        if (!canonicalTarget.path.startsWith(canonicalDir.path + File.separator) ||
+            !canonicalTarget.isFile || canonicalTarget.length() <= 0L
+        ) {
+            return@withContext null
+        }
+        val actualHash = runCatching { computeFileSha256(canonicalTarget) }.getOrNull()
+        if (actualHash != null && expectedHash.equals(actualHash, ignoreCase = true)) {
+            canonicalTarget
+        } else {
+            canonicalTarget.delete()
+            null
+        }
+    }
+
+    /**
+     * 清理版本号不高于当前已安装版本的历史更新包，避免缓存目录残留大文件。
+     */
+    suspend fun cleanupOutdatedCachedApks(currentVersionCode: Int) = withContext(Dispatchers.IO) {
+        val dir = updatesDir
+        if (!dir.isDirectory) return@withContext
+        dir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val match = APK_FILE_PATTERN.matchEntire(file.name) ?: return@forEach
+            val code = match.groupValues[1].toIntOrNull() ?: return@forEach
+            if (code <= currentVersionCode) {
+                file.delete()
+            }
+        }
     }
 
     suspend fun checkUpdate(includeBeta: Boolean = false): UpdateCheckResult = withContext(Dispatchers.IO) {
@@ -105,41 +182,119 @@ class AppUpdaterRepository @Inject constructor(
         UpdateCheckResult.Failure("检查更新失败：$lastError")
     }
 
+    /**
+     * 非计费 Wi-Fi 下静默预下载并校验 APK；若已在下载或已校验缓存则直接复用。
+     * 返回 null 表示当前非非计费 Wi-Fi，已安全跳过。
+     */
+    suspend fun preloadApkOnWifiIfNeeded(manifest: UpdateManifest): Result<File>? {
+        findVerifiedCachedApk(manifest)?.let { return Result.success(it) }
+        if (!isUnmeteredWifi()) return null
+        return downloadAndVerifyApk(manifest) {}
+    }
+
     /** Reports progress on the IO dispatcher. A value of -1 indicates an unknown length. */
     suspend fun downloadAndVerifyApk(manifest: UpdateManifest, onProgress: (Int) -> Unit): Result<File> =
-        downloadMutex.withLock {
-            withContext(Dispatchers.IO) {
-                val dir = updatesDir
-                if (!dir.isDirectory && !dir.mkdirs()) {
-                    return@withContext Result.failure(IOException("无法创建更新缓存目录"))
-                }
-                val target = File(dir, "kexiaomiao-${manifest.versionCode}.apk")
-                val part = File(dir, "${target.name}.part")
-                val urls = UpdateManifestParser.buildApkDownloadUrls(manifest.apkUrl, manifest.mirrors)
-                val expectedHash = manifest.sha256.trim()
-                if (!SHA256_HEX.matches(expectedHash)) {
-                    return@withContext Result.failure(IOException("更新清单缺少有效的 SHA-256 校验值，已拒绝下载"))
-                }
-                var lastError = "所有下载源均失败"
-                for ((index, url) in urls.withIndex()) {
-                    try {
-                        downloadClient.readHttps(url) { body, job ->
-                            streamApk(body, part, expectedHash, index < urls.lastIndex, job, onProgress)
+        coroutineScope {
+            val expectedHash = manifest.sha256.trim()
+            if (!SHA256_HEX.matches(expectedHash)) {
+                return@coroutineScope Result.failure(IOException("更新清单缺少有效的 SHA-256 校验值，已拒绝下载"))
+            }
+            findVerifiedCachedApk(manifest)?.let { cached ->
+                onProgress(100)
+                return@coroutineScope Result.success(cached)
+            }
+            val key = "${manifest.versionCode}:${expectedHash.lowercase()}"
+            val (deferred, progressFlow) = inFlightMutex.withLock {
+                val active = inFlightDownload
+                if (active != null && active.isActive && inFlightKey == key) {
+                    active to inFlightProgress
+                } else {
+                    inFlightKey = key
+                    inFlightProgress.value = 0
+                    val launched = preloadScope.async {
+                        try {
+                            performSerializedDownload(manifest, expectedHash) { pct ->
+                                inFlightProgress.value = pct
+                            }
+                        } finally {
+                            inFlightMutex.withLock {
+                                if (inFlightKey == key) {
+                                    inFlightKey = null
+                                    inFlightDownload = null
+                                }
+                            }
                         }
-                        coroutineContext.ensureActive()
-                        if (!part.renameTo(target)) throw IOException("保存安装包失败")
-                        dir.listFiles()?.filter { it != target && it.isFile && it.extension == "apk" }?.forEach { it.delete() }
-                        onProgress(100)
-                        return@withContext Result.success(target)
-                    } catch (error: IOException) {
-                        lastError = error.message ?: "网络错误"
-                    } finally {
-                        part.delete()
                     }
+                    inFlightDownload = launched
+                    launched to inFlightProgress
                 }
-                Result.failure(IOException("下载失败：$lastError"))
+            }
+            val observer = launch(Dispatchers.IO) {
+                progressFlow.collectLatest { pct ->
+                    if (pct != null) onProgress(pct)
+                }
+            }
+            try {
+                deferred.await()
+            } finally {
+                observer.cancel()
             }
         }
+
+    private suspend fun performSerializedDownload(
+        manifest: UpdateManifest,
+        expectedHash: String,
+        onProgress: (Int) -> Unit,
+    ): Result<File> = downloadMutex.withLock {
+        withContext(Dispatchers.IO) {
+            findVerifiedCachedApk(manifest)?.let { cached ->
+                onProgress(100)
+                return@withContext Result.success(cached)
+            }
+            val dir = updatesDir
+            if (!dir.isDirectory && !dir.mkdirs()) {
+                return@withContext Result.failure(IOException("无法创建更新缓存目录"))
+            }
+            val target = cachedApkFile(manifest.versionCode)
+            val part = File(dir, "${target.name}.part")
+            val urls = UpdateManifestParser.buildApkDownloadUrls(manifest.apkUrl, manifest.mirrors)
+            if (urls.isEmpty()) {
+                return@withContext Result.failure(IOException("更新清单缺少有效的 HTTPS 下载地址"))
+            }
+            var lastError = "所有下载源均失败"
+            for ((index, url) in urls.withIndex()) {
+                try {
+                    downloadClient.readHttps(url) { body, job ->
+                        streamApk(body, part, expectedHash, index < urls.lastIndex, job, onProgress)
+                    }
+                    coroutineContext.ensureActive()
+                    if (target.exists()) target.delete()
+                    if (!part.renameTo(target)) throw IOException("保存安装包失败")
+                    dir.listFiles()?.filter { it != target && it.isFile && it.extension == "apk" }?.forEach { it.delete() }
+                    onProgress(100)
+                    return@withContext Result.success(target)
+                } catch (error: IOException) {
+                    lastError = error.message ?: "网络错误"
+                } finally {
+                    part.delete()
+                }
+            }
+            Result.failure(IOException("下载失败：$lastError"))
+        }
+    }
+
+    private fun computeFileSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(16384)
+        FileInputStream(file).buffered().use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count == -1) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     fun installApk(apkFile: File): Boolean = runCatching {
         val file = apkFile.canonicalFile
@@ -251,6 +406,7 @@ class AppUpdaterRepository @Inject constructor(
     private companion object {
         val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         val SHA256_HEX = Regex("^[0-9a-fA-F]{64}$")
+        val APK_FILE_PATTERN = Regex("^kexiaomiao-(\\d+)\\.apk(?:\\.part)?$")
         val ALLOWED_EXACT_HOSTS = setOf(
             "github.com",
             "raw.githubusercontent.com",
