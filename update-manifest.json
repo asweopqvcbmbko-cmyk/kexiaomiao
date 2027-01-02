@@ -22,8 +22,8 @@
     "publishedAt": "2027-01-02T06:51:25Z",
     "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk",
     "mirrors": [
-      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk",
-      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk"
+      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk",
+      "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk"
     ],
     "size": 23150509,
     "sha256": "6232717049241df1823aed61e95cc1184163e455e5856a99d5cd269cd347efd8",
