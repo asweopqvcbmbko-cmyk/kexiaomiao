@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-30T10:12:00Z",
+  "updatedAt": "2027-01-02T06:51:25Z",
   "schemaVersion": 1,
   "beta": {
     "mirrors": [
@@ -17,17 +17,17 @@
   },
   "stable": {
     "channel": "stable",
-    "versionCode": 101,
-    "versionName": "1.0.0",
-    "publishedAt": "2026-12-30T10:12:00Z",
-    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.0.0/kexiaomiao-v1.0.0.apk",
+    "versionCode": 102,
+    "versionName": "1.1.0",
+    "publishedAt": "2027-01-02T06:51:25Z",
+    "apkUrl": "https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk",
     "mirrors": [
-      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.0.0/kexiaomiao-v1.0.0.apk",
-      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.0.0/kexiaomiao-v1.0.0.apk"
+      "https://edgeone.gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk",
+      "https://gh-proxy.com/https://github.com/asweopqvcbmbko-cmyk/kexiaomiao/releases/download/v1.1.0/kexiaomiao-v1.1.0.apk"
     ],
-    "size": 22593503,
-    "sha256": "41f379001ba4a1ae8651267b0bc4202f93ab457100f7938d5d81fc7cd8118e07",
-    "notes": "1. 全新原生 Android（Kotlin + Jetpack Compose）1.0.0 正式版：液态玻璃悬浮底栏、物理阻尼切页零整壳重组与全局清脆系统触感，新增低端机与省电模式自动性能分级，兼顾旗舰高刷与中低端机型流畅度，支持从 v0.4.3 与公测版无缝覆盖升级\n2. 平板端深度适配：全屏沉浸液态玻璃垂直水滴侧边栏（支持上下拖拽切页、左手/右手自由换边、列表下滑自动贴边收起防遮挡）、首页侧悬浮抽屉、二级页面居中浮层大卡与「我的」宽屏左右双栏\n3. 学业与教务核心能力全面升级：新增教务直连选课中心（含挂科重修快捷区、冲突检测，纯内存零落盘）、合规终结性评教中心、公选课毕业学分核查与河科大 GPA 试算（公选默认 ×1.0 且手动系数修改本机持久化），教务双 JSESSIONID 与静默重登保活全面加固\n4. 桌面小组件与日常体验打磨：周课表桌面小组件新增每节夏/冬令时时间、每日日期、教师名完整展示与直接切换上下周；重构宿舍电费卡片与 3 组聚合校园工具箱，升级学习通按课待办与原生文档阅读器，新增经典 UI / 冬夜测试版双 UI 手动切换，修复充电桩 4 位数折行与 HyperOS 跟随系统深浅色"
+    "size": 23150509,
+    "sha256": "6232717049241df1823aed61e95cc1184163e455e5856a99d5cd269cd347efd8",
+    "notes": "1. 首次打开可选经典或冬夜界面，权限可稍后再开。经典界面下拉刷新只显示文字，修复了资料和充电桩页面滚动时的顶部黑线。\n2. 首页小组件支持长按编辑、排序和切换卡片大小。优化课表周次切换、充电桩距离排序和查看端口后的返回位置。\n3. 学习通重新登录前会提示清理范围，切换账号后不再沿用旧账号记录。删除下载记录和取消资料收藏后可以撤销。\n4. 加强体测和通知附件的登录保护，诊断报告只保留固定事件、状态和计数。保留可关闭的匿名日活统计，不上报页面浏览、搜索或充电桩点击记录。"
   },
   "changelog": [
     {
@@ -203,6 +203,12 @@
       "versionCode": 101,
       "versionName": "1.0.0",
       "notes": "1. 全新原生 Android（Kotlin + Jetpack Compose）1.0.0 正式版：液态玻璃悬浮底栏、物理阻尼切页零整壳重组与全局清脆系统触感，新增低端机与省电模式自动性能分级，兼顾旗舰高刷与中低端机型流畅度，支持从 v0.4.3 与公测版无缝覆盖升级\n2. 平板端深度适配：全屏沉浸液态玻璃垂直水滴侧边栏（支持上下拖拽切页、左手/右手自由换边、列表下滑自动贴边收起防遮挡）、首页侧悬浮抽屉、二级页面居中浮层大卡与「我的」宽屏左右双栏\n3. 学业与教务核心能力全面升级：新增教务直连选课中心（含挂科重修快捷区、冲突检测，纯内存零落盘）、合规终结性评教中心、公选课毕业学分核查与河科大 GPA 试算（公选默认 ×1.0 且手动系数修改本机持久化），教务双 JSESSIONID 与静默重登保活全面加固\n4. 桌面小组件与日常体验打磨：周课表桌面小组件新增每节夏/冬令时时间、每日日期、教师名完整展示与直接切换上下周；重构宿舍电费卡片与 3 组聚合校园工具箱，升级学习通按课待办与原生文档阅读器，新增经典 UI / 冬夜测试版双 UI 手动切换，修复充电桩 4 位数折行与 HyperOS 跟随系统深浅色"
+    },
+    {
+      "channel": "stable",
+      "versionCode": 102,
+      "versionName": "1.1.0",
+      "notes": "1. 首次打开可选经典或冬夜界面，权限可稍后再开。经典界面下拉刷新只显示文字，修复了资料和充电桩页面滚动时的顶部黑线。\n2. 首页小组件支持长按编辑、排序和切换卡片大小。优化课表周次切换、充电桩距离排序和查看端口后的返回位置。\n3. 学习通重新登录前会提示清理范围，切换账号后不再沿用旧账号记录。删除下载记录和取消资料收藏后可以撤销。\n4. 加强体测和通知附件的登录保护，诊断报告只保留固定事件、状态和计数。保留可关闭的匿名日活统计，不上报页面浏览、搜索或充电桩点击记录。"
     }
   ]
 }
