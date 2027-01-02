@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,6 +85,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.edu.haust.campusassistant.core.designsystem.AmbientGlassBackground
 import cn.edu.haust.campusassistant.core.designsystem.AppTab
@@ -436,6 +440,16 @@ fun MainShellScreen(
         }
     }
     LaunchedEffect(viewModel) { viewModel.checkStartupUpdate() }
+    val shellLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(shellLifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.checkForegroundUpdate()
+            }
+        }
+        shellLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { shellLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(pager.currentPage, showAcademics, data.username, data.authExpired) {
         val viewingGradesArea = pager.currentPage == AppTab.RESOURCES.ordinal || showAcademics
         if (viewingGradesArea && data.username.isNotBlank() && !data.authExpired &&
