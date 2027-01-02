@@ -689,9 +689,12 @@ fun WinterCatHeroBanner(
                 } else Modifier,
             ),
     ) {
+        val compact = minHeight <= 128.dp
         if (catBitmap != null) {
-            val catSize = when (scene) {
-                WinterCatScene.LIBRARY -> 124.dp
+            val catSize = when {
+                compact && scene == WinterCatScene.LIBRARY -> 98.dp
+                compact -> 108.dp
+                scene == WinterCatScene.LIBRARY -> 124.dp
                 else -> 138.dp
             }
             Image(
@@ -707,10 +710,10 @@ fun WinterCatHeroBanner(
 
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.72f)
+                .fillMaxWidth(if (compact) 0.75f else 0.72f)
                 .align(Alignment.CenterStart)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(horizontal = if (compact) 16.dp else 18.dp, vertical = if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -730,12 +733,12 @@ fun WinterCatHeroBanner(
                         imageVector = eyebrowIcon,
                         contentDescription = null,
                         tint = Color(0xFFFFF1BC),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(if (compact) 15.dp else 16.dp),
                     )
                 }
                 Text(
                     text = eyebrow,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = if (compact) 12.5.sp else 13.5.sp),
                     fontWeight = FontWeight.Medium,
                     color = Color(0xFFEEF2FF),
                     maxLines = 1,
@@ -751,10 +754,10 @@ fun WinterCatHeroBanner(
                     Text(
                         text = bigValue,
                         style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 44.sp,
-                            lineHeight = 48.sp,
+                            fontSize = if (compact) 36.sp else 44.sp,
+                            lineHeight = if (compact) 40.sp else 48.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.4).sp,
+                            letterSpacing = if (compact) (-1.2).sp else (-1.4).sp,
                             fontFeatureSettings = "tnum",
                         ),
                         color = Color.White,
@@ -764,12 +767,12 @@ fun WinterCatHeroBanner(
                         Text(
                             text = bigUnit,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 17.sp,
+                                fontSize = if (compact) 15.5.sp else 17.sp,
                                 fontFeatureSettings = "tnum",
                             ),
                             fontWeight = FontWeight.Medium,
                             color = if (scene == WinterCatScene.CHARGE) Color(0xFFD0FFF1) else Color(0xFFEEF2FF),
-                            modifier = Modifier.padding(bottom = 6.dp),
+                            modifier = Modifier.padding(bottom = if (compact) 4.dp else 6.dp),
                             maxLines = 1,
                         )
                     }
@@ -778,8 +781,8 @@ fun WinterCatHeroBanner(
                 Text(
                     text = headline,
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 21.sp,
-                        lineHeight = 29.sp,
+                        fontSize = if (compact) 18.5.sp else 21.sp,
+                        lineHeight = if (compact) 24.sp else 29.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     color = Color.White,
@@ -794,7 +797,7 @@ fun WinterCatHeroBanner(
             ) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = if (compact) 12.sp else 13.sp),
                     color = Color(0xFFEEF3FF).copy(alpha = 0.92f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -805,7 +808,7 @@ fun WinterCatHeroBanner(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
                         tint = Color(0xFFEEF3FF).copy(alpha = 0.85f),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(if (compact) 15.dp else 16.dp),
                     )
                 }
             }

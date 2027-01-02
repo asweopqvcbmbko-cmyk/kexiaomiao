@@ -223,5 +223,10 @@ class HomeDashboardWidgetsTest {
         assertTrue(persistedRaw.orEmpty().contains("chargers:half"))
         composeRule.onNodeWithText("校园充电桩").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("268 空闲端口").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("U净").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("胖达生活").assertIsDisplayed()
+        composeRule.onNodeWithText("学期报告").assertIsDisplayed()
+        composeRule.onNodeWithText("期末突击模式").performScrollTo().assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage("build/outputs/home_campus_life_bottom.png")
     }
 }

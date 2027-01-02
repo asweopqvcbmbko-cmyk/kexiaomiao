@@ -603,6 +603,11 @@ fun ResourcesContent(
             onRefresh = { if (hubTab == ResourcesHubTab.GPA) onRefreshGrades() else onRefresh() },
             modifier = Modifier.fillMaxSize(),
         ) {
+        val resStatus = when {
+            resRefreshing -> IrisRefreshStatus.Syncing
+            hubTab != ResourcesHubTab.GPA && state.syncNote == "离线缓存" -> IrisRefreshStatus.Notice("离线缓存 · 下拉重试更新")
+            else -> IrisRefreshStatus.Hidden
+        }
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().imePadding().imeNestedScroll(),
@@ -612,15 +617,12 @@ fun ResourcesContent(
                 top = insets.calculateTopPadding() + 8.dp,
                 bottom = bottomPadding + 16.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (winter) 10.dp else 12.dp),
         ) {
-            item(key = "res_refresh_status", contentType = "res_refresh_status") {
-                val status = when {
-                    resRefreshing -> IrisRefreshStatus.Syncing
-                    hubTab != ResourcesHubTab.GPA && state.syncNote == "离线缓存" -> IrisRefreshStatus.Notice("离线缓存 · 下拉重试更新")
-                    else -> IrisRefreshStatus.Hidden
+            if (resStatus != IrisRefreshStatus.Hidden) {
+                item(key = "res_refresh_status", contentType = "res_refresh_status") {
+                    IrisRefreshStatusBar(resStatus, noticeColor = iris.hueRose, topPadding = 0.dp)
                 }
-                IrisRefreshStatusBar(status, noticeColor = iris.hueRose, topPadding = 0.dp)
             }
             if (state.syncing) {
                 item(key = "sync_bar", contentType = "sync_bar") {
@@ -656,7 +658,7 @@ fun ResourcesContent(
                                     requestedCourse = null
                                     ugcOpen = true
                                 },
-                                height = 50.dp,
+                                height = 46.dp,
                                 contentPadding = PaddingValues(horizontal = 14.dp),
                                 leadingIcon = Icons.Outlined.Add,
                             )
@@ -671,7 +673,7 @@ fun ResourcesContent(
                                 eyebrowIcon = Icons.Outlined.AutoAwesome,
                                 headline = firstPin.occurrence.exam.courseName,
                                 subtitle = "${firstPin.occurrence.countdown(now)} · 点击${if (examsCollapsed) "展开" else "收起"}考前资料",
-                                minHeight = 138.dp,
+                                minHeight = 112.dp,
                                 onClick = { examsCollapsed = !examsCollapsed },
                             )
                         } else {
@@ -680,18 +682,13 @@ fun ResourcesContent(
                                 eyebrow = "河科汇资料库 · ${selectedCampus.shortLabel}校区",
                                 eyebrowIcon = Icons.Outlined.Description,
                                 headline = "${resources.size} 份历年真题与讲义",
-                                subtitle = "全校通用共享 · 支持原生 PDF 预览下载 · 点击投稿",
-                                minHeight = 138.dp,
+                                subtitle = "全校通用共享 · 原生 PDF 预览 · 点击投稿",
+                                minHeight = 112.dp,
                                 onClick = {
                                     requestedCourse = null
                                     ugcOpen = true
                                 },
                             )
-                        }
-                    }
-                    if (winter) item(key = "library_support") {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            ContributorSupportHeaderPill(recipient = SponsorRecipient.WEIMING, onToast = onToast)
                         }
                     }
                     item(key = "res_chips", contentType = "filters") {
@@ -721,7 +718,7 @@ fun ResourcesContent(
                             }
                         }
                     }
-                    if (browsing) {
+                    if (browsing && !winter) {
                         item(key = "res_ai_shortcut", contentType = "assistant") {
                             AiChatShortcutCard(onOpenAssistant = onOpenAssistant)
                         }
@@ -803,6 +800,29 @@ fun ResourcesContent(
                             }
                         }
                     }
+                    if (winter) {
+                        item(key = "library_support_footer", contentType = "footer") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "河科汇共享目录 · 由 威明 维护",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                    color = iris.grey,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                ContributorSupportHeaderPill(
+                                    recipient = SponsorRecipient.WEIMING,
+                                    onToast = onToast,
+                                    slim = true,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 ResourcesHubTab.AI -> {
@@ -813,7 +833,7 @@ fun ResourcesContent(
                             eyebrowIcon = Icons.Outlined.AutoAwesome,
                             headline = "课表、成绩与校园攻略随时问",
                             subtitle = "打开 AI 对话助手 · 支持自配模型与离线问答",
-                            minHeight = 142.dp,
+                            minHeight = 118.dp,
                             onClick = onOpenAssistant,
                         )
                     } else item(key = "assistant_entry", contentType = "assistant_entry") {

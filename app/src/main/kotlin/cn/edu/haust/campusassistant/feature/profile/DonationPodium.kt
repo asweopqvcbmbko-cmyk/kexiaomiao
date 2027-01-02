@@ -11,9 +11,11 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -69,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.edu.haust.campusassistant.R
 import cn.edu.haust.campusassistant.core.designsystem.IosDivider
 import cn.edu.haust.campusassistant.core.designsystem.IrisCard
@@ -454,6 +458,7 @@ fun ContributorSupportHeaderPill(
     recipient: SponsorRecipient,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
+    slim: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -475,7 +480,36 @@ fun ContributorSupportHeaderPill(
     }
 
     val compact = LocalConfiguration.current.screenWidthDp < 388 * LocalDensity.current.fontScale
-    if (compact) {
+    if (slim) {
+        Surface(
+            shape = CircleShape,
+            color = iris.chip,
+            border = BorderStroke(0.6.dp, iris.hairline),
+            modifier = modifier
+                .clip(CircleShape)
+                .clickable { open = true },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FavoriteBorder,
+                    contentDescription = null,
+                    tint = iris.slate,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = "支持作者",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = iris.slate,
+                    maxLines = 1,
+                )
+            }
+        }
+    } else if (compact) {
         LiquidCircleButton({ open = true }, modifier, size = 42.dp, contentDescription = "支持作者") {
             Icon(Icons.Outlined.FavoriteBorder, null, Modifier.align(Alignment.Center).size(19.dp), tint = iris.ink)
         }
