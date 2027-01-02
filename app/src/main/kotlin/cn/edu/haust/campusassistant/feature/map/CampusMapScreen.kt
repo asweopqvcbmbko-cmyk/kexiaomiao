@@ -89,16 +89,10 @@ private const val MAP_WEB_ENTRY_URL = "https://$MAP_WEB_HOST/index.html"
 private const val MAP_WEB_ASSET_ROOT = "map-web"
 
 internal enum class MapCameraMode(val label: String, val tilt: Double, val bearing: Double) {
-    TILT_25D("2.5D", 28.0, 0.0),
     TILT_3D("3D", 56.0, -14.0),
-    FLAT_2D("2D", 0.0, 0.0),
 }
 
-private fun viewModeFromTilt(tilt: Double): String = when {
-    tilt >= 45.0 -> "3d"
-    tilt >= 15.0 -> "2.5d"
-    else -> "2d"
-}
+private fun viewModeFromTilt(@Suppress("UNUSED_PARAMETER") tilt: Double): String = "3d"
 
 private fun campusIdToJs(campusId: MapCampusId): String = when (campusId) {
     MapCampusId.KAIYUAN -> "kaiyuan"
@@ -450,7 +444,6 @@ fun CampusMapScreen(
     var loaded by remember { mutableStateOf<LoadedCampusGeoData?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedPoi by remember { mutableStateOf<CampusBuildingPoi?>(null) }
-    var cameraMode by rememberSaveable { mutableStateOf(MapCameraMode.TILT_25D) }
     var resetSequence by remember { mutableIntStateOf(0) }
     var initialBuildingPending by remember(initialBuildingHint) { mutableStateOf(!initialBuildingHint.isNullOrBlank()) }
 
@@ -494,8 +487,8 @@ fun CampusMapScreen(
             Campus3DMapView(
                 repository = repository,
                 campusId = campusId,
-                viewTilt = cameraMode.tilt,
-                viewBearing = cameraMode.bearing,
+                viewTilt = MapCameraMode.TILT_3D.tilt,
+                viewBearing = MapCameraMode.TILT_3D.bearing,
                 resetSeq = resetSequence,
                 focusPoi = selectedPoi,
                 modifier = Modifier.fillMaxSize(),
@@ -597,12 +590,6 @@ fun CampusMapScreen(
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LiquidCircleButton(onClick = {
-                    val modes = MapCameraMode.entries
-                    cameraMode = modes[(cameraMode.ordinal + 1) % modes.size]
-                }, size = 42.dp, contentDescription = "当前 ${cameraMode.label}，切换地图视角") {
-                    Text(cameraMode.label, Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelMedium)
-                }
                 LiquidCircleButton(onClick = {
                     selectedPoi = null
                     resetSequence++

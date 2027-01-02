@@ -49,7 +49,6 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -296,14 +295,14 @@ internal fun HomeWidgetsSection(
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Section Header: 首页小组件 + 编辑 / 添加 操作胶囊
+        // Section Header: 首页小组件 + 极简文字操作（不堆砌重胶囊）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 1.dp)
-                .heightIn(min = 32.dp),
+                .heightIn(min = 30.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -314,7 +313,7 @@ internal fun HomeWidgetsSection(
                 Text(
                     text = "首页小组件",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 17.5.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.3).sp,
                     ),
@@ -328,7 +327,7 @@ internal fun HomeWidgetsSection(
                     ) {
                         Text(
                             text = "编辑中",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             fontWeight = FontWeight.SemiBold,
                             color = colors.blue,
@@ -337,66 +336,77 @@ internal fun HomeWidgetsSection(
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.blue.copy(alpha = 0.12f),
+                Row(
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(role = Role.Button) {
                             haptics.perform(HapticKind.CLICK)
                             onOpenGallery()
-                        },
+                        }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = colors.blue,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = "添加",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.blue,
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = colors.blue,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "添加",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.blue,
+                    )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = if (editing) colors.blue else iris.chip,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button) {
-                            haptics.perform(HapticKind.CLICK)
-                            onEditingChange(!editing)
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                if (editing) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.blue,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                haptics.perform(HapticKind.CLICK)
+                                onEditingChange(false)
+                            },
                     ) {
-                        Icon(
-                            imageVector = if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = if (editing) Color.White else iris.body,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = if (editing) "完成" else "编辑",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (editing) Color.White else iris.body,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "完成",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
                     }
+                } else {
+                    Text(
+                        text = "编辑",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = iris.grey,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                haptics.perform(HapticKind.CLICK)
+                                onEditingChange(true)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                    )
                 }
             }
         }
@@ -424,21 +434,13 @@ internal fun HomeWidgetsSection(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "添加首页小组件",
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = iris.ink,
-                        )
-                        Text(
-                            text = "课表、待办、电费、充电桩与考期卡片随心组合",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            color = iris.grey,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = "添加首页小组件",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = iris.ink,
+                    )
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "打开小组件库",
@@ -796,25 +798,19 @@ private fun HomeWidgetCardContent(
             ) {
                 if (!renderData.signedIn) {
                     Text(
-                        text = "登录教务后自动同步每日课表",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                        color = iris.grey,
-                        maxLines = 2,
+                        text = "登录教务同步课表",
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = iris.ink,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else if (classes.isEmpty()) {
                     Text(
                         text = "今日暂无排课",
-                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                         fontWeight = FontWeight.SemiBold,
                         color = iris.ink,
-                    )
-                    Text(
-                        text = "可自由安排自习或查看整周课表",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = iris.grey,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 } else if (wide) {
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -914,13 +910,6 @@ private fun HomeWidgetCardContent(
                             color = iris.ink,
                             maxLines = 1,
                         )
-                        Text(
-                            text = "实时追踪作业与考试 DDL",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            color = iris.grey,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                     summary.todoCount <= 0 -> {
                         Text(
@@ -929,13 +918,6 @@ private fun HomeWidgetCardContent(
                             fontWeight = FontWeight.SemiBold,
                             color = iris.ink,
                             maxLines = 1,
-                        )
-                        Text(
-                            text = "点击刷新或查看课程进度",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            color = iris.grey,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     else -> {
@@ -982,13 +964,6 @@ private fun HomeWidgetCardContent(
                         fontWeight = FontWeight.SemiBold,
                         color = iris.ink,
                         maxLines = 1,
-                    )
-                    Text(
-                        text = "点击绑定后查看照明与空调余额",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = iris.grey,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 } else if (wide) {
                     Row(
@@ -1053,13 +1028,6 @@ private fun HomeWidgetCardContent(
                         color = iris.ink,
                         maxLines = 1,
                     )
-                    Text(
-                        text = "点击进入充电桩页查看四平台空闲",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = iris.grey,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 } else {
                     Text(
                         text = "${snap.freePorts} 空闲端口",
@@ -1106,13 +1074,6 @@ private fun HomeWidgetCardContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = "点击打开学习通统一考试中心",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = iris.grey,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 } else {
                     Text(
                         text = cleanCourseName(exam.exam.courseName),
@@ -1147,22 +1108,20 @@ private fun HomeWidgetCardContent(
             ) {
                 Text(
                     text = if (parcels.count > 0) "待取 ${parcels.count} 件快递" else "暂无待取快递",
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = iris.ink,
                     maxLines = 1,
                 )
-                Text(
-                    text = if (parcels.count > 0 && parcels.stations.isNotBlank()) {
-                        parcels.stations
-                    } else {
-                        "粘贴取件短信或开启本机通知自动识别"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                    color = iris.grey,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (parcels.count > 0 && parcels.stations.isNotBlank()) {
+                    Text(
+                        text = parcels.stations,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                        color = iris.grey,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -1183,17 +1142,15 @@ private fun HomeWidgetCardContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = if (focus.totalMinutes > 0) {
-                        "累计 ${focus.totalMinutes} 分钟 · 共 ${focus.sessionCount} 次"
-                    } else {
-                        "支持勿扰联动与纯内存合成白噪音"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                    color = iris.grey,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (focus.totalMinutes > 0) {
+                    Text(
+                        text = "累计 ${focus.totalMinutes} 分钟 · 共 ${focus.sessionCount} 次",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                        color = iris.grey,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -1205,7 +1162,7 @@ private fun HomeWidgetCardContent(
                 TrustedWeatherKind.CLOUDY -> "多云"
                 TrustedWeatherKind.RAIN -> "降雨"
                 TrustedWeatherKind.SNOW -> "降雪"
-                null -> "校历与 3D 导览"
+                null -> "3D 导览"
             }
             WidgetFrame(
                 icon = Icons.Outlined.WbSunny,
@@ -1223,11 +1180,7 @@ private fun HomeWidgetCardContent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (trustedWeather != null) {
-                        "实时校区天象已同步 · 点击查看 3D 地图"
-                    } else {
-                        "${renderData.today.monthValue}月${renderData.today.dayOfMonth}日 · 点击打开 3D 校园导览"
-                    },
+                    text = "${renderData.today.monthValue}月${renderData.today.dayOfMonth}日",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                     color = iris.grey,
                     maxLines = 1,
@@ -1252,9 +1205,9 @@ private fun WidgetFrame(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (wide) 98.dp else 112.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .heightIn(min = if (wide) 80.dp else 86.dp)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -14,7 +14,7 @@ const ease = (t) => 1 - (1 - t) ** 3
 const hitLayers = ["buildings-hit", "buildings-3d", "building-roofs"]
 let state = {
   campusId: "kaiyuan",
-  viewMode: "2.5d",
+  viewMode: "3d",
   dark: document.documentElement.dataset.theme === "dark",
   focusPoi: null,
   focusCoord: null,

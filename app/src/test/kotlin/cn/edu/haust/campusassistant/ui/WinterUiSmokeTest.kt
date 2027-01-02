@@ -139,7 +139,8 @@ class WinterUiSmokeTest {
                 }
             }
         }
-        composeRule.onNodeWithText("河南科技大学").assertIsDisplayed()
+        composeRule.onNodeWithText("西苑校区").assertIsDisplayed()
+        composeRule.onNodeWithText("河南科技大学").assertDoesNotExist()
         composeRule.onNodeWithText("常用工具").assertIsDisplayed()
         composeRule.capturePage("winter_home_tools")
         composeRule.onNodeWithText("终结性评教").performClick()
@@ -586,8 +587,8 @@ class WinterUiSmokeTest {
         }
         // Initially "考试安排" is not in Home default 8 tools
         composeRule.onNodeWithText("考试安排").assertDoesNotExist()
-        // Open "更多校园工具" via "自定义"
-        composeRule.onNodeWithText("自定义").performClick()
+        // Open "更多校园工具" via unified "全部" entry
+        composeRule.onNodeWithText("全部").performClick()
         composeRule.onNodeWithText("可添加到首页").assertIsDisplayed()
         // Add "考试安排" to Home
         composeRule.onNodeWithContentDescription("添加考试安排到首页").performClick()

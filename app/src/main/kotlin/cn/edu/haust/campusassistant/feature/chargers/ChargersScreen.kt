@@ -865,6 +865,20 @@ private fun ChargersPage(
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
         ) {
+        val unavailable = snap.error
+        val refreshStatus = when {
+            state.refreshing -> IrisRefreshStatus.Syncing
+            unavailable != null || snap.stale -> IrisRefreshStatus.Notice(
+                when {
+                    snap.localCache && snap.rows.isNotEmpty() ->
+                        "${unavailable ?: "刷新失败"}，当前显示本机离线缓存。"
+                    unavailable != null -> unavailable
+                    else -> "部分平台采集延迟，当前显示服务端上次同步数据。"
+                },
+            )
+            state.refreshSucceeded -> IrisRefreshStatus.Success("充电桩数据已更新")
+            else -> IrisRefreshStatus.Hidden
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().imePadding().imeNestedScroll(),
@@ -874,58 +888,57 @@ private fun ChargersPage(
                 top = insets.calculateTopPadding() + 8.dp,
                 bottom = bottomPadding + 16.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
+            verticalArrangement = Arrangement.spacedBy(if (winter) 9.dp else 11.dp),
         ) {
             if (winter) item(key = "winter_charge_hero") {
-                val unavailable = snap.error != null && snap.rows.isEmpty()
+                val heroUnavailable = snap.error != null && snap.rows.isEmpty()
                 WinterCatHeroBanner(
                     scene = WinterCatScene.CHARGE,
                     eyebrow = "${campus.label} · 空闲接口",
-                    headline = if (unavailable) "暂未取得站点数据" else null,
-                    bigValue = if (unavailable) null else freePorts.toString(),
-                    bigUnit = if (unavailable) null else "/ $totalPorts",
-                    subtitle = if (unavailable) "请刷新重试" else if (snap.stale) "服务端缓存 · 点击查看地图" else "点击查看地图 · 实际使用以现场为准",
+                    headline = if (heroUnavailable) "暂未取得站点数据" else null,
+                    bigValue = if (heroUnavailable) null else freePorts.toString(),
+                    bigUnit = if (heroUnavailable) null else "/ $totalPorts",
+                    subtitle = when {
+                        heroUnavailable -> "请刷新重试"
+                        snap.stale -> "$stationCount 站 · 服务端缓存"
+                        else -> "$stationCount 站 · $chargingPorts 充电中"
+                    },
+                    minHeight = 120.dp,
                     onClick = { onOpenMap(campus.mapCampus ?: MapCampusId.KAIYUAN) },
                 )
             }
-            item(key = "service_announcement") {
-                ChargerAnnouncementCarousel(
-                    announcements = state.announcements,
-                    onOpenLink = { url ->
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }.onFailure {
-                            Toast.makeText(context, "无法打开链接", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onExposed = onAnnouncementExposed,
-                    onItemClick = onAnnouncementClick,
-                )
+            if (!winter || state.announcements.isNotEmpty()) {
+                item(key = "service_announcement") {
+                    ChargerAnnouncementCarousel(
+                        announcements = state.announcements,
+                        onOpenLink = { url ->
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.onFailure {
+                                Toast.makeText(context, "无法打开链接", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onExposed = onAnnouncementExposed,
+                        onItemClick = onAnnouncementClick,
+                    )
+                }
             }
 
-            item(key = "campus_filter") {
-                Column {
-                    if (!winter) LiquidSegmentedControl(
-                        items = ChargerCampus.entries.map { it.label },
-                        selectedIndex = campus.ordinal,
-                        onSelect = { switchCampus(ChargerCampus.entries[it]) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    val unavailable = snap.error
-                    val status = when {
-                        state.refreshing -> IrisRefreshStatus.Syncing
-                        unavailable != null || snap.stale -> IrisRefreshStatus.Notice(
-                            when {
-                                snap.localCache && snap.rows.isNotEmpty() ->
-                                    "${unavailable ?: "刷新失败"}，当前显示本机离线缓存。"
-                                unavailable != null -> unavailable
-                                else -> "部分平台采集延迟，当前显示服务端上次同步数据。"
-                            },
+            if (!winter || refreshStatus != IrisRefreshStatus.Hidden) {
+                item(key = "campus_filter") {
+                    Column {
+                        if (!winter) LiquidSegmentedControl(
+                            items = ChargerCampus.entries.map { it.label },
+                            selectedIndex = campus.ordinal,
+                            onSelect = { switchCampus(ChargerCampus.entries[it]) },
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        state.refreshSucceeded -> IrisRefreshStatus.Success("充电桩数据已更新")
-                        else -> IrisRefreshStatus.Hidden
+                        IrisRefreshStatusBar(
+                            refreshStatus,
+                            noticeColor = busy,
+                            topPadding = if (winter) 0.dp else 11.dp,
+                        )
                     }
-                    IrisRefreshStatusBar(status, noticeColor = busy, topPadding = 11.dp)
                 }
             }
 
@@ -1016,15 +1029,7 @@ private fun ChargersPage(
                 }
             }
 
-            if (winter) item(key = "charge_support") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    ContributorSupportHeaderPill(
-                        recipient = SponsorRecipient.QIANZE,
-                        onToast = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
-                    )
-                }
-            }
-            item(key = "kpi_grid") {
+            if (!winter) item(key = "kpi_grid") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KpiCard(stationCount.toString(), "充电站", iris.ink, iris.grey, Modifier.weight(1f))
                     KpiCard(totalPorts.toString(), "总接口", iris.ink, iris.grey, Modifier.weight(1f))
@@ -1052,22 +1057,55 @@ private fun ChargersPage(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Box(
                             modifier = Modifier.size(14.dp).clip(CircleShape).background(dotColor.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
                         }
-                        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), fontWeight = FontWeight.Medium, color = iris.slate)
-                        if (!updatedClock.isNullOrBlank()) {
-                            Text("· 更新于 $updatedClock", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"), color = iris.grey)
-                        }
-                        if (!snap.localCache && snap.ageSec != null) {
-                            Text("· ${snap.ageSec}s 前采集", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"), color = iris.grey)
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                            fontWeight = FontWeight.Medium,
+                            color = iris.slate,
+                            maxLines = 1,
+                        )
+                        val meta = buildList {
+                            if (!updatedClock.isNullOrBlank()) add(updatedClock)
+                            if (!snap.localCache && snap.ageSec != null) add("${snap.ageSec}s前")
+                            if (winter) add("${deviceCount}台设备")
+                        }.joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                text = "· $meta",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = iris.grey,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                    Text("$deviceCount 台设备", style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"), color = iris.grey)
+                    if (winter) {
+                        ContributorSupportHeaderPill(
+                            recipient = SponsorRecipient.QIANZE,
+                            onToast = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                            slim = true,
+                        )
+                    } else {
+                        Text(
+                            text = "$deviceCount 台设备",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
+                            color = iris.grey,
+                        )
+                    }
                 }
             }
 
@@ -1086,7 +1124,7 @@ private fun ChargersPage(
             }
 
             item(key = "filters_and_sort") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (winter) 8.dp else 10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1258,7 +1296,7 @@ private fun ChargersPage(
                 }
             }
 
-            item(key = "footer_note") {
+            if (!winter) item(key = "footer_note") {
                 Text(
                     text = "数据来自自建充电后端" + (if (!snap.localCache && snap.ageSec != null) " · ${snap.ageSec}s 前采集" else ""),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
