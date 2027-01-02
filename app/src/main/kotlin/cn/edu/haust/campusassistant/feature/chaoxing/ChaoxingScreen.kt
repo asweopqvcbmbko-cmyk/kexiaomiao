@@ -803,7 +803,7 @@ fun ChaoxingContent(
                             eyebrow = "统一考试中心",
                             eyebrowIcon = Icons.Outlined.Timer,
                             headline = "登录教务查看完整考表",
-                            subtitle = "集中查看教务考场/座位倒计时与学习通在线考试",
+                            subtitle = "查看考场与座位",
                             onClick = onSchoolLogin,
                         )
                         else -> WinterCatHeroBanner(
@@ -811,7 +811,7 @@ fun ChaoxingContent(
                             eyebrow = "统一考试中心",
                             eyebrowIcon = Icons.Outlined.Timer,
                             headline = if (schoolExams.trust == DataTrustLevel.TRUSTED_EMPTY) "当前暂无待考安排" else "查看考试安排",
-                            subtitle = "教务考表与学习通在线考试统一在此汇总 · 点击刷新核对",
+                            subtitle = "点击刷新考表",
                             onClick = { if (!schoolBusy) onSchoolRefresh() },
                         )
                     }
@@ -978,14 +978,17 @@ fun ChaoxingContent(
                     item(key = "chaoxing_exams_connect_hint") {
                         IrisCard(Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("同步学习通在线考试", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = iris.ink)
-                                    Text("连接学习通账号后自动汇总在线考试与截止倒计时", style = MaterialTheme.typography.bodySmall, color = iris.grey)
-                                }
+                                Text(
+                                    "同步学习通在线考试",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = iris.ink,
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                )
                                 LiquidChip(
                                     text = "去连接",
                                     selected = true,
@@ -1019,7 +1022,7 @@ fun ChaoxingContent(
                             scene = WinterCatScene.STUDY,
                             eyebrow = "超星学习通",
                             headline = "连接超星学习通",
-                            subtitle = if (state.authExpired) "会话已过期 · 点击重新验证同步" else "自动汇总作业、考试、课件与进度",
+                            subtitle = if (state.authExpired) "会话已过期 · 重新验证" else "作业、考试与课程进度",
                             onClick = if (!settings.examSafeMode && !state.loggingOut) onLogin else null,
                         )
                     }
@@ -1246,15 +1249,6 @@ fun ChaoxingContent(
                                 }
                             }
                         }
-
-                        item(key = "mat_tip", contentType = "mat_tip") {
-                            Text(
-                                "打开课件后，可在学习通资料页预览或下载。",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = iris.grey,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                        }
                     }
 
                     ChaoxingSection.PROGRESS -> {
@@ -1329,17 +1323,6 @@ fun ChaoxingContent(
                                 else IrisEmptyState("暂无课程进度", "可以刷新进度，或在学习设置里检查忽略的课程。")
                             }
                         }
-                    }
-                }
-
-                if (section == ChaoxingSection.TODO && visibleTodos.isNotEmpty()) {
-                    item(key = "footer_note", contentType = "footer_note") {
-                        Text(
-                            "圆圈只标记本机进度，提交作业请点任务标题。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = iris.body,
-                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                        )
                     }
                 }
             }

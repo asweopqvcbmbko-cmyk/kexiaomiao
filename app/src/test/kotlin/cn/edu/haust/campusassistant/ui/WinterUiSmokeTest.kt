@@ -139,7 +139,8 @@ class WinterUiSmokeTest {
                 }
             }
         }
-        composeRule.onNodeWithText("河南科技大学").assertIsDisplayed()
+        composeRule.onNodeWithText("西苑校区").assertIsDisplayed()
+        composeRule.onNodeWithText("河南科技大学").assertDoesNotExist()
         composeRule.onNodeWithText("常用工具").assertIsDisplayed()
         composeRule.capturePage("winter_home_tools")
         composeRule.onNodeWithText("终结性评教").performClick()

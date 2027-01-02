@@ -250,7 +250,6 @@ fun HomeScreen(
 
     // 1:1 Legacy Home state: map-first by default, sheet slides up full-screen on swipe or tap
     var campusId by rememberSaveable { mutableStateOf(selectedCampus) }
-    var cameraMode by rememberSaveable { mutableStateOf(MapCameraMode.TILT_25D) }
     var resetSeq by remember { mutableIntStateOf(0) }
     var focusCoord by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var focusCoordSeq by remember { mutableIntStateOf(0) }
@@ -545,8 +544,8 @@ fun HomeScreen(
             Campus3DMapView(
                 repository = campusMapRepository,
                 campusId = campusId,
-                viewTilt = cameraMode.tilt,
-                viewBearing = cameraMode.bearing,
+                viewTilt = MapCameraMode.TILT_3D.tilt,
+                viewBearing = MapCameraMode.TILT_3D.bearing,
                 resetSeq = resetSeq,
                 focusPoi = selectedPoi,
                 focusCoord = focusCoord,
@@ -859,23 +858,6 @@ fun HomeScreen(
                                     ) {
                                         Text(
                                             text = campusId.shortLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = iris.ink,
-                                            modifier = Modifier.align(Alignment.Center),
-                                        )
-                                    }
-                                    LiquidCircleButton(
-                                        onClick = {
-                                            val entries = MapCameraMode.entries
-                                            cameraMode = entries[(cameraMode.ordinal + 1) % entries.size]
-                                        },
-                                        size = 44.dp,
-                                        contentDescription = "切换 2.5D / 3D / 2D 视角",
-                                    ) {
-                                        Text(
-                                            text = cameraMode.label,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,

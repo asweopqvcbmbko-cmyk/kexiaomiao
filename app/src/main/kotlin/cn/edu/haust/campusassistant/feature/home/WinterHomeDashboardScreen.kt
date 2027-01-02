@@ -321,7 +321,7 @@ internal fun resolveHomeNextAgenda(
             badgeText = if (data.authExpired) "教务登录已过期" else "未登录教务",
             badgeColor = colors.blue,
             title = if (data.authExpired) "点击重新验证教务会话" else "登录河科大教务账号",
-            subtitle = "同步个人课表、空教室、考试安排与真实加权绩点",
+            subtitle = "课表、空教室、考表与绩点",
             onClick = onLogin,
         )
         coursesSyncFailed -> HomeNextAgenda(
@@ -356,7 +356,7 @@ internal fun resolveHomeNextAgenda(
             badgeText = "今日日程已清零",
             badgeColor = colors.mint,
             title = if (todayClassesCount == 0) "今天没有课程安排" else "今日 $todayClassesCount 节课程已结束",
-            subtitle = "点击查看本周完整课表或规划复习进度",
+            subtitle = "查看本周完整课表",
             onClick = onOpenSchedule,
         )
     }
@@ -1212,7 +1212,7 @@ fun WinterHomeDashboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(role = Role.Switch) { toggleExamSprint(!examSprint) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -1224,19 +1224,13 @@ fun WinterHomeDashboardScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = "期末突击模式",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                                fontWeight = FontWeight.SemiBold,
-                                color = iris.ink,
-                            )
-                            Text(
-                                text = "首页优先展示最近的考试",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                color = iris.grey,
-                            )
-                        }
+                        Text(
+                            text = "期末突击模式",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = iris.ink,
+                        )
                         Switch(
                             checked = examSprint,
                             onCheckedChange = ::toggleExamSprint,
@@ -1285,7 +1279,7 @@ fun WinterHomeDashboardScreen(
                             color = iris.ink,
                         )
                         Text(
-                            text = "首页已展示 ${pinnedTools.size} / $MAX_HOME_PINNED_TOOLS 项 · 点击工具直接打开",
+                            text = "首页已展示 ${pinnedTools.size} / $MAX_HOME_PINNED_TOOLS 项",
                             style = MaterialTheme.typography.labelSmall,
                             color = iris.grey,
                         )
@@ -1352,15 +1346,13 @@ fun WinterHomeDashboardScreen(
                             fontWeight = FontWeight.Bold,
                             color = iris.ink,
                         )
-                        Text(
-                            text = if (pinnedTools.size >= MAX_HOME_PINNED_TOOLS) {
-                                "首页已满 $MAX_HOME_PINNED_TOOLS 项，可先移出再添"
-                            } else {
-                                "点右侧「+ 添加」常驻首页"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = iris.grey,
-                        )
+                        if (pinnedTools.size >= MAX_HOME_PINNED_TOOLS) {
+                            Text(
+                                text = "已满 $MAX_HOME_PINNED_TOOLS 项",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = iris.grey,
+                            )
+                        }
                     }
 
                     if (availableMoreTools.isEmpty()) {
@@ -1468,11 +1460,6 @@ fun WinterHomeDashboardScreen(
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
                             fontWeight = FontWeight.Bold,
                             color = iris.ink,
-                        )
-                        Text(
-                            text = "至少保留 $MIN_HOME_PINNED_TOOLS 项",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = iris.grey,
                         )
                     }
 
@@ -1661,15 +1648,13 @@ private fun WinterCampusHeroHeader(
             append(" · 第 ")
             append(week)
             append(" 周")
-        } else {
-            append(" · 河南科技大学")
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(238.dp),
+            .height(214.dp),
     ) {
         // Dynamic circadian/season sky (weather modulates only when explicitly trusted)
         DynamicAmbientSkyBackdrop(
@@ -1788,25 +1773,7 @@ private fun WinterCampusHeroHeader(
                 }
             }
 
-            Spacer(Modifier.height(5.dp))
-
-            Text(
-                text = "河南科技大学",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 25.sp,
-                    lineHeight = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.2.sp,
-                    shadow = Shadow(
-                        color = Color(0x8806093C),
-                        offset = Offset(0f, 2f),
-                        blurRadius = 8f,
-                    ),
-                ),
-                color = Color.White,
-            )
-
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier

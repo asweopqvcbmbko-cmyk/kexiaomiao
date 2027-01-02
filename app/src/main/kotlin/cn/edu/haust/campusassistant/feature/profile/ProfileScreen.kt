@@ -516,8 +516,8 @@ fun ProfileScreen(
                                     eyebrow = "科小喵 · $versionTag",
                                     showAppIcon = true,
                                     headline = "$greeting，$greetingName",
-                                    subtitle = "河南科技大学 · $campusLabel · 点击查看关于",
-                                    minHeight = 152.dp,
+                                    subtitle = "河南科技大学 · $campusLabel",
+                                    minHeight = 140.dp,
                                     onClick = { open(ProfileModal.ABOUT) },
                                 )
                             } else ProfileBrandCard(versionTag, onClick = { open(ProfileModal.ABOUT) })
@@ -634,7 +634,6 @@ fun ProfileScreen(
                     onSelect = { onUiStyleChange(UiStyle.entries[it]) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(uiStyle.description + " · 随时切回，不影响账户与资料", style = MaterialTheme.typography.bodySmall, color = iris.grey)
             }
             if (uiStyle == UiStyle.WINTER) ProfileSettingCard {
                 Text("主题配色", style = MaterialTheme.typography.titleSmall, color = iris.body)
@@ -656,7 +655,6 @@ fun ProfileScreen(
                     onSelect = { onVisualEffectModeChange(VisualEffectMode.entries[it]) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(visualEffectMode.subtitle, style = MaterialTheme.typography.bodySmall, color = iris.grey)
             }
             ProfileSettingCard {
                 Text("平板侧边栏位置", style = MaterialTheme.typography.titleSmall, color = iris.body)
@@ -666,7 +664,6 @@ fun ProfileScreen(
                     onSelect = { onSideRailPositionChange(SideRailPosition.entries[it]) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("平板或横屏大屏（≥ 600dp）下生效，也可点侧栏底部按钮一键换边", style = MaterialTheme.typography.bodySmall, color = iris.grey)
             }
         }
         ProfileModal.CAMPUS -> ProfileSheet(onDismiss = closeSheet, fraction = 0.52f) { close ->
@@ -685,11 +682,6 @@ fun ProfileScreen(
                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.align(Alignment.Center), tint = iris.ink)
                 }
             }
-            Text(
-                "切换后将联动首页导览、3D 地图、空教室、充电桩、今天吃啥、取件码、电费选楼与校园消息。",
-                style = MaterialTheme.typography.bodySmall,
-                color = iris.grey,
-            )
             listOf(MapCampusId.XIYUAN, MapCampusId.KAIYUAN).forEach { campusItem ->
                 val profile = CampusDirectory.profile(campusItem)
                 val active = campusItem == selectedCampus
@@ -705,7 +697,7 @@ fun ProfileScreen(
                             closeSheet()
                         }
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -727,9 +719,7 @@ fun ProfileScreen(
                             )
                         }
                     }
-                    Text("片区：${profile.zoneSummary}", style = MaterialTheme.typography.bodySmall, color = iris.body)
-                    Text("教学：${profile.teachingBuildingsSummary}", style = MaterialTheme.typography.bodySmall, color = iris.grey)
-                    Text("餐饮：${profile.diningSummary}", style = MaterialTheme.typography.bodySmall, color = iris.grey)
+                    Text(profile.zoneSummary, style = MaterialTheme.typography.bodySmall, color = iris.grey)
                 }
             }
         }

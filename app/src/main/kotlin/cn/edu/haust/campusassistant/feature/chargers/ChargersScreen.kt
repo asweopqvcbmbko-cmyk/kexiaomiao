@@ -900,8 +900,8 @@ private fun ChargersPage(
                     bigUnit = if (heroUnavailable) null else "/ $totalPorts",
                     subtitle = when {
                         heroUnavailable -> "请刷新重试"
-                        snap.stale -> "$stationCount 站 · $chargingPorts 充电中 · 服务端缓存"
-                        else -> "$stationCount 站 · $chargingPorts 充电中 · 以现场为准"
+                        snap.stale -> "$stationCount 站 · 服务端缓存"
+                        else -> "$stationCount 站 · $chargingPorts 充电中"
                     },
                     minHeight = 120.dp,
                     onClick = { onOpenMap(campus.mapCampus ?: MapCampusId.KAIYUAN) },
@@ -1296,7 +1296,7 @@ private fun ChargersPage(
                 }
             }
 
-            item(key = "footer_note") {
+            if (!winter) item(key = "footer_note") {
                 Text(
                     text = "数据来自自建充电后端" + (if (!snap.localCache && snap.ageSec != null) " · ${snap.ageSec}s 前采集" else ""),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),

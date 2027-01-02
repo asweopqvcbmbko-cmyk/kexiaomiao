@@ -59,7 +59,7 @@ class CampusMapTest {
         assertEquals(72, json.getInt("heading"))
         assertEquals(poi.lng, json.getJSONArray("focusCoord").getDouble(0), 0.0)
         assertEquals(poi.id, json.getString("focusPoiId"))
-        assertEquals("2.5d", json.getString("viewMode"))
+        assertEquals("3d", json.getString("viewMode"))
         assertEquals("0 米", straightDistance(poi, poi.lat to poi.lng))
         assertEquals("111 米", straightDistance(poi, poi.lat + 0.001 to poi.lng))
         val reset = JSONObject(buildMapBridgeStateJson(poi.campusId, 0.0, false, null, null, 2, 1, MapViewport(), true))

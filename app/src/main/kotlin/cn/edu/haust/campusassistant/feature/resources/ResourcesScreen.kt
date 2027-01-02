@@ -682,7 +682,7 @@ fun ResourcesContent(
                                 eyebrow = "河科汇资料库 · ${selectedCampus.shortLabel}校区",
                                 eyebrowIcon = Icons.Outlined.Description,
                                 headline = "${resources.size} 份历年真题与讲义",
-                                subtitle = "全校通用共享 · 原生 PDF 预览 · 点击投稿",
+                                subtitle = "点击投稿",
                                 minHeight = 112.dp,
                                 onClick = {
                                     requestedCourse = null
@@ -808,7 +808,7 @@ fun ResourcesContent(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "河科汇共享目录 · 由 威明 维护",
+                                    text = "由 威明 维护",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                     color = iris.grey,
                                     maxLines = 1,
@@ -832,7 +832,7 @@ fun ResourcesContent(
                             eyebrow = "问问科小喵",
                             eyebrowIcon = Icons.Outlined.AutoAwesome,
                             headline = "课表、成绩与校园攻略随时问",
-                            subtitle = "打开 AI 对话助手 · 支持自配模型与离线问答",
+                            subtitle = "打开 AI 对话",
                             minHeight = 118.dp,
                             onClick = onOpenAssistant,
                         )
