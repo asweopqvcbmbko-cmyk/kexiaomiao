@@ -5,9 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import cn.edu.haust.campusassistant.core.analytics.AnonymousDauTracker
 import cn.edu.haust.scraper.chargers.ChargerAppConfig
-import android.os.Build
 import cn.edu.haust.campusassistant.BuildConfig
 import cn.edu.haust.scraper.chargers.ChargerCore
 import cn.edu.haust.scraper.chargers.ChargerSiteDetailResponse
@@ -50,6 +48,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+
+internal class ChargeHttpFailure(val status: Int, val code: String) : java.io.IOException("充电接口请求失败（HTTP $status）")
 
 @Serializable
 data class ChargerAnnouncement(
@@ -143,11 +143,6 @@ class ChargerRepository internal constructor(
     private val credentialStore by lazy { ChargeCredentialStore(prefs, credentialCipher) }
     private var credential: ChargeCredential? = null
     private var cooldownUntil = 0L
-    private val visitorId by lazy {
-        prefs.getString(KEY_VISITOR, null)?.takeIf(CHARGE_VISITOR_ID::matches) ?: newChargeVisitorId().also {
-            prefs.edit().putString(KEY_VISITOR, it).apply()
-        }
-    }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     private val _snapshot = MutableStateFlow(loadCachedSnapshot())
@@ -161,19 +156,6 @@ class ChargerRepository internal constructor(
 
     private val _announcements = MutableStateFlow(loadCachedAnnouncements())
     val announcements: StateFlow<List<ChargerAnnouncement>> = _announcements.asStateFlow()
-
-    val tracker by lazy { ChargeTracker(
-        scope = scope,
-        enabled = { AnonymousDauTracker.isEnabled(context) && !credentialStore.revoked },
-        send = { batch ->
-            val body = authedRequest("/events", method = "POST", payload = jsonBody(batch), timeoutMs = 8000)
-            bodyObject(body).flag("ok") == true
-        },
-        stationKnown = { provider, id ->
-            snapshot.value.rows.any { it.provider == provider && id in it.stationIds }
-        },
-        deviceId = if (AnonymousDauTracker.isEnabled(context)) visitorId else newChargeVisitorId(),
-    ) }
 
     fun toggleFavorite(key: String) {
         if (key.isNotBlank()) scope.launch { toggleFavoriteRemote(key) }
@@ -248,10 +230,6 @@ class ChargerRepository internal constructor(
         if (bodyObject(raw).flag("ok") != true) throw IOException("收藏更新失败")
         val keys = readRemoteFavorites().map { it.key }.toSet()
         if ((favorite.key in keys) != enable) throw IOException("服务端尚未确认收藏状态")
-        tracker.track(
-            if (enable) ChargeTrackEventName.FAVORITE_ADD else ChargeTrackEventName.FAVORITE_REMOVE,
-            page = "app/chargers", provider = favorite.provider, stationId = favorite.stationIds.firstOrNull(),
-        )
         return keys
     }
 
@@ -325,17 +303,6 @@ class ChargerRepository internal constructor(
     suspend fun fetchAnnouncements(): List<ChargerAnnouncement> {
         fetchAppConfig()
         return _announcements.value
-    }
-
-    suspend fun recordAdVisit(visit: ChargeAdVisit): Result<String?> = withContext(Dispatchers.IO) {
-        chargeResult {
-            require(visit.campaignId > 0 && visit.slot in 1..3 && AD_VISIT_ID.matches(visit.visitId))
-            if (!AnonymousDauTracker.isEnabled(context)) return@chargeResult null
-            val raw = authedRequest("/ads/visits", method = "POST", payload = jsonBody(visit), timeoutMs = 1500)
-            val result = bodyObject(raw)
-            if (result.flag("ok") != true) throw IOException("广告访问未获服务端确认")
-            ChargerCore.checkedHttpsUrl(result.text("url").orEmpty()).ifBlank { null }
-        }
     }
 
     private suspend fun fetchDistributedStationsRaw(poll: Boolean): String? {
@@ -433,8 +400,6 @@ class ChargerRepository internal constructor(
                 }
                 val keys = readWatchKeys()
                 if ((key in keys) != enable) throw IOException("服务端尚未确认提醒状态")
-                if (enable) tracker.track(ChargeTrackEventName.NOTIFY_SUBSCRIBE,
-                    page = "app/chargers", provider = row.provider, stationId = stationId, kind = kind)
                 keys
             }
         }
@@ -525,7 +490,6 @@ class ChargerRepository internal constructor(
         credentialStore.revoke()
         credential = null
         stationReadCache.clear()
-        tracker.clear()
         _favorites.value = emptySet()
     }
 
@@ -533,8 +497,6 @@ class ChargerRepository internal constructor(
         path: String, method: String, payload: RequestBody?, sent: ChargeCredential?, poll: Boolean = false, timeoutMs: Long? = null,
     ): String {
         checkCredentialState()
-        val statisticsEnabled = AnonymousDauTracker.isEnabled(context)
-        if (!statisticsEnabled && path in setOf("/events", "/ads/visits")) return """{"ok":true}"""
         val req = Request.Builder()
             .url("${ChargerCore.API_BASE}$path")
             .header("Accept", "application/json")
@@ -543,7 +505,6 @@ class ChargerRepository internal constructor(
             .method(method, payload)
             .apply {
                 if (poll) header("X-Poll", "1")
-                if (statisticsEnabled) header("X-Visitor", visitorId)
                 if (sent != null) header("Authorization", "Bearer ${sent.token}")
             }
             .build()
@@ -554,7 +515,7 @@ class ChargerRepository internal constructor(
             if (resp.isSuccessful) return body
             val code = runCatching { bodyObject(body).text("code") }.getOrNull().orEmpty()
             if (resp.code in setOf(401, 403) && code == "DEVICE_REVOKED") markRevoked()
-            if (resp.code == 429 && path != "/ads/visits") {
+            if (resp.code == 429) {
                 val seconds = resp.header("Retry-After")?.toLongOrNull()?.takeIf { it > 0 } ?: 60
                 cooldownUntil = android.os.SystemClock.elapsedRealtime() + seconds.coerceAtMost(86_400) * 1000
             }
@@ -564,9 +525,8 @@ class ChargerRepository internal constructor(
 
     private fun registerDeviceLocked(): ChargeCredential {
         val uid = UUID.randomUUID().toString()
-        val model = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(128).ifBlank { "Android" }
         val payload = jsonBody(mapOf(
-            "deviceUid" to uid, "platform" to "android", "deviceModel" to model, "appVersion" to BuildConfig.VERSION_NAME,
+            "deviceUid" to uid, "platform" to "android", "deviceModel" to "Android", "appVersion" to BuildConfig.VERSION_NAME,
         ))
         return saveResponseCredential(uid, request("/devices/register", "POST", payload, null))
     }
@@ -635,8 +595,6 @@ class ChargerRepository internal constructor(
         const val KEY_LAST_STATIONS_JSON = "last_stations_json"
         const val KEY_APP_CONFIG = "app_config_json"
         val REAUTH_CODES = setOf("DEVICE_TOKEN_REQUIRED", "DEVICE_INVALID")
-        val AD_VISIT_ID = Regex("""[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}""")
-        const val KEY_VISITOR = "anonymous_charge_visitor"
         const val KEY_LAST_ANNOUNCEMENTS = "last_announcements_json"
         const val KEY_FAVORITES_MIGRATED = "charge_favorites_migrated"
         const val KEY_FAVORITES = "charge_favorites"

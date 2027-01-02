@@ -5,9 +5,6 @@ import androidx.lifecycle.viewModelScope
 import cn.edu.haust.campusassistant.core.push.NativePushManager
 import cn.edu.haust.campusassistant.core.push.PushContract
 import cn.edu.haust.campusassistant.core.push.PushReminder
-import cn.edu.haust.campusassistant.data.ChargeAdStage
-import cn.edu.haust.campusassistant.data.ChargeAdVisit
-import cn.edu.haust.campusassistant.data.ChargeTrackEventName
 import cn.edu.haust.campusassistant.data.ChargerAnnouncement
 import cn.edu.haust.campusassistant.data.ChargerRepository
 import cn.edu.haust.campusassistant.data.ChargerSnapshot
@@ -220,38 +217,6 @@ class ChargersViewModel @Inject constructor(
                 _uiState.update { it.copy(watchBusyKey = null) }
             }
         }
-    }
-
-    suspend fun recordAdVisit(
-        announcement: ChargerAnnouncement,
-        stage: ChargeAdStage,
-        visitId: String,
-    ): String? {
-        val campaignId = announcement.campaignId ?: return null
-        val slot = announcement.adSlot ?: return null
-        return repository.recordAdVisit(ChargeAdVisit(campaignId, slot, visitId, stage)).getOrNull()
-    }
-
-    fun track(
-        name: ChargeTrackEventName,
-        page: String? = null,
-        campus: String? = null,
-        provider: String? = null,
-        stationId: String? = null,
-        kind: String? = null,
-        status: String? = null,
-        resultCount: Int? = null,
-    ) {
-        repository.tracker.track(
-            name = name,
-            page = page,
-            campus = campus,
-            provider = provider,
-            stationId = stationId,
-            kind = kind,
-            status = status,
-            resultCount = resultCount,
-        )
     }
 
     fun refreshWatched() {

@@ -105,7 +105,7 @@ class Phase0DiagnosticsViewModel @Inject constructor(
             val summary = when (outcome) {
                 is HttpOutcome.Success -> "连通成功（HTTP ${outcome.statusCode}，${outcome.finalUrl.substringAfter("://").substringBefore('/')}，${outcome.body.length} 字符）"
                 is HttpOutcome.AuthRequired -> "需要统一认证（HTTP ${outcome.statusCode} -> ${outcome.loginUrl.substringAfter("://").substringBefore('/')}）"
-                is HttpOutcome.NetworkError -> "网络不可达（${outcome.cause.javaClass.simpleName}: ${outcome.cause.message ?: "unknown"}）"
+                is HttpOutcome.NetworkError -> "网络不可达"
             }
             _uiState.update { it.copy(httpProbeMessage = summary) }
         }
@@ -119,7 +119,7 @@ class Phase0DiagnosticsViewModel @Inject constructor(
         val msg = when (result) {
             is SchoolAuthResult.Completed -> "认证完成并已同步 Cookie、销毁 WebView"
             SchoolAuthResult.Cancelled -> "已取消认证并立即销毁 WebView"
-            is SchoolAuthResult.Failed -> "认证失败并已销毁 WebView：${result.message}"
+            is SchoolAuthResult.Failed -> "认证失败并已销毁 WebView"
         }
         _uiState.update { it.copy(showAuthWebView = false, authProbeMessage = msg) }
     }

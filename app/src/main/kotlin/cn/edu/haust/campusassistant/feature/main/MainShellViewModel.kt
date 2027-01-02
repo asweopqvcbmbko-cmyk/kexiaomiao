@@ -43,6 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -134,6 +136,9 @@ class MainShellViewModel @Inject constructor(
     private var interactive: InteractiveLogin? = null
 
     init {
+        viewModelScope.launch {
+            data.map { it.username }.distinctUntilChanged().drop(1).collect { profileDiagnosticLog.clear() }
+        }
         repository.silentWebViewRecover = { outcome ->
             val creds = outcome.savedCredentials
             if (creds == null || login.value.visible || webAuth.value != null || activity.value.changingAccount) {
@@ -432,7 +437,7 @@ class MainShellViewModel @Inject constructor(
                                     refreshData(showResult = pending.showResultOnComplete)
                                 }
                             } else {
-                                profileDiagnosticLog.recordNote("auth", "silent webview finish failed: ${outcome.javaClass.simpleName}")
+                                profileDiagnosticLog.recordNote("auth", "silent webview finish failed")
                                 pending.onSilentComplete?.invoke(false)
                                 if (outcome is SchoolLoginOutcome.InvalidCredentials || outcome is SchoolLoginOutcome.AccountLocked) {
                                     val msg = when (outcome) {
@@ -455,7 +460,7 @@ class MainShellViewModel @Inject constructor(
                         if (pending.silent) {
                             repository.clearPendingSilentInteractive()
                             val reason = (result as? SchoolAuthResult.Failed)?.message ?: "cancelled/risk"
-                            profileDiagnosticLog.recordNote("auth", "silent webview failed (cookies preserved): $reason")
+                            profileDiagnosticLog.recordNote("auth", "silent webview failed (cookies preserved)")
                             pending.onSilentComplete?.invoke(false)
                             val confirmedAuthFailure = result is SchoolAuthResult.Failed &&
                                 Regex("密码错误|锁定|冻结").containsMatchIn(result.message)
@@ -520,6 +525,7 @@ class MainShellViewModel @Inject constructor(
         replaceWork {
             activityState.update { it.copy(changingAccount = true, message = null) }
             try {
+                profileDiagnosticLog.clear()
                 repository.logout()
                 if (switchIdentity) loginState.value = CampusLoginState(visible = true)
             } finally {
@@ -548,6 +554,7 @@ class MainShellViewModel @Inject constructor(
     internal fun clearAllCredentials(clearStudy: suspend () -> Unit) =
         maintainLocalData("已清除教务与学习通登录凭据及会话") {
             try {
+                profileDiagnosticLog.clear()
                 repository.logout()
             } finally {
                 clearStudy()

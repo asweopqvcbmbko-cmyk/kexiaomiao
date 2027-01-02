@@ -226,6 +226,17 @@ class ElectricityAndUpdaterTest {
     }
 
     @Test
+    fun stableUpdateReplacesPreviousReleaseAndSameCodeTestBuilds() {
+        val stable = UpdateManifest(versionName = "1.1.0", versionCode = 102, apkUrl = "https://example.com/app.apk")
+        assertTrue(UpdateManifestParser.isNewer(stable, 101, "1.0.0"))
+        for (test in 1..3) {
+            assertTrue(UpdateManifestParser.isNewer(stable, 102, "1.1.0-test.$test"))
+        }
+        assertFalse(UpdateManifestParser.isNewer(stable, 102, "1.1.0"))
+        assertFalse(UpdateManifestParser.isNewer(stable, 103, "1.1.1"))
+    }
+
+    @Test
     fun versionComparisonUsesSemverThenVersionCode() {
         val stable = UpdateManifest(versionName = "0.3.4", versionCode = 40, apkUrl = "https://example.com/app.apk")
         fun newer(candidate: String, current: String) =

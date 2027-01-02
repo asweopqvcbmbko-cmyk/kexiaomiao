@@ -170,8 +170,6 @@ import cn.edu.haust.campusassistant.core.designsystem.LiquidDetailScaffold
 import cn.edu.haust.campusassistant.core.designsystem.LiquidSegmentedControl
 import cn.edu.haust.campusassistant.core.designsystem.LocalIsDarkTheme
 import cn.edu.haust.campusassistant.core.designsystem.rememberNativeHaptics
-import cn.edu.haust.campusassistant.data.ChargeAdStage
-import cn.edu.haust.campusassistant.data.ChargeTrackEventName
 import cn.edu.haust.campusassistant.data.ChargerAnnouncement
 import cn.edu.haust.campusassistant.feature.profile.ContributorSupportHeaderPill
 import cn.edu.haust.campusassistant.feature.profile.SponsorRecipient
@@ -186,7 +184,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
@@ -424,13 +421,6 @@ fun ChargersScreen(
             viewModel.clearMessage()
         }
     }
-    val adVisits = remember { mutableMapOf<String, String>() }
-    val adSentStages = remember { mutableSetOf<String>() }
-    val viewJobs = remember { mutableMapOf<String, kotlinx.coroutines.Job>() }
-    fun adVisitId(item: ChargerAnnouncement): String {
-        val key = "${item.campaignId}:${item.adSlot}"
-        return adVisits.getOrPut(key) { UUID.randomUUID().toString() }
-    }
     fun openExternal(url: String) {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -456,82 +446,14 @@ fun ChargersScreen(
         onToggleWatch = viewModel::toggleWatch,
         onTogglePortWatch = viewModel::togglePortWatch,
         onSettleWatchRemoval = viewModel::settleWatchRemoval,
-        onOpenSite = { row ->
-            viewModel.track(
-                name = ChargeTrackEventName.STATION_VIEW,
-                page = "app/station",
-                campus = if (row.campus() == MapCampusId.XIYUAN) "xiyuan" else "kaiyuan",
-                provider = row.provider,
-                stationId = row.stationIds.firstOrNull(),
-            )
-            viewModel.openSiteDetail(row)
-        },
+        onOpenSite = viewModel::openSiteDetail,
         onCloseSite = viewModel::closeSiteDetail,
         onLocateStation = { row -> onLocateStation(row.campus(), row.name) },
         onOpenMap = onOpenMap,
         onShowGuide = viewModel::showGuide,
         onClearGuide = viewModel::clearGuide,
-        onTrackCampusSwitch = { campusKey ->
-            viewModel.track(
-                name = ChargeTrackEventName.CAMPUS_SWITCH,
-                page = "app/chargers",
-                campus = campusKey,
-            )
-        },
-        onTrackSearch = { count ->
-            viewModel.track(
-                name = ChargeTrackEventName.SEARCH,
-                page = "app/chargers",
-                resultCount = count,
-            )
-        },
-        onTrackPortView = { row, device, connector ->
-            viewModel.track(
-                name = ChargeTrackEventName.PILE_VIEW,
-                page = "app/port",
-                campus = if (row.campus() == MapCampusId.XIYUAN) "xiyuan" else "kaiyuan",
-                provider = row.provider,
-                stationId = device.stationId,
-                status = connector.status.uppercase(Locale.ROOT),
-            )
-        },
-        onTrackProviderJump = { row, stationId ->
-            viewModel.track(
-                name = ChargeTrackEventName.PROVIDER_JUMP,
-                page = "app/station",
-                campus = if (row.campus() == MapCampusId.XIYUAN) "xiyuan" else "kaiyuan",
-                provider = row.provider,
-                stationId = stationId,
-            )
-        },
-        onAnnouncementExposed = { item, _ ->
-            if (item.campaignId != null && item.adSlot != null) {
-                val vid = adVisitId(item)
-                val servedKey = "$vid:served"
-                val viewedKey = "$vid:viewed"
-                if (adSentStages.add(servedKey)) {
-                    scope.launch { viewModel.recordAdVisit(item, ChargeAdStage.SERVED, vid) }
-                }
-                if (viewedKey !in adSentStages && viewJobs[viewedKey]?.isActive != true) {
-                    viewJobs[viewedKey] = scope.launch {
-                        delay(1_000L)
-                        if (adSentStages.add(viewedKey)) {
-                            viewModel.recordAdVisit(item, ChargeAdStage.VIEWED, vid)
-                        }
-                    }
-                }
-            }
-        },
         onAnnouncementClick = { item, _ ->
-            if (item.campaignId != null && item.adSlot != null && item.linkUrl.isNotBlank()) {
-                val vid = adVisitId(item)
-                scope.launch {
-                    val resolved = viewModel.recordAdVisit(item, ChargeAdStage.CLICKED, vid)
-                    openExternal(resolved?.takeIf(String::isNotBlank) ?: item.linkUrl)
-                }
-            } else if (item.linkUrl.isNotBlank()) {
-                openExternal(item.linkUrl)
-            }
+            ChargerCore.checkedHttpsUrl(item.linkUrl).takeIf(String::isNotBlank)?.let(::openExternal)
         },
     )
 }
@@ -625,10 +547,6 @@ private fun ChargersPage(
     onOpenMap: (MapCampusId) -> Unit,
     onShowGuide: ((ChargeGuideModal) -> Unit)? = null,
     onClearGuide: (() -> Unit)? = null,
-    onTrackCampusSwitch: ((String) -> Unit)? = null,
-    onTrackSearch: ((Int) -> Unit)? = null,
-    onTrackPortView: ((ChargerSiteRow, ChargerStationItem, ChargerConnector) -> Unit)? = null,
-    onTrackProviderJump: ((ChargerSiteRow, String?) -> Unit)? = null,
     onAnnouncementExposed: ((ChargerAnnouncement, Int) -> Unit)? = null,
     onAnnouncementClick: ((ChargerAnnouncement, Int) -> Unit)? = null,
     onDetailVisibilityChange: (Boolean) -> Unit = {},
@@ -702,13 +620,6 @@ private fun ChargersPage(
             val others = sorted.filterNot { it.key in favKeys }
             pinned + others
         } else sorted
-    }
-
-    LaunchedEffect(query, filteredRows.size) {
-        if (query.trim().isNotEmpty() && onTrackSearch != null) {
-            delay(700L)
-            onTrackSearch(filteredRows.size)
-        }
     }
 
     val updatedClock = remember(snap.syncedAt) { formatChargerClock(snap.syncedAt) }
@@ -794,7 +705,6 @@ private fun ChargersPage(
                                     toggle(site, port.first.stationId, port.second.connectorId)
                                 }
                             },
-                            onJumpMiniProgram = { onTrackProviderJump?.invoke(site, port.first.stationId) },
                             onBack = { selectedPort = null },
                         )
                     }
@@ -838,11 +748,7 @@ private fun ChargersPage(
                             },
                             onOpenPort = { device, connector ->
                                 haptics.perform(HapticKind.CLICK)
-                                onTrackPortView?.invoke(site, device, connector)
                                 selectedPort = device to connector
-                            },
-                            onJumpMiniProgram = {
-                                onTrackProviderJump?.invoke(site, snapshot.siteDetail?.devices?.firstOrNull()?.stationId)
                             },
                             onBack = {
                                 selectedPort = null
@@ -877,7 +783,6 @@ private fun ChargersPage(
         campus = next
         next.mapCampus?.let { onSelectCampus?.invoke(it) }
         preferences.edit().putString("campus", next.name).apply()
-        onTrackCampusSwitch?.invoke(next.name.lowercase(Locale.ROOT))
     }
 
     LiquidDetailScaffold(

@@ -2,14 +2,10 @@ package cn.edu.haust.campusassistant.chargers
 
 import android.app.Application
 import android.content.Context
-import cn.edu.haust.campusassistant.core.analytics.AnonymousDauTracker
 import cn.edu.haust.campusassistant.data.*
 import cn.edu.haust.scraper.chargers.ChargerCore
 import cn.edu.haust.scraper.chargers.ChargerStationItem
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,35 +21,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-
-class ChargeTrackerParityTest {
-    @Test
-    fun batchesOnlyKnownFieldsAndDropsWhenStatisticsAreDisabled() = runBlocking {
-        val timerScope = CoroutineScope(SupervisorJob() + coroutineContext.minusKey(kotlinx.coroutines.Job))
-        val sent = mutableListOf<ChargeTrackBatchPayload>()
-        var enabled = true
-        try {
-            val tracker = ChargeTracker(timerScope, { enabled }, { sent += it; true },
-                stationKnown = { provider, station -> provider == "zzsx" && station == "fixture-device" }, clock = { 100L })
-            tracker.track(ChargeTrackEventName.STATION_VIEW, page = "app/chargers", provider = "zzsx", stationId = "fixture-device")
-            tracker.track(ChargeTrackEventName.SEARCH, page = "discard", campus = "invalid", stationId = "discard", resultCount = 4)
-            tracker.flush()
-            val wire = Json.encodeToString(ChargeTrackBatchPayload.serializer(), sent.single())
-            assertTrue(wire.contains("fixture-device"))
-            assertTrue(wire.contains("resultCount"))
-            assertFalse(wire.contains("discard"))
-            assertFalse(wire.contains("invalid"))
-            tracker.track(ChargeTrackEventName.PAGE_VIEW)
-            enabled = false
-            tracker.flush()
-            enabled = true
-            tracker.flush()
-            assertEquals(1, sent.size)
-        } finally {
-            timerScope.cancel()
-        }
-    }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -103,7 +70,10 @@ class ChargerRepositoryParityTest {
     }
 
     @Test
-    fun serverOwnsFavoritesSubscriptionsAdAttributionAndRotation() = runBlocking {
+    fun favoritesAndNotificationsWorkWithoutUsageTrackingAfterUpgrade() = runBlocking {
+        context.getSharedPreferences("haust_anonymous_dau_v1", Context.MODE_PRIVATE)
+            .edit().putBoolean("dau_enabled", true).commit()
+        prefs.edit().putString("anonymous_charge_visitor", "kxm-000000000000000000000000").commit()
         val row = ChargerCore.groupStations(listOf(ChargerStationItem(provider = "zzsx", name = "示例楼", stationId = "device"))).single()
         val fav = ChargeFavorite.from(row)
         val portKey = ChargerCore.notifyPortKeyOf(row.provider, "device", "00")
@@ -116,6 +86,9 @@ class ChargerRepositoryParityTest {
             calls += action
             assertEquals("charge.qianze.top", request.url.host)
             assertNull(request.header("Cookie"))
+            assertNull(request.header("X-Visitor"))
+            assertFalse(body.contains("kxm-000000000000000000000000"))
+            if (action == "POST /devices/register") assertTrue(body.contains("\"deviceModel\":\"Android\""))
             if (action != "POST /devices/register") assertEquals("Bearer $token", request.header("Authorization"))
             when (action) {
                 "POST /devices/register" -> 200 to """{"deviceToken":"fixture-token","userId":71}"""
@@ -143,14 +116,6 @@ class ChargerRepositoryParityTest {
                 }
                 "GET /notify/subscriptions" -> 200 to """{"items":${if (subscribed) """[{"favKey":"$portKey"}]""" else "[]"}}"""
                 "GET /app/config" -> 200 to """{"carousel":{"enabled":true,"items":[{"title":"示例广告","label":"ad","link":"https://example.test/","campaignId":8,"adSlot":2}]}}"""
-                "POST /ads/visits" -> {
-                    val visit = Json.decodeFromString<ChargeAdVisit>(body)
-                    assertEquals(8L, visit.campaignId)
-                    assertNotNull(request.header("X-Visitor"))
-                    val url = if (visit.stage == ChargeAdStage.CLICKED) ""","url":"https://example.test/?cc_click_id=8.${visit.visitId}"""" else ""
-                    200 to """{"ok":true$url}"""
-                }
-                "POST /events" -> 200 to """{"ok":true,"accepted":3}"""
                 "DELETE /devices/current" -> 200 to """{"ok":true}"""
                 else -> error(action)
             }
@@ -161,14 +126,6 @@ class ChargerRepositoryParityTest {
         assertEquals(setOf(portKey), repo.setPortWatch(row, "device", "00", true).getOrThrow())
         assertEquals(8L, repo.fetchAppConfig().getOrThrow().announcements.single().campaignId)
         assertEquals("广告", repo.announcements.value.single().label)
-        val visit = ChargeAdVisit(8, 2, UUID.randomUUID().toString(), ChargeAdStage.SERVED)
-        assertNull(repo.recordAdVisit(visit).getOrThrow())
-        assertNull(repo.recordAdVisit(visit.copy(stage = ChargeAdStage.VIEWED)).getOrThrow())
-        assertTrue(repo.recordAdVisit(visit.copy(stage = ChargeAdStage.CLICKED)).getOrThrow()!!.contains("cc_click_id"))
-        repo.tracker.flush()
-        AnonymousDauTracker.setEnabled(context, false)
-        assertNull(repo.recordAdVisit(visit.copy(stage = ChargeAdStage.CLICKED)).getOrThrow())
-        assertEquals(3, calls.count { it == "POST /ads/visits" })
         val rotated = repo.rotateDeviceToken().getOrThrow()
         assertEquals(71L, rotated.userId)
         assertEquals("2030-01-01T00:00:00Z", rotated.expiresAt)
@@ -176,6 +133,7 @@ class ChargerRepositoryParityTest {
         assertTrue(repo.deviceState().getOrThrow().revoked)
         assertTrue(repo.refreshFavorites().isFailure)
         assertEquals(1, calls.count { it == "POST /devices/register" })
+        assertFalse(calls.any { it == "POST /events" || it == "POST /ads/visits" })
     }
 
     @Test

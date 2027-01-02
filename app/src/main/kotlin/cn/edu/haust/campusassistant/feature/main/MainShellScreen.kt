@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cn.edu.haust.campusassistant.core.analytics.AnonymousDauTracker
 import cn.edu.haust.campusassistant.core.designsystem.AmbientGlassBackground
 import cn.edu.haust.campusassistant.core.designsystem.AppTab
 import cn.edu.haust.campusassistant.core.designsystem.FluidSubpageOverlay
@@ -246,19 +245,10 @@ fun MainShellScreen(
     val studyViewModel: ChaoxingViewModel = hiltViewModel()
     val tabs = AppTab.entries
     val pager = rememberPagerState { tabs.size }
-    val dauContext = LocalContext.current
+    val shortcutContext = LocalContext.current
     LaunchedEffect(pager.currentPage) {
-        val event = when (tabs.getOrNull(pager.currentPage)) {
-            AppTab.HOME -> AnonymousDauTracker.Event.TAB_HOME
-            AppTab.STUDY -> AnonymousDauTracker.Event.TAB_DASHBOARD
-            AppTab.RESOURCES -> AnonymousDauTracker.Event.TAB_RESOURCES
-            AppTab.CHARGERS -> AnonymousDauTracker.Event.TAB_CHARGERS
-            AppTab.PROFILE -> AnonymousDauTracker.Event.TAB_PROFILE
-            null -> null
-        }
-        if (event != null) AnonymousDauTracker.trackEvent(dauContext, event)
         if (tabs.getOrNull(pager.currentPage) == AppTab.CHARGERS) {
-            AppShortcutsManager.reportUsed(dauContext, AppShortcutsManager.ROUTE_CHARGERS)
+            AppShortcutsManager.reportUsed(shortcutContext, AppShortcutsManager.ROUTE_CHARGERS)
         }
     }
     var chargerDetailOpen by remember { mutableStateOf(false) }

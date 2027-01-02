@@ -60,7 +60,13 @@ import cn.edu.haust.campusassistant.core.designsystem.IrisKeepsake
 import cn.edu.haust.campusassistant.core.designsystem.LiquidCircleButton
 import cn.edu.haust.campusassistant.core.fitness.FitnessRecord
 import cn.edu.haust.campusassistant.core.fitness.FitnessRecordParser
+import cn.edu.haust.campusassistant.core.network.CampusCookieUnavailable
+import cn.edu.haust.campusassistant.core.network.CampusDownloads
 import cn.edu.haust.campusassistant.core.network.SchoolAuthService
+import cn.edu.haust.campusassistant.core.network.campusHttpsUrl
+import cn.edu.haust.campusassistant.core.network.isFitnessCasLogin
+import cn.edu.haust.campusassistant.core.network.readBounded
+import cn.edu.haust.campusassistant.core.network.recoverable
 import cn.edu.haust.campusassistant.core.network.SchoolHttpClient
 import cn.edu.haust.campusassistant.feature.profile.LocalProfileServices
 import cn.edu.haust.campusassistant.feature.profile.ProfileDiagnosticLog
@@ -68,8 +74,6 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -92,20 +96,6 @@ internal const val fitnessHome = "https://$fitnessVpnHost/Home/Index"
 internal const val fitnessQuery = "https://$fitnessVpnHost/Home/QueryScore"
 internal const val fitnessDirectHome = "https://$fitnessDirectHost/Home/Index"
 
-private fun Uri.isSchoolHost(): Boolean {
-    val h = host?.lowercase() ?: return false
-    return h == "haust.edu.cn" || h.endsWith(".haust.edu.cn")
-}
-
-private fun Uri.upgradeSchoolHttp(): String? {
-    val s = scheme?.lowercase() ?: return null
-    if (s == "javascript" || s == "about" || s == "data" || s == "blob") return toString()
-    if (!isSchoolHost()) return null
-    if (s == "https") return toString()
-    if (s == "http") return buildUpon().scheme("https").build().toString()
-    return null
-}
-
 private fun extractHtmlTables(html: String): List<List<List<String>>> {
     val tableRegex = Regex("<table\\b[^>]*>([\\s\\S]*?)</table>", RegexOption.IGNORE_CASE)
     val rowRegex = Regex("<tr\\b[^>]*>([\\s\\S]*?)</tr>", RegexOption.IGNORE_CASE)
@@ -121,8 +111,8 @@ private fun extractHtmlTables(html: String): List<List<List<String>>> {
 }
 
 private fun Uri.isFitnessPage(): Boolean {
-    val h = host?.lowercase() ?: return false
-    return scheme == "https" && (h == fitnessVpnHost || h == fitnessDirectHost) &&
+    val url = campusHttpsUrl(toString()) ?: return false
+    return scheme == "https" && (url.host == fitnessVpnHost || url.host == fitnessDirectHost) &&
         !path.orEmpty().contains("/Account/Login", ignoreCase = true)
 }
 
@@ -134,36 +124,26 @@ private fun Uri.isFitnessPage(): Boolean {
 internal suspend fun trySyncFitnessHttp(onLog: (String) -> Unit = {}): List<FitnessRecord>? = withContext(Dispatchers.IO) {
     val candidates = listOf(fitnessQuery, fitnessHome, "https://$fitnessDirectHost/Home/QueryScore", fitnessDirectHome)
     for (target in candidates) {
-        val cookie = runCatching { CookieManager.getInstance().getCookie(target) }.getOrNull().orEmpty()
-        if (cookie.isBlank()) {
-            onLog("http skip no-cookie url=$target")
-            continue
-        }
-        val parsed = runCatching {
-            val conn = (URL(target).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6_000
-                readTimeout = 8_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", SchoolHttpClient.USER_AGENT)
-                setRequestProperty("Cookie", cookie)
-                setRequestProperty("Referer", if (target.contains(fitnessDirectHost)) fitnessDirectHome else fitnessHome)
-            }
-            try {
-                val code = conn.responseCode
-                val finalUrl = conn.url?.toString().orEmpty()
-                if (code !in 200..299) {
-                    onLog("http status=$code url=$finalUrl")
-                    return@runCatching emptyList()
+        val parsed = recoverable {
+            CampusDownloads.shared.read(
+                target = target,
+                referer = if (target.contains(fitnessDirectHost)) fitnessDirectHome else fitnessHome,
+                connectMs = 6_000, readMs = 8_000, requireCookie = true,
+            ) { response ->
+                val finalUrl = response.request.url.toString()
+                if (!response.isSuccessful) {
+                    onLog("http status=${response.code}")
+                    return@read emptyList()
                 }
                 if (finalUrl.contains("/Account/Login", ignoreCase = true) ||
                     finalUrl.contains("/cas/login", ignoreCase = true) ||
                     finalUrl.contains("vpn.haust.edu.cn", ignoreCase = true)
                 ) {
-                    onLog("http redirected-auth url=$finalUrl")
-                    return@runCatching emptyList()
+                    onLog("http redirected-auth")
+                    return@read emptyList()
                 }
-                val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                if (html.isBlank()) return@runCatching emptyList()
+                val html = response.body?.byteStream()?.readBounded(4 * 1024 * 1024)?.toString(Charsets.UTF_8).orEmpty()
+                if (html.isBlank()) return@read emptyList()
                 val tables = extractHtmlTables(html)
                 val lines = Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
                     .take(15_000)
@@ -171,13 +151,11 @@ internal suspend fun trySyncFitnessHttp(onLog: (String) -> Unit = {}): List<Fitn
                     .map(String::trim)
                     .filter(String::isNotEmpty)
                 val recs = FitnessRecordParser.parse(tables, lines)
-                onLog("http parsed records=${recs.size} tables=${tables.size} url=$finalUrl")
+                onLog("http parsed records=${recs.size} tables=${tables.size}")
                 recs
-            } finally {
-                conn.disconnect()
             }
-        }.onFailure { err ->
-            onLog("http error=${err.javaClass.simpleName} url=$target")
+        }.onFailure {
+            onLog(if (it is CampusCookieUnavailable) "http skip no-cookie" else "http error")
         }.getOrDefault(emptyList())
         if (parsed.isNotEmpty()) return@withContext parsed
     }
@@ -251,7 +229,7 @@ internal fun FitnessPortal(
             if (records.isNotEmpty()) {
                 capturedCount = records.size
                 statusNote = "已自动读取 $capturedCount 条体测记录"
-                diag.recordNote("fitness", "portal auto-captured records=${records.size} url=$cur")
+                diag.recordNote("fitness", "portal auto-captured records=${records.size}")
                 capture(records)
             }
         }
@@ -308,7 +286,7 @@ internal fun FitnessPortal(
                 usingDirect = nextDirect
                 val target = if (nextDirect) fitnessDirectHome else fitnessHome
                 statusNote = if (nextDirect) "正在切换校内直连…" else "正在切换 WebVPN…"
-                diag.recordNote("fitness", "portal switch-route direct=$nextDirect url=$target")
+                diag.recordNote("fitness", "portal switch-route direct=$nextDirect")
                 webViewRef?.loadUrl(target)
             }) {
                 Text(
@@ -351,18 +329,18 @@ internal fun FitnessPortal(
                             domStorageEnabled = true
                             @Suppress("DEPRECATION")
                             databaseEnabled = true
-                            javaScriptCanOpenWindowsAutomatically = true
+                            javaScriptCanOpenWindowsAutomatically = false
                             useWideViewPort = true
                             loadWithOverviewMode = true
                             builtInZoomControls = true
                             displayZoomControls = false
                             allowFileAccess = false
                             allowContentAccess = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             userAgentString = SchoolHttpClient.USER_AGENT
                         }
                         CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 progressState.intValue = newProgress
@@ -370,9 +348,9 @@ internal fun FitnessPortal(
                         }
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                val upgraded = request.url.upgradeSchoolHttp()
+                                val upgraded = campusHttpsUrl(request.url.toString())?.toString()
                                 if (upgraded == null) {
-                                    diag.recordNote("fitness", "portal blocked main=${request.isForMainFrame} url=${request.url}")
+                                    diag.recordNote("fitness", "portal blocked main=${request.isForMainFrame}")
                                     return true
                                 }
                                 if (upgraded != request.url.toString() && request.isForMainFrame) {
@@ -391,44 +369,43 @@ internal fun FitnessPortal(
                                     url.contains("/Account/Login", ignoreCase = true) -> "请登录体测网查看成绩"
                                     else -> "打开成绩页后自动保存到本机"
                                 }
-                                diag.recordNote("fitness", "portal start url=$url")
+                                diag.recordNote("fitness", "portal start")
                             }
 
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                 if (request.isForMainFrame) {
                                     statusNote = "加载失败（${error.errorCode}），可点右上角切换通道"
-                                    diag.recordNote("fitness", "portal err code=${error.errorCode} desc=${error.description} url=${request.url}")
+                                    diag.recordNote("fitness", "portal err code=${error.errorCode}")
                                 }
                             }
 
                             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                                 if (request.isForMainFrame && errorResponse.statusCode >= 400) {
                                     statusNote = "服务器返回 HTTP ${errorResponse.statusCode}，可切换通道"
-                                    diag.recordNote("fitness", "portal http=${errorResponse.statusCode} url=${request.url}")
+                                    diag.recordNote("fitness", "portal http=${errorResponse.statusCode}")
                                 }
                             }
 
                             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                                 statusNote = "证书校验异常（${error.primaryError}）"
-                                diag.recordNote("fitness", "portal ssl-err code=${error.primaryError} url=${error.url}")
+                                diag.recordNote("fitness", "portal ssl-err code=${error.primaryError}")
                                 handler.cancel()
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 canGoBack = view.canGoBack()
                                 CookieManager.getInstance().flush()
-                                diag.recordNote("fitness", "portal finish url=$url")
+                                diag.recordNote("fitness", "portal finish")
                                 // 若跳转至 CAS 登录页且本机有记住凭据，自动带 X-Id-Token 尝试一次免密通过
                                 val parsed = Uri.parse(url)
                                 val host = parsed.host?.lowercase().orEmpty()
-                                val isCas = (host == "cas.haust.edu.cn" || host == "cas-haust-edu-cn-s.haust.edu.cn") &&
-                                    parsed.path?.trimEnd('/') == "/cas/login"
-                                val casKey = "$host|${parsed.getQueryParameter("service").orEmpty()}"
+                                val isCas = isFitnessCasLogin(url)
+                                val casKey = if (isCas) "$host|${parsed.getQueryParameter("service").orEmpty()}" else ""
                                 if (isCas && authService != null && casTokenRedeemed.add(casKey)) {
                                     scope.launch {
                                         val token = authService.obtainCasIdToken(false)
-                                        if (!token.isNullOrBlank()) {
-                                            diag.recordNote("fitness", "portal cas auto-redeem host=$host")
+                                        if (!token.isNullOrBlank() && view.url == url && webViewRef === view) {
+                                            diag.recordNote("fitness", "portal cas auto-redeem")
                                             view.loadUrl(url, mapOf("X-Id-Token" to token))
                                         }
                                     }

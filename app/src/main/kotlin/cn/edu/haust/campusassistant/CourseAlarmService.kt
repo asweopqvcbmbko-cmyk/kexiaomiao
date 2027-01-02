@@ -113,7 +113,7 @@ class CourseAlarmService : Service() {
             } else {
                 startForeground(PushContract.WAKEUP_NOTIFICATION_ID, notification)
             }
-        }.onFailure { Log.w(TAG, "startForeground failed: ${it.message}") }
+        }.onFailure { Log.w(TAG, "startForeground failed: ${it.javaClass.simpleName}") }
 
         startAlarmSoundAndVibration()
         launchFullScreenActivityIfAllowed(forceLaunchUi)
@@ -188,7 +188,7 @@ class CourseAlarmService : Service() {
             if (forceLaunchUi || !screenInteractive || canOverlay) {
                 startActivity(buildActivityIntent())
             }
-        }.onFailure { Log.w(TAG, "direct launch CourseAlarmActivity skipped: ${it.message}") }
+        }.onFailure { Log.w(TAG, "direct launch CourseAlarmActivity skipped: ${it.javaClass.simpleName}") }
     }
 
     private fun buildAlarmAudioAttributes(): AudioAttributes =
@@ -207,7 +207,7 @@ class CourseAlarmService : Service() {
                 .build()
             focusRequest = req
             am.requestAudioFocus(req)
-        }.onFailure { Log.w(TAG, "requestAudioFocus failed: ${it.message}") }
+        }.onFailure { Log.w(TAG, "requestAudioFocus failed: ${it.javaClass.simpleName}") }
     }
 
     private fun collectSystemAlarmUris(): List<Uri> {
@@ -256,7 +256,7 @@ class CourseAlarmService : Service() {
                 player.start()
                 true
             }.getOrElse { err ->
-                Log.w(TAG, "MediaPlayer failed for $uri: ${err.message}")
+                Log.w(TAG, "MediaPlayer failed: ${err.javaClass.simpleName}")
                 runCatching { player.release() }
                 false
             }
@@ -284,7 +284,7 @@ class CourseAlarmService : Service() {
                 fallbackRingtone = rt
                 true
             }.getOrElse { err ->
-                Log.w(TAG, "Ringtone fallback failed for $uri: ${err.message}")
+                Log.w(TAG, "Ringtone fallback failed: ${err.javaClass.simpleName}")
                 false
             }
             if (played) {
@@ -325,7 +325,7 @@ class CourseAlarmService : Service() {
             mainHandler.postDelayed(volumeRampRunnable, RAMP_STEP_MS)
             true
         }.getOrElse { err ->
-            Log.e(TAG, "Built-in AudioTrack chime failed: ${err.message}")
+            Log.e(TAG, "Built-in AudioTrack chime failed: ${err.javaClass.simpleName}")
             false
         }
     }
@@ -363,7 +363,7 @@ class CourseAlarmService : Service() {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0), attrs)
             }
-        }.onFailure { Log.w(TAG, "alarm vibration failed: ${it.message}") }
+        }.onFailure { Log.w(TAG, "alarm vibration failed: ${it.javaClass.simpleName}") }
     }
 
     private val volumeRampRunnable = object : Runnable {
@@ -421,7 +421,7 @@ class CourseAlarmService : Service() {
                     Toast.LENGTH_SHORT,
                 ).show()
             }
-        }.onFailure { Log.w(TAG, "scheduleSnooze failed: ${it.message}") }
+        }.onFailure { Log.w(TAG, "scheduleSnooze failed: ${it.javaClass.simpleName}") }
     }
 
     private fun releaseMediaPlayerOnly() {
@@ -543,7 +543,7 @@ class CourseAlarmService : Service() {
             runCatching {
                 ContextCompat.startForegroundService(context, intent)
             }.onFailure {
-                Log.w(TAG, "startForegroundService failed: ${it.message}")
+                Log.w(TAG, "startForegroundService failed: ${it.javaClass.simpleName}")
                 postMissedNotification(context, title.ifBlank { "科小喵课表闹钟" }, body)
             }
         }

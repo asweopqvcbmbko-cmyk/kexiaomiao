@@ -22,7 +22,12 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.rememberCoroutineScope
-import cn.edu.haust.campusassistant.core.network.SchoolHttpClient
+import cn.edu.haust.campusassistant.core.network.CampusDownloads
+import cn.edu.haust.campusassistant.core.network.campusHttpsUrl
+import cn.edu.haust.campusassistant.core.network.copyBoundedTo
+import cn.edu.haust.campusassistant.core.network.noticeFileName
+import cn.edu.haust.campusassistant.core.network.readBounded
+import cn.edu.haust.campusassistant.core.network.recoverable
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -128,8 +133,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.edu.haust.scraper.notices.NoticeParser
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -1395,6 +1398,11 @@ private fun NoticeReaderSheet(
     val originalUrl = body?.originalUrl.orEmpty().ifBlank { detail.item.url.ifBlank { detail.item.fallbackUrl } }
     var lightbox by remember { mutableStateOf<Pair<String, MotionImage>?>(null) }
     var inAppWebUrl by remember { mutableStateOf<String?>(null) }
+    fun openReader(raw: String) {
+        val school = campusHttpsUrl(raw)
+        if (school == null) context.openNoticeUrl(raw)
+        else inAppWebUrl = NoticeParser.toWebVpnUrl(school.toString())
+    }
     var downloadingUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     MotionBottomPanel(source, onDismiss, covered = lightbox != null || inAppWebUrl != null) { close ->
@@ -1447,7 +1455,7 @@ private fun NoticeReaderSheet(
                                 url = url,
                                 refererUrl = originalUrl,
                                 onZoom = { lightbox = url to it },
-                                onOpenInApp = { inAppWebUrl = NoticeParser.toWebVpnUrl(url) },
+                                onOpenInApp = { openReader(url) },
                                 onOpenExternal = { context.openNoticeUrl(url) },
                             )
                         }
@@ -1479,7 +1487,7 @@ private fun NoticeReaderSheet(
                                             }
                                         }.onFailure { err ->
                                             Toast.makeText(context, err.message ?: "附件下载失败，尝试在应用内打开", Toast.LENGTH_SHORT).show()
-                                            inAppWebUrl = NoticeParser.toWebVpnUrl(attachment.url)
+                                            openReader(attachment.url)
                                         }
                                     }
                                 },
@@ -1508,7 +1516,7 @@ private fun NoticeReaderSheet(
                     ) {
                         LiquidButton(
                             text = "应用内阅读原文",
-                            onClick = { inAppWebUrl = NoticeParser.toWebVpnUrl(originalUrl) },
+                            onClick = { openReader(originalUrl) },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                         )
@@ -1678,7 +1686,7 @@ private fun NoticeWebViewDialog(
                 factory = { viewCtx ->
                     WebView(viewCtx).apply {
                         CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
@@ -1688,7 +1696,7 @@ private fun NoticeWebViewDialog(
                             loadWithOverviewMode = true
                             allowFileAccess = false
                             allowContentAccess = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         }
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -1697,17 +1705,20 @@ private fun NoticeWebViewDialog(
                         }
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                val target = request.url
-                                val host = target.host.orEmpty().lowercase()
-                                val isCampus = host == "haust.edu.cn" || host.endsWith(".haust.edu.cn")
-                                if (!isCampus && (target.scheme == "https" || target.scheme == "http")) {
-                                    context.openNoticeUrl(target.toString())
+                                val raw = request.url.toString()
+                                val school = campusHttpsUrl(raw)
+                                if (school == null) {
+                                    if (request.isForMainFrame && request.hasGesture() && request.url.scheme in setOf("https", "http")) {
+                                        context.openNoticeUrl(raw)
+                                    }
                                     return true
                                 }
-                                return false
+                                if (request.url.scheme == "https") return false
+                                if (request.isForMainFrame) view.loadUrl(school.toString())
+                                return true
                             }
                         }
-                        loadUrl(url)
+                        campusHttpsUrl(url)?.let { loadUrl(it.toString()) }
                     }
                 },
                 onRelease = { wv -> wv.stopLoading(); wv.destroy() },
@@ -1721,36 +1732,28 @@ private suspend fun loadRemoteImageBitmap(rawUrl: String, refererUrl: String = "
     if (!safe.startsWith("https://") && !safe.startsWith("http://")) return@withContext null
     val webVpn = NoticeParser.toWebVpnUrl(safe)
     val candidates = listOf(safe, webVpn).distinct()
-    val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
 
     for (candidate in candidates) {
-        val loaded = runCatching {
-            val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8_000
-                readTimeout = 10_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
-                setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-                val cookie = cookieManager?.getCookie(candidate).orEmpty()
-                if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
-                val ref = if (refererUrl.isNotBlank()) {
-                    if (candidate == webVpn && webVpn != safe) NoticeParser.toWebVpnUrl(refererUrl) else refererUrl
-                } else ""
-                if (ref.isNotBlank()) setRequestProperty("Referer", ref)
-            }
-            try {
-                if (conn.responseCode !in 200..299) return@runCatching null
-                val contentType = conn.contentType.orEmpty().lowercase()
-                if (contentType.contains("text/html") || contentType.contains("application/xhtml")) {
-                    return@runCatching null
+        val loaded = recoverable {
+            CampusDownloads.shared.read(
+                target = candidate,
+                referer = if (candidate == webVpn && webVpn != safe) NoticeParser.toWebVpnUrl(refererUrl) else refererUrl,
+                connectMs = 8_000, readMs = 10_000,
+                userAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+                accept = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            ) { response ->
+                if (!response.isSuccessful) return@read null
+                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                if (contentType.contains("text/html") || contentType.contains("application/xhtml")) return@read null
+                val bytes = response.body?.byteStream()?.readBounded(12 * 1024 * 1024) ?: return@read null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@read null
+                val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+                while (bounds.outWidth.toLong() * bounds.outHeight / options.inSampleSize / options.inSampleSize > 8_000_000L) {
+                    options.inSampleSize *= 2
                 }
-                conn.inputStream.use { stream ->
-                    val bytes = stream.readBytes()
-                    if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) return@runCatching null
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                }
-            } finally {
-                conn.disconnect()
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
             }
         }.getOrNull()
         if (loaded != null) return@withContext loaded
@@ -1832,100 +1835,80 @@ private suspend fun downloadNoticeAttachment(
     displayName: String,
     refererUrl: String,
 ): Result<Triple<Uri, String, String>> = withContext(Dispatchers.IO) {
-    runCatching {
-        val normalizedDirect = rawUrl.trim().let {
-            if (it.startsWith("http://") && Uri.parse(it).host?.endsWith(".haust.edu.cn", ignoreCase = true) == true) {
-                "https://" + it.removePrefix("http://")
-            } else it
-        }
+    recoverable download@{
+        val normalizedDirect = campusHttpsUrl(rawUrl)?.toString() ?: rawUrl.trim()
         val vpnCandidate = NoticeParser.toWebVpnUrl(normalizedDirect)
         val candidates = listOf(normalizedDirect, vpnCandidate).filter { it.startsWith("https://") }.distinct()
         if (candidates.isEmpty()) error("附件地址无效")
 
         var lastError = "附件下载失败"
         for (candidate in candidates) {
-            val conn = (java.net.URL(candidate).openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 25_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", SchoolHttpClient.USER_AGENT)
-                val host = Uri.parse(candidate).host.orEmpty().lowercase()
-                if (host == "haust.edu.cn" || host.endsWith(".haust.edu.cn")) {
-                    val cookie = runCatching { CookieManager.getInstance().getCookie(candidate) }.getOrNull().orEmpty()
-                    if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
-                }
-                val ref = if (refererUrl.isNotBlank()) {
-                    if (host.contains("-s.haust.edu.cn")) NoticeParser.toWebVpnUrl(refererUrl) else refererUrl
-                } else ""
-                if (ref.isNotBlank()) setRequestProperty("Referer", ref)
-            }
-            try {
-                if (conn.responseCode !in 200..299) {
-                    lastError = "下载失败（HTTP ${conn.responseCode}）"
-                    continue
-                }
-                val contentType = conn.contentType.orEmpty().substringBefore(';').trim().lowercase()
-                if (contentType == "text/html" || contentType == "application/xhtml+xml") {
-                    lastError = "需要登录校园 WebVPN 后再下载此附件"
-                    continue
-                }
-                val safeName = displayName.trim()
-                    .replace(Regex("""[\\/:*?"<>|]"""), "_")
-                    .take(100)
-                    .ifBlank { Uri.parse(candidate).lastPathSegment?.take(80).orEmpty().ifBlank { "通知附件_${System.currentTimeMillis()}" } }
-                val ext = safeName.substringAfterLast('.', "").lowercase()
-                val mime = contentType.takeIf { it.isNotBlank() && it != "application/octet-stream" }
-                    ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-                    ?: "application/octet-stream"
+            val saved = recoverable {
+                CampusDownloads.shared.read(
+                    target = candidate,
+                    referer = if (candidate == vpnCandidate && vpnCandidate != normalizedDirect) {
+                        NoticeParser.toWebVpnUrl(refererUrl)
+                    } else refererUrl,
+                    connectMs = 10_000, readMs = 25_000,
+                ) { response ->
+                    if (!response.isSuccessful) {
+                        lastError = "下载失败（HTTP ${response.code}）"
+                        return@read null
+                    }
+                    val contentType = response.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+                    if (contentType == "text/html" || contentType == "application/xhtml+xml") {
+                        lastError = "需要登录校园 WebVPN 后再下载此附件"
+                        return@read null
+                    }
+                    val input = response.body?.byteStream() ?: return@read null
+                    val safeName = noticeFileName(displayName, Uri.parse(candidate).lastPathSegment)
+                    val ext = safeName.substringAfterLast('.', "").lowercase()
+                    val mime = contentType.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                        ?: "application/octet-stream"
 
-                val savedUri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                        put(MediaStore.Downloads.MIME_TYPE, mime)
-                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/科小喵/通知附件")
-                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    val savedUri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                            put(MediaStore.Downloads.MIME_TYPE, mime)
+                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/科小喵/通知附件")
+                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        }
+                        val resolver = context.contentResolver
+                        val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: error("无法创建下载文件")
+                        try {
+                            resolver.openOutputStream(itemUri)?.use { out ->
+                                input.copyBoundedTo(out, 60 * 1024 * 1024)
+                            } ?: error("无法写入下载文件")
+                            values.clear()
+                            values.put(MediaStore.Downloads.IS_PENDING, 0)
+                            resolver.update(itemUri, values, null, null)
+                            itemUri
+                        } catch (t: Throwable) {
+                            runCatching { resolver.delete(itemUri, null, null) }
+                            throw t
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val dir = java.io.File(
+                            context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir,
+                            "科小喵/通知附件",
+                        ).apply { mkdirs() }
+                        val file = java.io.File(dir, safeName)
+                        val temp = java.io.File.createTempFile("notice-", ".part", dir)
+                        try {
+                            temp.outputStream().use { input.copyBoundedTo(it, 60 * 1024 * 1024) }
+                            if (!temp.renameTo(file)) error("无法保存下载文件")
+                        } finally {
+                            temp.delete()
+                        }
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                     }
-                    val resolver = context.contentResolver
-                    val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: error("无法创建下载文件")
-                    try {
-                        resolver.openOutputStream(itemUri)?.use { out ->
-                            conn.inputStream.use { input ->
-                                val buf = ByteArray(16 * 1024)
-                                var total = 0L
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n <= 0) break
-                                    total += n
-                                    if (total > 60L * 1024L * 1024L) error("附件体积超过 60 MB 限制")
-                                    out.write(buf, 0, n)
-                                }
-                            }
-                        } ?: error("无法写入下载文件")
-                        values.clear()
-                        values.put(MediaStore.Downloads.IS_PENDING, 0)
-                        resolver.update(itemUri, values, null, null)
-                        itemUri
-                    } catch (t: Throwable) {
-                        runCatching { resolver.delete(itemUri, null, null) }
-                        throw t
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val dir = java.io.File(
-                        context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir,
-                        "科小喵/通知附件",
-                    ).apply { mkdirs() }
-                    val file = java.io.File(dir, safeName)
-                    java.io.FileOutputStream(file).use { out ->
-                        conn.inputStream.use { input -> input.copyTo(out) }
-                    }
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    Triple(savedUri, mime, safeName)
                 }
-                return@runCatching Triple(savedUri, mime, safeName)
-            } finally {
-                conn.disconnect()
-            }
+            }.getOrNull()
+            if (saved != null) return@download saved
         }
         error(lastError)
     }
